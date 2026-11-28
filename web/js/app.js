@@ -1118,7 +1118,18 @@ function ytRow(v, i) {
     <td><a class="src-link" href="${ytWatch(v.id)}" target="_blank" rel="noopener">YouTube ↗</a></td>
   </tr>`;
 }
+// The live subscriber counter fills ~86% of its card's inner width (1.1× to 2.3× the embed's own size).
+let liveFit = null;
+function fitLiveCounter() {
+  if (liveFit) liveFit.disconnect();
+  const card = $(".live-subs"), frame = card && $(".lc-frame", card);
+  if (!frame) return;
+  const w = parseFloat(getComputedStyle(frame).getPropertyValue("--w")) || 191.7;
+  liveFit = new ResizeObserver(([e]) => frame.style.setProperty("--s", Math.min(2.3, Math.max(1.1, (e.contentRect.width * 0.86 - 2) / w)).toFixed(3)));
+  liveFit.observe(card);
+}
 async function afterYoutube() {
+  fitLiveCounter();
   const inp = $("#ytSearch");
   if (inp) inp.oninput = debounce(() => { S.yt.q = inp.value; render(true, "#ytSearch"); }, 250);
   $$("#ytSort button").forEach((b) => (b.onclick = () => { S.yt.sort = b.dataset.v; render(true); }));
