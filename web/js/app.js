@@ -1050,7 +1050,7 @@ async function pageYoutube() {
   const approx = data.videos.some((v) => isNum(v.comments) && !v.comments_exact);
   const gainNote = (g, span) => (isNum(g) ? `<span class="up">${signed(g)}</span> <span class="faint">trong ${span < 86000 ? spanText(span) : "24 giờ"}</span>` : `<span class="faint">Đang đếm…</span>`);
   return `<section class="page">
-    ${pageHead("Kênh", "YouTube.", `Kênh <a href="${esc(ch.url || "https://www.youtube.com/@Sontungmtp")}" target="_blank" rel="noopener"><b>${esc(ch.title || "Sơn Tùng M-TP Official")}</b> ↗</a> · <b>${fmt(ch.mv_count)}</b> MV · lượt xem, lượt thích, bình luận chính xác tới từng đơn vị.`, "photo-cap.jpg", "Khung hình MV", "r")}
+    ${pageHead("Kênh", "YouTube.", `Tracking dữ liệu từ kênh <a href="${esc(ch.url || "https://www.youtube.com/@Sontungmtp")}" target="_blank" rel="noopener"><b>"${esc(ch.title || "Sơn Tùng M-TP Official")}"</b> ↗</a><br>Tổng số lượng MV: <b>${fmt(ch.mv_count)}</b>`, "photo-cap.jpg", "Khung hình MV", "r")}
     ${ch.checked_at ? `<div class="grid g4">
       <div class="card card-red kpi"><small>Subscribers</small><div class="v num">${fmt(ch.subs)}</div><div class="d faint">YouTube làm tròn: <b>${shortVi(ch.subs)}</b></div></div>
       <div class="card kpi"><small>Tổng lượt xem (không tính Shorts)</small><div class="v num">${fmt(ch.total)}</div><div class="d">${gainNote(ch.total_gain_24h, ch.total_span)}</div></div>
