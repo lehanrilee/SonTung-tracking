@@ -11,6 +11,8 @@ const fmt = (n) => (isNum(n) ? NF.format(Math.round(n)) : "—");
 const signed = (n) => (isNum(n) ? (n > 0 ? "+" : n < 0 ? "−" : "±") + NF.format(Math.abs(Math.round(n))) : "—");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nowSec = () => Math.floor(Date.now() / 1000);
+// Chromium browsers draw the live subscriber embed's digits narrower; app.css crops it differently for them.
+if (navigator.userAgentData) document.documentElement.classList.add("blink");
 
 function fmtDate(ts) {
   if (!ts) return "—";
@@ -1057,7 +1059,7 @@ async function pageYoutube() {
         <small><i class="live-dot"></i>Subscribers trực tiếp · ước tính</small>
         <div class="ls-row">
           <div class="lc-frame" data-keep="lc:${esc(ch.id)}"><span class="lc-wait">Đang tải…</span><iframe src="https://livecounts.io/embed/youtube-live-subscriber-counter/${encodeURIComponent(ch.id)}" title="Subscribers trực tiếp — ước tính của Livecounts.io" scrolling="no" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe></div>
-          <div class="d">Nhảy số mỗi 5 giây. Đây là số <b>ước tính</b> do <a href="${lcPage}" target="_blank" rel="noopener">Livecounts.io ↗</a> cung cấp, không phải số chính thức của YouTube.</div>
+          <div class="d">Nhảy số mỗi 5&nbsp;giây. Đây là số <b>ước&nbsp;tính</b> do <a href="${lcPage}" target="_blank" rel="noopener">Livecounts.io&nbsp;↗</a> cung cấp, không phải số chính thức của YouTube.</div>
         </div></div>` : "";
   return `<section class="page">
     ${pageHead("Kênh", "YouTube.", `Tracking dữ liệu từ kênh <a href="${esc(ch.url || "https://www.youtube.com/@Sontungmtp")}" target="_blank" rel="noopener"><b>"${esc(ch.title || "Sơn Tùng M-TP Official")}"</b> ↗</a><br>Tổng số lượng MV: <b>${fmt(ch.mv_count)}</b>`, "photo-cap.jpg", "Khung hình MV", "r")}
