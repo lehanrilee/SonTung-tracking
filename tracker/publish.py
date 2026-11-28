@@ -6,7 +6,7 @@ The public site is neutral on purpose: it shows Sơn Tùng M-TP's numbers and a
 plain Vpop leaderboard, never rival labels, danger zones, gaps or rival alerts.
 Those are pushed privately to the owner (ntfy / email / Discord / Telegram) and,
 when PRIVATE_KEY is set, saved encrypted for the owner's private view
-(open the site with ``#rieng=<key>`` once on a device).
+(``rieng.html``, unlocked once per device with ``rieng.html#k=<key>``).
 """
 from __future__ import annotations
 
@@ -83,6 +83,30 @@ def private_bundle(app: App, ts: int) -> Dict:
             "artists": extras}
 
 
+def _write_private_page(out: str) -> None:
+    """rieng.html: same app, but it is the owner's private view (its own link and home-screen app)."""
+    with open(os.path.join(WEB_ROOT, "index.html"), encoding="utf-8") as f:
+        page = f.read()
+    for old, new in (('<html lang="vi" data-theme="dark">', '<html lang="vi" data-theme="dark" data-view="private">'),
+                     ("<title>SƠN TÙNG M-TP's DATA TRACKING</title>",
+                      "<title>🔒 Bản riêng · SƠN TÙNG M-TP's DATA TRACKING</title>\n"
+                      '  <meta name="robots" content="noindex, nofollow">'),
+                     ('href="manifest.webmanifest"', 'href="manifest-rieng.webmanifest"'),
+                     ('name="apple-mobile-web-app-title" content="Sơn Tùng Data"',
+                      'name="apple-mobile-web-app-title" content="Sơn Tùng riêng"')):
+        if old not in page:
+            raise RuntimeError("index.html thiếu đoạn %r" % old)
+        page = page.replace(old, new)
+    with open(os.path.join(out, "rieng.html"), "w", encoding="utf-8") as f:
+        f.write(page)
+    with open(os.path.join(WEB_ROOT, "manifest.webmanifest"), encoding="utf-8") as f:
+        manifest = json.load(f)
+    manifest.update(name=manifest["name"] + " (riêng)", short_name="Sơn Tùng riêng", id="rieng.html",
+                    start_url="rieng.html")
+    with open(os.path.join(out, "manifest-rieng.webmanifest"), "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+
+
 def export_site(app: App, out: str, private_key: Optional[str] = None) -> int:
     """Write the website (static files + JSON snapshots of every view) into ``out``."""
     s = app.settings()
@@ -94,6 +118,7 @@ def export_site(app: App, out: str, private_key: Optional[str] = None) -> int:
     with open(os.path.join(out, "config.js"), "w", encoding="utf-8") as f:
         f.write("window.ST_CONFIG = %s;\n" % json.dumps({"mode": "static", "refresh_minutes": CLOUD_REFRESH_MINUTES}))
     open(os.path.join(out, ".nojekyll"), "w").close()
+    _write_private_page(out)
     count = 0
 
     def dump(rel: str, obj) -> None:

@@ -43,14 +43,17 @@ Chỉ chủ repo thay đổi được, bằng cách sửa `config/tracking.json`
 
 ## Bản riêng của chủ web
 
-Cùng website, nhưng hiện thêm số liệu so sánh chi tiết và **toàn bộ** thông báo. Phần dữ liệu này được **mã hoá** (`data/private.json`), chỉ mở được bằng link riêng:
+Trang riêng `rieng.html` — cùng giao diện, nhưng hiện thêm số liệu so sánh chi tiết và **toàn bộ** thông báo. Phần dữ liệu này được **mã hoá** (`data/private.json`). Lần đầu trên mỗi máy, mở bằng link có khoá:
 
 ```
-https://lehanrilee.github.io/SonTung-tracking/#rieng=<khoá>
+https://lehanrilee.github.io/SonTung-tracking/rieng.html#k=<khoá>
 ```
+
+Sau đó chỉ cần `https://lehanrilee.github.io/SonTung-tracking/rieng.html` (lưu bookmark hoặc thêm ra màn hình chính). Trang chính `/` luôn là bản public, kể cả trên máy của bạn.
 
 - Khoá nằm trong secret `PRIVATE_KEY` của repo (người ngoài không đọc được).
-- Mở link 1 lần trên mỗi máy là máy nhớ; bấm nút **🔒** trên thanh trên cùng để khoá lại.
+- Trên máy đã mở khoá, góc trên có nhãn **🔒 Bản riêng** / **🔓 Bản public** để biết đang xem bản nào (bấm để chuyển).
+- Xoá khoá khỏi một máy (VD máy mượn): mở `…/rieng.html#khoa`.
 - Đổi khoá (link cũ hết hiệu lực): `python3 -c "from tracker import vault; print(vault.new_key())"` rồi cập nhật secret `PRIVATE_KEY`.
 
 ## Thông báo riêng (không hiện trên website)

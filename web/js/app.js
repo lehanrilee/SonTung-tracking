@@ -53,15 +53,23 @@ const ZONE = {
 const CFG = window.ST_CONFIG || {};
 // Website mode (GitHub Pages): read-only, numbers come from JSON snapshots.
 const STATIC = CFG.mode === "static";
-// The owner's private view: opened once per device with the private link (…#rieng=<key>).
+// The owner's private view lives at rieng.html (a separate link). A device learns the key once from
+// the private link (rieng.html#k=<key>); index.html always stays the neutral public view.
+const PRIVATE_PAGE = document.documentElement.dataset.view === "private";
 const VAULT = { key: null, data: null };
-if (STATIC) {
-  const m = location.hash.match(/^#rieng=([A-Za-z0-9_-]{43})$/);
-  if (m) {
-    localStorage.setItem("st_vault_key", m[1]);
-    history.replaceState(null, "", location.pathname + location.search + "#/");
-  }
+function takeVaultKey() {
+  const m = location.hash.match(/^#(?:k|rieng)=([A-Za-z0-9_-]{43})$/);
+  if (m) localStorage.setItem("st_vault_key", m[1]);
+  if (location.hash === "#khoa") localStorage.removeItem("st_vault_key");
+  return m || location.hash === "#khoa";
+}
+if (STATIC && takeVaultKey()) {
+  if (PRIVATE_PAGE) history.replaceState(null, "", location.pathname + location.search + "#/");
+  else location.replace("rieng.html#/");
+}
+if (STATIC && PRIVATE_PAGE) {
   VAULT.key = localStorage.getItem("st_vault_key");
+  if (!VAULT.key) location.replace("./");
 }
 // The public view stays neutral: no rival labels, zones, gaps or rival alerts.
 const NEUTRAL = STATIC && !VAULT.key;
@@ -149,7 +157,7 @@ async function loadVault() {
   } catch (e) {
     if (e.message !== "bad key") return; // not published yet / offline: retry on the next poll
     localStorage.removeItem("st_vault_key"); // wrong or replaced key: back to the public view
-    location.reload();
+    location.replace("./");
   }
 }
 // Same output as the server's /api/series, built from one JSON file per artist/song.
@@ -1206,10 +1214,10 @@ async function render(keepScroll = false, refocus = null) {
   if (after) { try { await after(); } catch (e) { console.error(e); } }
 }
 function route() {
-  if (STATIC && /^#rieng=[A-Za-z0-9_-]{43}$/.test(location.hash)) {
-    localStorage.setItem("st_vault_key", location.hash.slice(7)); // private link opened in an open tab
-    history.replaceState(null, "", location.pathname + location.search + "#/");
-    return location.reload();
+  if (STATIC && takeVaultKey()) {
+    // private link / #khoa opened in a tab that was already open
+    if (PRIVATE_PAGE) history.replaceState(null, "", location.pathname + location.search + "#/");
+    return PRIVATE_PAGE ? location.reload() : location.replace("rieng.html#/");
   }
   const key = location.hash.replace(/^#\/?/, "").split("?")[0];
   let page = ROUTES[key] || "dashboard";
@@ -1399,14 +1407,12 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeading
   if (STATIC) {
     $$('#tabs a[data-page="settings"]').forEach((a) => a.remove());
     if (NEUTRAL) $$('#tabs a[data-page="rivals"]').forEach((a) => a.remove());
-    else {
-      const chip = Object.assign(document.createElement("button"), { className: "vault-chip", title: "Bản riêng — bấm để khoá trên máy này" });
-      chip.innerHTML = `🔒<span class="vc-text"> Bản riêng</span>`;
-      chip.onclick = () => {
-        if (!confirm("Khoá bản riêng trên máy này? Mở lại bằng link riêng của bạn.")) return;
-        localStorage.removeItem("st_vault_key");
-        location.reload();
-      };
+    if (PRIVATE_PAGE || localStorage.getItem("st_vault_key")) {
+      // Only on the owner's devices: says which version this is and switches to the other one.
+      const chip = Object.assign(document.createElement("a"), PRIVATE_PAGE
+        ? { className: "vault-chip", href: "./", title: "Đang xem BẢN RIÊNG — bấm để xem bản public" }
+        : { className: "vault-chip public", href: "rieng.html", title: "Đang xem BẢN PUBLIC — bấm để mở bản riêng" });
+      chip.innerHTML = PRIVATE_PAGE ? `🔒<span class="vc-text"> Bản riêng</span>` : `🔓<span class="vc-text"> Bản public</span>`;
       $(".top-actions").prepend(chip);
     }
     $("#refreshBtn").title = "Tải số mới nhất";
