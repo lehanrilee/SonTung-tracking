@@ -50,7 +50,7 @@ https://lehanrilee.github.io/SonTung-tracking/#rieng=<khoá>
 ```
 
 - Khoá nằm trong secret `PRIVATE_KEY` của repo (người ngoài không đọc được).
-- Mở link 1 lần trên mỗi máy là máy nhớ; bấm **🔒 Bản riêng** trên thanh trên cùng để khoá lại.
+- Mở link 1 lần trên mỗi máy là máy nhớ; bấm nút **🔒** trên thanh trên cùng để khoá lại.
 - Đổi khoá (link cũ hết hiệu lực): `python3 -c "from tracker import vault; print(vault.new_key())"` rồi cập nhật secret `PRIVATE_KEY`.
 
 ## Thông báo riêng (không hiện trên website)

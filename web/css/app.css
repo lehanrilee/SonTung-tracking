@@ -497,4 +497,4 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 
 /* owner's private view on the website */
 .vault-chip { border: 0; border-radius: 999px; padding: 7px 12px; background: var(--red); color: #fff; font: 700 12px var(--f-body); letter-spacing: .02em; cursor: pointer; white-space: nowrap; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
-@media (max-width: 560px) { .vault-chip { padding: 6px 9px; font-size: 11px; } }
+@media (max-width: 560px) { .vault-chip { padding: 6px 9px; font-size: 12px; } .vault-chip .vc-text { display: none; } }

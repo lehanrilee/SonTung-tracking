@@ -1400,7 +1400,8 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeading
     $$('#tabs a[data-page="settings"]').forEach((a) => a.remove());
     if (NEUTRAL) $$('#tabs a[data-page="rivals"]').forEach((a) => a.remove());
     else {
-      const chip = Object.assign(document.createElement("button"), { className: "vault-chip", textContent: "🔒 Bản riêng", title: "Bấm để khoá bản riêng trên máy này" });
+      const chip = Object.assign(document.createElement("button"), { className: "vault-chip", title: "Bản riêng — bấm để khoá trên máy này" });
+      chip.innerHTML = `🔒<span class="vc-text"> Bản riêng</span>`;
       chip.onclick = () => {
         if (!confirm("Khoá bản riêng trên máy này? Mở lại bằng link riêng của bạn.")) return;
         localStorage.removeItem("st_vault_key");
