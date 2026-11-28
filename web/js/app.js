@@ -1049,19 +1049,26 @@ async function pageYoutube() {
   const totalDone = ch.total && ch.total_step ? 1 - (ch.total_next - ch.total) / ch.total_step : 0;
   const approx = data.videos.some((v) => isNum(v.comments) && !v.comments_exact);
   const gainNote = (g, span) => (isNum(g) ? `<span class="up">${signed(g)}</span> <span class="faint">trong ${span < 86000 ? spanText(span) : "24 giờ"}</span>` : `<span class="faint">Đang đếm…</span>`);
+  const toward = (done, next, left) => `<div class="bar bar-sm"><div class="bar-fill" style="width:${(done * 100).toFixed(2)}%"></div></div>
+    <div class="d">Tới mốc <b class="num">${fmt(next)}</b>: còn ${left}</div>`;
+  // YouTube never publishes exact subscribers, so the running number is Livecounts.io's estimate (their official embed, credited as their terms ask).
+  const lcPage = ch.id && `https://livecounts.io/youtube-live-subscriber-counter/${encodeURIComponent(ch.id)}`;
+  const liveSubs = ch.id ? `<div class="card card-red kpi span2 live-subs">
+        <small><i class="live-dot"></i>Subscribers trực tiếp · ước tính</small>
+        <div class="ls-row">
+          <div class="lc-frame" data-keep="lc:${esc(ch.id)}"><span class="lc-wait">Đang tải…</span><iframe src="https://livecounts.io/embed/youtube-live-subscriber-counter/${encodeURIComponent(ch.id)}" title="Subscribers trực tiếp — ước tính của Livecounts.io" scrolling="no" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe></div>
+          <div class="d">Nhảy số mỗi 5 giây. Đây là số <b>ước tính</b> do <a href="${lcPage}" target="_blank" rel="noopener">Livecounts.io ↗</a> cung cấp, không phải số chính thức của YouTube.</div>
+        </div></div>` : "";
   return `<section class="page">
     ${pageHead("Kênh", "YouTube.", `Tracking dữ liệu từ kênh <a href="${esc(ch.url || "https://www.youtube.com/@Sontungmtp")}" target="_blank" rel="noopener"><b>"${esc(ch.title || "Sơn Tùng M-TP Official")}"</b> ↗</a><br>Tổng số lượng MV: <b>${fmt(ch.mv_count)}</b>`, "photo-cap.jpg", "Khung hình MV", "r")}
-    ${ch.checked_at ? `<div class="grid g4">
-      <div class="card card-red kpi"><small>Subscribers</small><div class="v num">${fmt(ch.subs)}</div><div class="d faint">YouTube làm tròn: <b>${shortVi(ch.subs)}</b></div></div>
-      <div class="card kpi"><small>Tổng lượt xem (không tính Shorts)</small><div class="v num">${fmt(ch.total)}</div><div class="d">${gainNote(ch.total_gain_24h, ch.total_span)}</div></div>
-      <div class="card kpi"><small>Lượt xem ${fmt(ch.mv_count)} MV</small><div class="v num">${fmt(ch.mv_views)}</div><div class="d">${gainNote(ch.mv_gain_24h, Math.max(0, ...data.videos.map((v) => v.gain_span || 0)))}</div></div>
+    ${ch.checked_at ? `<div class="grid g4 dense">
+      <div class="card kpi"><small>Subscribers · YouTube công bố</small><div class="v num">${fmt(ch.subs)}</div><div class="d faint">YouTube chỉ công bố 3 chữ số đầu: <b>${shortVi(ch.subs)}</b></div>
+        ${isNum(ch.subs_next) ? toward(subsDone, ch.subs_next, `tối đa <b class="num">${fmt(ch.subs_next - ch.subs)}</b>`) : ""}</div>
+      ${liveSubs}
       <div class="card kpi"><small>Cập nhật</small><div class="v" style="font-size:20px">${fmtDT(ch.checked_at)}</div><div class="d faint">Tự động ~15 phút/lần</div></div>
-      <div class="card kpi"><small>Mốc subscribers kế tiếp</small><div class="v num">${fmt(ch.subs_next)}</div>
-        <div class="bar bar-sm"><div class="bar-fill" style="width:${(subsDone * 100).toFixed(1)}%"></div></div>
-        <div class="d">Còn khoảng <b class="num">${isNum(ch.subs_next) ? fmt(ch.subs_next - ch.subs) : "—"}</b></div></div>
-      <div class="card kpi"><small>Mốc tổng lượt xem kế tiếp</small><div class="v num">${fmt(ch.total_next)}</div>
-        <div class="bar bar-sm"><div class="bar-fill" style="width:${(totalDone * 100).toFixed(2)}%"></div></div>
-        <div class="d">Còn <b class="num">${isNum(ch.total_next) ? fmt(ch.total_next - ch.total) : "—"}</b> lượt xem</div></div>
+      <div class="card kpi"><small>Tổng lượt xem (không tính Shorts)</small><div class="v num">${fmt(ch.total)}</div><div class="d">${gainNote(ch.total_gain_24h, ch.total_span)}</div>
+        ${isNum(ch.total_next) ? toward(totalDone, ch.total_next, `<b class="num">${fmt(ch.total_next - ch.total)}</b> lượt xem`) : ""}</div>
+      <div class="card kpi"><small>Lượt xem ${fmt(ch.mv_count)} MV</small><div class="v num">${fmt(ch.mv_views)}</div><div class="d">${gainNote(ch.mv_gain_24h, Math.max(0, ...data.videos.map((v) => v.gain_span || 0)))}</div></div>
       <div class="card kpi"><small>Video dài trên kênh</small><div class="v num">${fmt(ch.long_count)}</div><div class="d faint">${fmt(ch.mv_count)} MV · không tính ${isNum(ch.video_count) ? fmt(ch.video_count - ch.long_count) : "các"} Shorts</div></div>
       <div class="card kpi"><small>Bộ đếm của kênh</small><div class="v num">${fmt(ch.views_all)}</div><div class="d faint">Gồm cả Shorts và video đã ẩn/xoá</div></div>
     </div>` : `<div class="card"><div class="empty">Đang đọc kênh YouTube lần đầu — số liệu sẽ có sau lần cập nhật kế tiếp (~15 phút).</div></div>`}
@@ -1082,7 +1089,7 @@ async function pageYoutube() {
         "Lượt xem, lượt thích, bình luận lấy trực tiếp từ trang video trên YouTube — số đầy đủ, không làm tròn.",
         `Bình luận trên 1 triệu: trang video chỉ hiện dạng “1,2 Tr”, nên lấy số đầy đủ từ nguồn số liệu chính thức của YouTube${approx ? " (tạm hiện số trên trang video, có dấu ≥)" : ""}.`,
         "Tổng lượt xem = cộng mọi video dài trên kênh, <b>không tính Shorts</b>. Bộ đếm của kênh còn gồm Shorts và video đã ẩn/xoá nên lớn hơn.",
-        "Subscribers: YouTube chỉ công bố 3 chữ số đầu (VD 11,9 triệu), không nơi nào có số chính xác hơn nên không đếm trực tiếp từng người được.",
+        "Subscribers: YouTube chỉ công bố 3 chữ số đầu (VD 11,9 triệu), kể cả ở nguồn số liệu chính thức. Bộ đếm trực tiếp là <b>ước tính</b> của Livecounts.io, chỉ để tham khảo; thông báo mốc subscribers vẫn theo số YouTube công bố.",
         "Chỉ tính MV: MV chính thức, Visualizer, Remix và các phiên bản (softer, piano, karaoke…). Không tính teaser, trailer, hậu trường, stage, livestream, quảng cáo, Shorts.",
       ])}
       <div class="card" id="ytCmpCard" style="margin-top:18px" ${S.yt.sel.size ? "" : "hidden"}>
@@ -1571,6 +1578,34 @@ const PAGES = {
   viberate: [pageViberate, afterViberate], alerts: [pageAlerts, afterAlerts], settings: [pageSettings, afterSettings],
 };
 let renderSeq = 0;
+// An iframe restarts whenever it leaves the page, so a live embed marked data-keep (the subscriber counter) stays where
+// it is and the rest of the page is rebuilt around it. Returns false when the new page has no such embed.
+function patchAround(root, html) {
+  const old = root.querySelector("[data-keep]");
+  if (!old) return false;
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  const fresh = tpl.content.querySelector(`[data-keep="${CSS.escape(old.dataset.keep)}"]`);
+  if (!fresh) return false;
+  const chain = (el, top) => { const c = [el]; while (el !== top) c.unshift((el = el.parentNode)); return c; };
+  const a = chain(old, root), b = chain(fresh, tpl.content);
+  if (a.length !== b.length || a.some((n, i) => i && n.tagName !== b[i].tagName)) return false;
+  for (let i = 0; i < a.length - 1; i++) {
+    const keep = a[i + 1], pivot = b[i + 1];
+    [...a[i].childNodes].forEach((n) => n !== keep && n.remove());
+    let before = true;
+    for (const n of [...b[i].childNodes]) {
+      if (n === pivot) before = false;
+      else if (before) a[i].insertBefore(n, keep);
+      else a[i].appendChild(n);
+    }
+    if (i + 1 < a.length - 1) {
+      for (const at of [...keep.attributes]) if (!pivot.hasAttribute(at.name)) keep.removeAttribute(at.name);
+      for (const at of [...pivot.attributes]) keep.setAttribute(at.name, at.value);
+    }
+  }
+  return true;
+}
 async function render(keepScroll = false, refocus = null) {
   const seq = ++renderSeq;
   const [view, after] = PAGES[S.page] || PAGES.dashboard;
@@ -1580,7 +1615,7 @@ async function render(keepScroll = false, refocus = null) {
   if (seq !== renderSeq) return;
   destroyCharts();
   const caret = refocus && $(refocus) ? $(refocus).selectionStart : null;
-  $("#app").innerHTML = html;
+  if (!patchAround($("#app"), html)) $("#app").innerHTML = html;
   if (keepScroll) window.scrollTo(0, y);
   if (refocus && $(refocus)) { $(refocus).focus(); if (caret != null) $(refocus).setSelectionRange(caret, caret); }
   fitHeadings();

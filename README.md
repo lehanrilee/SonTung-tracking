@@ -11,7 +11,7 @@ Mọi con số đều **chính xác tới từng đơn vị** (không làm tròn
 - **Tổng quan**: tóm tắt chỉ số, hạng Top Vpop, hành trình tới **1.000.000.000 stream** (số hiện tại / 1 tỷ, % đã đạt, ngày dự kiến), tiểu sử từ Spotify.
 - **So sánh**: biểu đồ tổng stream, monthly listeners, followers của Sơn Tùng M-TP và Top 10 Vpop (theo số mới nhất), diễn biến theo thời gian.
 - **Bài hát**: mọi bài của Tùng trên Spotify, lượt tăng, mốc kế tiếp; tự phát hiện bài mới; đếm ngược tới **SUPERCAR** (20:00 03/12/2026).
-- **YouTube**: kênh *Sơn Tùng M-TP Official* — subscribers và mốc kế tiếp, tổng lượt xem (không tính Shorts), từng MV với lượt xem, lượt thích, bình luận (số đầy đủ), tăng trong 24h, mốc kế tiếp; tự phát hiện MV mới (SUPERCAR được ghim và đếm mỗi ~15 phút).
+- **YouTube**: kênh *Sơn Tùng M-TP Official* — subscribers YouTube công bố và mốc kế tiếp, bộ đếm subscribers trực tiếp (ước tính của Livecounts.io), tổng lượt xem (không tính Shorts) kèm mốc kế tiếp, từng MV với lượt xem, lượt thích, bình luận (số đầy đủ), tăng trong 24h, mốc kế tiếp; tự phát hiện MV mới (SUPERCAR được ghim và đếm mỗi ~15 phút).
 - **Top Vpop**, **Kỷ lục** (monthly listeners hiện tại/peak, bài hát và nghệ sĩ nhiều stream nhất, stream 24h), **Viberate Top 10**.
 - **Thông báo**: chỉ các mốc của **Sơn Tùng M-TP** (mỗi +10.000.000 tổng stream, mốc từng bài, bài mới lên Spotify, mốc 1 tỷ; YouTube: mỗi +10.000.000 view một MV, mốc subscribers, mỗi +100.000.000 tổng view, MV mới).
 - Giao diện đen–đỏ, Dark/Light, dùng tốt trên điện thoại (thêm vào màn hình chính như một app), tải CSV lịch sử.
@@ -95,11 +95,12 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 | Lịch sử monthly listeners 28 ngày | [MusicMetricsVault](https://www.musicmetricsvault.com/) | 1 lần/ngày/nghệ sĩ |
 | Viberate Popularity (Top 10 Việt Nam) | [Viberate](https://www.viberate.com/music-charts/top-artists-from-vietnam/) | 6 giờ/lần |
 | YouTube: lượt xem, lượt thích, bình luận từng MV; subscribers | **YouTube** (trang video công khai; bình luận trên 1 triệu từ YouTube Data API) | ~15 phút/lần; cả kênh 3 giờ/lần |
+| Subscribers trực tiếp (**ước tính**) | [Livecounts.io](https://livecounts.io/youtube-live-subscriber-counter/UClyA28-01x4z60eWQ2kiNbA) (khung nhúng chính thức, chạy trong trình duyệt người xem) | ~5 giây/lần |
 
 **YouTube**:
 - lượt xem, lượt thích, bình luận là **số đầy đủ** đọc từ trang video (tiếng Đức, vì YouTube tiếng Anh/Việt rút gọn bình luận thành "217K");
-- **tổng lượt xem** = cộng mọi video dài của kênh, **không tính Shorts** (bộ đếm của kênh lớn hơn vì gồm cả Shorts và video đã ẩn/xoá);
-- **subscribers**: YouTube chỉ công bố 3 chữ số đầu (VD 11,9 triệu), không nơi nào có số chính xác hơn;
+- **tổng lượt xem** = cộng mọi video dài của kênh, **không tính Shorts** (bộ đếm của kênh lớn hơn vì gồm cả Shorts và video đã ẩn/xoá); thẻ này hiện số chính xác kèm thanh tiến tới mốc kế tiếp (mỗi 100.000.000);
+- **subscribers**: YouTube chỉ công bố 3 chữ số đầu (VD 11,9 triệu), kể cả qua YouTube Data API; số chính xác chỉ chủ kênh thấy trong YouTube Studio. Bộ đếm "trực tiếp" là số **ước tính** của Livecounts.io (API của họ tự ghi `isStudioCount: false`), hiện bằng khung nhúng của họ kèm ghi nguồn như điều khoản yêu cầu; app không tải hay lưu số này (điều khoản Livecounts cấm thu thập dữ liệu tự động), thông báo mốc subscribers vẫn theo số YouTube công bố;
 - chỉ theo dõi **MV**: MV chính thức, Visualizer, Remix, các phiên bản (softer, piano, karaoke…) và MV đời đầu nhận ra theo tên bài trên Spotify; không tính teaser, trailer, hậu trường, stage, livestream, quảng cáo, Shorts.
 
 **Tổng stream** cộng lượt nghe của *mọi bài có tên nghệ sĩ* trên Spotify:
