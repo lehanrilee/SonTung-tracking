@@ -955,25 +955,28 @@ function afterTop() {
 async function pageRecords() {
   let data;
   try { data = await api("/api/records"); } catch (e) { data = null; }
-  const board = (title, rows, valueKey, sub, emptyText = "Đang thu thập dữ liệu…") => card(title, rows && rows.length ? `<div class="list">${rows.map((r, i) => `
+  // Every row: name + 2 one-line details, so all rows (and side-by-side boards) have the same height.
+  const board = (title, rows, valueKey, sub, emptyText = "Đang thu thập dữ liệu…") => card(title, rows && rows.length ? `<div class="list board">${rows.map((r, i) => `
     <div class="list-item ${r.artist_id || r.track_id ? "clickable" : ""}" ${r.track_id ? `data-song="${r.track_id}"` : r.artist_id ? `data-artist="${r.artist_id}"` : ""}>
       <span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span>
-      <div style="display:flex;gap:10px;align-items:center;min-width:0">${r.image ? `<img class="avatar" src="${esc(r.image)}" alt="" loading="lazy">` : ""}<div style="min-width:0"><div class="t">${esc(r.name)}</div><div class="s">${sub(r)}</div></div></div>
+      <div class="board-who">${r.image ? `<img class="avatar" src="${esc(r.image)}" alt="" loading="lazy">` : `<span class="avatar"></span>`}<div style="min-width:0"><div class="t">${esc(r.name)}</div>${sub(r).map((line) => `<div class="s">${line}</div>`).join("")}</div></div>
       <b class="num">${fmt(r[valueKey])}</b></div>`).join("")}</div>` : `<div class="empty">${emptyText}</div>`);
   const d = data || {};
-  const peakSub = (r) => `${r.when ? "đạt " + esc(r.when) : r.ts ? (r.manual ? "ngày " + fmtDate(r.ts) : "đạt " + fmtDT(r.ts)) : "không rõ ngày"} · nguồn: ${r.source_url ? `<a class="src-link" href="${esc(r.source_url)}" target="_blank" rel="noopener">${esc(r.source)} ↗</a>` : esc(r.source)}`;
+  const srcLine = (name, url) => `nguồn: ${url ? `<a class="src-link" href="${esc(url)}" target="_blank" rel="noopener">${esc(name)} ↗</a>` : esc(name)}`;
+  const lbl = (word) => `<span class="lbl">${word} </span>`; // hidden on phones so the full date fits
+  const peakSub = (r) => [r.when ? "đạt " + esc(r.when) : r.ts ? (r.manual ? "ngày " + fmtDate(r.ts) : "đạt " + fmtDT(r.ts)) : "không rõ ngày", srcLine(r.source, r.source_url)];
   const people = [S.state.main, ...S.state.rivals].filter(Boolean);
   const wait24 = "Chờ Spotify cập nhật lượt nghe (thường 1 lần/ngày) — sau đó bảng tự có số.";
   return `<section class="page">
     ${pageHead("Kỷ lục", "Vpop.", "Top 5 các chỉ số lớn nhất của Vpop trên Spotify — cập nhật liên tục, số chính xác tới từng đơn vị.", "photo-collage.jpg", "Những mảnh ghép")}
     <p class="note">Spotify chỉ công bố số <b>hiện tại</b>. <b>Peak monthly listeners</b> = số cao nhất trong: số đỉnh do <b>kworb.net</b> ghi nhận hằng ngày từ Spotify (từ 03/2023, đối chiếu ảnh lưu trang Spotify trên Wayback Machine), lịch sử 28 ngày của MusicMetricsVault${d.ml_history_since ? ` (từ ${fmtDate(d.ml_history_since)})` : ""} và số app tự ghi nhận (từ ${fmtDT(d.since)})${STATIC ? "" : ", hoặc kỷ lục bạn nhập ở ô bên dưới"}. Thời điểm đạt đỉnh là ước tính theo tháng. <b>Stream 24h</b> tính từ các lần Spotify cập nhật kể từ khi app chạy.</p>
     <div class="grid g2" style="margin-top:18px">
-      ${board("🎧 Top 5 Monthly Listeners hiện tại", d.ml_now, "value", (r) => `cập nhật ${fmtDT(r.ts)} · nguồn: Spotify`)}
+      ${board("🎧 Top 5 Monthly Listeners hiện tại", d.ml_now, "value", (r) => [`${lbl("cập nhật")}${fmtDT(r.ts)}`, srcLine("Spotify", spotifyArtist(r.artist_id))])}
       ${board("👑 Peak Monthly Listeners", d.ml_peak, "value", peakSub)}
-      ${board("🔥 Nghệ sĩ nhiều stream nhất", d.artists_total, "value", (r) => `${fmt(r.track_count)} bài · đếm ${fmtDT(r.ts)}`)}
-      ${board("💿 Bài hát nhiều stream nhất Spotify", d.songs_total, "value", (r) => `${esc(r.artist_names || "")} · ${fmtDT(r.ts)}`)}
-      ${board("⚡ Stream cao nhất trong 24h qua", d.songs_24h, "value", (r) => `${esc(r.artist_names || "")} · ${fmtDT(r.ts)}`, wait24)}
-      ${board("🏆 Kỷ lục stream 1 ngày (24h)", d.songs_24h_record, "value", (r) => `${esc(r.artist_names || "")} · ngày ${fmtDate(r.ts)}`, wait24)}
+      ${board("🔥 Nghệ sĩ nhiều stream nhất", d.artists_total, "value", (r) => [`${fmt(r.track_count)} bài trên Spotify`, `${lbl("đếm lúc")}${fmtDT(r.ts)}`])}
+      ${board("💿 Bài hát nhiều stream nhất Spotify", d.songs_total, "value", (r) => [esc(r.artist_names || ""), `${lbl("cập nhật")}${fmtDT(r.ts)}`])}
+      ${board("⚡ Stream cao nhất trong 24h qua", d.songs_24h, "value", (r) => [esc(r.artist_names || ""), `${lbl("cập nhật")}${fmtDT(r.ts)}`], wait24)}
+      ${board("🏆 Kỷ lục stream 1 ngày (24h)", d.songs_24h_record, "value", (r) => [esc(r.artist_names || ""), `ngày ${fmtDate(r.ts)}`], wait24)}
     </div>
     ${STATIC ? "" : `<div class="card" style="margin-top:18px">
       <h3 class="card-title">Nhập kỷ lục monthly listeners từ nguồn khác</h3>

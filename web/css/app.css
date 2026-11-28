@@ -268,7 +268,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .zone-empty { color: var(--faint); font-size: 13px; font-style: italic; }
 .rival { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
 .rival:first-of-type { border-top: 0; }
-.rival img, .avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: var(--card-2); }
+.rival img, .avatar { width: 40px; height: 40px; flex: 0 0 auto; border-radius: 50%; object-fit: cover; background: var(--card-2); }
 .rival b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rival span { font-size: 12.5px; color: var(--muted); }
 .danger-word { display: inline-block; font-family: var(--f-head); color: #fff; background: var(--red); padding: 2px 8px; letter-spacing: .06em; animation: alarm 1.1s ease-in-out infinite; }
@@ -304,6 +304,11 @@ td.r, th.r { text-align: right; }
 .list-item:first-child { border-top: 0; }
 .list-item .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-item .s { font-size: 12.5px; color: var(--muted); }
+/* records boards: identical rows — every detail line stays on one line */
+.board .list-item { min-height: 82px; }
+.board-who { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.board .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.55; }
+.board .num { white-space: nowrap; }
 .alert-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); }
 .alert-dot.success { background: var(--green); }
 .alert-dot.danger, .alert-dot.critical { background: var(--red-2); }
@@ -499,3 +504,13 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .vault-chip { display: inline-flex; align-items: center; border: 0; border-radius: 999px; padding: 7px 12px; background: var(--red); color: #fff; font: 700 12px var(--f-body); letter-spacing: .02em; text-decoration: none; cursor: pointer; white-space: nowrap; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
 .vault-chip.public { background: rgba(255, 255, 255, .16); backdrop-filter: blur(6px); }
 @media (max-width: 560px) { .vault-chip { padding: 6px 9px; font-size: 12px; } .vault-chip .vc-text { display: none; } }
+@media (max-width: 560px) {
+  .board .list-item { gap: 8px; min-height: 74px; }
+  .board .rank { width: 20px; font-size: 18px; }
+  .board .avatar { width: 34px; height: 34px; }
+  .board-who { gap: 8px; }
+  .board .t { font-size: 14px; }
+  .board .s { font-size: 11.5px; }
+  .board .s .lbl { display: none; }
+  .board .num { font-size: 14px; }
+}
