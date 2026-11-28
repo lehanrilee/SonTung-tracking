@@ -1,65 +1,86 @@
 # SƠN TÙNG M-TP's DATA TRACKING
 
-Web app theo dõi **tổng stream Spotify**, **stream từng bài hát**, **monthly listeners** và **followers** của Sơn Tùng M-TP, so sánh trực tiếp với các nghệ sĩ Vpop khác, kèm thông báo mỗi khi chạm mốc.
+Website theo dõi **tổng stream Spotify**, **stream từng bài hát**, **monthly listeners** và **followers** của Sơn Tùng M-TP, kèm bảng Top Vpop, kỷ lục và thông báo mỗi khi chạm mốc.
 
 Mọi con số đều **chính xác tới từng đơn vị** (không làm tròn) và luôn kèm **ngày giờ cập nhật**.
 
-## Tính năng
+🔗 **Website:** https://lehanrilee.github.io/SonTung-tracking/
 
-- **Tổng quan**: tóm tắt các chỉ số, hành trình tới **1.000.000.000 stream** (số hiện tại / 1 tỷ, % đã đạt, ngày dự kiến chạm mốc), tiểu sử từ Spotify.
-- **Đối thủ = Top 10 Vpop theo số mới nhất**, tự cập nhật mỗi lần quét. Ngoài ra còn có bất kỳ ai cách ≤ 100M và người bạn tự thêm (dán link Spotify hoặc gõ tên, nhiều người một lúc).
-- **Radar nguy hiểm** (ngưỡng đổi được trong Cài đặt):
-  - cách ≤ 30.000.000 → **NGUY HIỂM**
-  - ≤ 100.000.000 → **TIỀM NĂNG NGUY HIỂM**
-  - xa hơn → **CHƯA CÓ VẤN ĐỀ**
-  - vượt mặt → **ĐÃ VƯỢT MẶT**
-- **So sánh trực quan**:
-  - biểu đồ cột "Ai đang dẫn đầu", "Còn cách Sơn Tùng bao nhiêu"
-  - diễn biến theo thời gian
-  - bảng Tổng / Đứng tên đầu / Bài chung
-- **Bài hát**:
-  - mọi bài của Tùng trên Spotify, kèm lượt tăng và mốc kế tiếp
-  - **thêm bài mới bằng link Spotify** (bài hoặc album)
-  - tự phát hiện bài mới, có đếm ngược tới **SUPERCAR** (20:00 03/12/2026)
-- **Top Vpop**: bảng xếp hạng tổng stream của ~55 nghệ sĩ Vpop (thêm người được).
-- **Kỷ lục Vpop**:
-  - Top 5 monthly listeners hiện tại và peak
-  - nghệ sĩ và bài hát nhiều stream nhất
-  - stream 24h cao nhất, kỷ lục 1 ngày
-- **Viberate Top 10**: chỉ số Viberate Popularity của *Top Artists From Vietnam*.
-- **Thông báo** khi:
-  - tổng stream chạm mỗi mốc **+10.000.000** (850, 860, 870 triệu…)
-  - bài hát chạm mốc (bài mới thì mỗi +1.000.000)
-  - đối thủ vào vùng nguy hiểm, có bài mới
-- **Kênh thông báo**: trong web, thông báo macOS, thông báo trình duyệt, và tuỳ chọn **Telegram / Discord**.
-- Giao diện **đen–đỏ**, chuyển **Dark/Light**, tải **CSV** lịch sử.
-- Font: *1FTV VIP Besides* (tiêu đề), *SCCTLM Nha Trang Duo Display* (tiêu đề nhỏ), *Be Vietnam Pro* (nội dung). Font được đọc từ máy bạn, không đưa lên repo.
+## Website (bản public, chỉ để xem)
 
-## Chạy app
+- **Tổng quan**: tóm tắt chỉ số, hạng Top Vpop, hành trình tới **1.000.000.000 stream** (số hiện tại / 1 tỷ, % đã đạt, ngày dự kiến), tiểu sử từ Spotify.
+- **So sánh**: biểu đồ tổng stream, monthly listeners, followers của Sơn Tùng M-TP và Top 10 Vpop (theo số mới nhất), diễn biến theo thời gian.
+- **Bài hát**: mọi bài của Tùng trên Spotify, lượt tăng, mốc kế tiếp; tự phát hiện bài mới; đếm ngược tới **SUPERCAR** (20:00 03/12/2026).
+- **Top Vpop**, **Kỷ lục** (monthly listeners hiện tại/peak, bài hát và nghệ sĩ nhiều stream nhất, stream 24h), **Viberate Top 10**.
+- **Thông báo**: chỉ các mốc của **Sơn Tùng M-TP** (mỗi +10.000.000 tổng stream, mốc từng bài, bài mới lên Spotify, mốc 1 tỷ).
+- Giao diện đen–đỏ, Dark/Light, dùng tốt trên điện thoại (thêm vào màn hình chính như một app), tải CSV lịch sử.
 
-Yêu cầu: macOS có `python3` (đi kèm Command Line Tools). **Không cần cài thêm thư viện nào.**
+Website **không có ô nhập hay nút chỉnh sửa nào**, và được giữ trung lập — chỉ có số liệu, không so bì hay gắn nhãn nghệ sĩ khác.
 
-- **Cách 1**: bấm đúp `start.command`.
-- **Cách 2**: trong Terminal:
+## Cách website tự cập nhật
 
-```bash
-python3 server.py --open      # mở http://127.0.0.1:8686
+GitHub Actions ([`.github/workflows/update.yml`](.github/workflows/update.yml)) chạy **khoảng 15 phút/lần** (GitHub có thể trễ vài phút):
+
+1. lấy cơ sở dữ liệu từ nhánh `data`;
+2. áp dụng [`config/tracking.json`](config/tracking.json);
+3. đọc số mới từ Spotify (Spotify cập nhật lượt nghe ~1 lần/ngày);
+4. lưu lại nhánh `data`, dựng website tĩnh và đăng lên nhánh `gh-pages` (GitHub Pages).
+
+Chạy tay: tab **Actions → Cập nhật dữ liệu & website → Run workflow** (có tuỳ chọn *đếm lại toàn bộ* và *gửi thông báo thử*).
+
+## Thay đổi nội dung theo dõi
+
+Chỉ chủ repo thay đổi được, bằng cách sửa `config/tracking.json` (website tự cập nhật sau vài phút):
+
+| Mục | Ý nghĩa |
+|---|---|
+| `settings` | mốc thông báo (`milestone_step`, `song_milestone_step`, `new_song_step`), mục tiêu (`target`), số nghệ sĩ so sánh (`auto_rival_top`), ngưỡng cảnh báo riêng (`danger_gap`, `potential_gap`)… |
+| `upcoming` | bài sắp phát hành: `title`, `release_at` (giờ Việt Nam, dạng `2026-12-03T20:00:00+07:00`) |
+| `songs` / `unpin_songs` | link Spotify bài hát/album cần ghim theo dõi / bỏ ghim |
+| `rivals` / `hide_rivals` | link nghệ sĩ luôn đưa vào / bỏ khỏi nhóm so sánh |
+| `pool` | thêm nghệ sĩ vào bảng Top Vpop |
+| `ml_peaks` | kỷ lục monthly listeners từ nguồn khác: `{"<link nghệ sĩ>": {"value": 2485000, "date": "2024-01-31", "source": "app.artist.tools", "url": "…"}}` |
+
+## Bản riêng của chủ web
+
+Cùng website, nhưng hiện thêm số liệu so sánh chi tiết và **toàn bộ** thông báo. Phần dữ liệu này được **mã hoá** (`data/private.json`), chỉ mở được bằng link riêng:
+
+```
+https://lehanrilee.github.io/SonTung-tracking/#rieng=<khoá>
 ```
 
-App tự kiểm tra Spotify mỗi **15 phút** (đổi được trong Cài đặt) khi đang chạy. Muốn app luôn chạy nền mỗi khi mở máy:
+- Khoá nằm trong secret `PRIVATE_KEY` của repo (người ngoài không đọc được).
+- Mở link 1 lần trên mỗi máy là máy nhớ; bấm **🔒 Bản riêng** trên thanh trên cùng để khoá lại.
+- Đổi khoá (link cũ hết hiệu lực): `python3 -c "from tracker import vault; print(vault.new_key())"` rồi cập nhật secret `PRIVATE_KEY`.
+
+## Thông báo riêng (không hiện trên website)
+
+Mọi thông báo — kể cả biến động của nhóm so sánh — được gửi **riêng cho chủ web** qua kênh cài trong **Settings → Secrets and variables → Actions** của repo:
+
+| Kênh | Secrets cần thêm |
+|---|---|
+| **ntfy** (app miễn phí iOS/Android, không cần tài khoản) | `NTFY_TOPIC` — tên kênh bí mật, đăng ký cùng tên trong app ntfy |
+| **Email** (Gmail) | `SMTP_USER` (địa chỉ Gmail), `SMTP_PASSWORD` ([App password](https://myaccount.google.com/apppasswords)), tuỳ chọn `NOTIFY_EMAIL` (người nhận) |
+| Discord | `DISCORD_WEBHOOK` |
+| Telegram | `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` |
+
+## Chạy trên máy (để phát triển)
+
+Cần `python3` (macOS: đi kèm Command Line Tools). **Không cần cài thêm thư viện nào.**
 
 ```bash
-scripts/install-autostart.sh     # bật
-scripts/uninstall-autostart.sh   # tắt
+python3 server.py --open                       # bản đầy đủ có chỉnh sửa: http://127.0.0.1:8686
+python3 -m tracker.publish --out site          # cập nhật 1 lần + dựng website tĩnh vào site/
+python3 -m unittest discover -s tests          # chạy test
 ```
 
-Dữ liệu lưu ở `data/tracker.db` (SQLite, không đưa lên GitHub).
+Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitHub).
 
 ## Nguồn dữ liệu & cách tính
 
 | Số liệu | Nguồn | Tần suất |
 |---|---|---|
-| Stream từng bài, monthly listeners, followers | **Spotify** (dữ liệu web player công khai, đọc trực tiếp) | kiểm tra mỗi 15 phút; Spotify cập nhật lượt nghe ~1 lần/ngày |
+| Stream từng bài, monthly listeners, followers | **Spotify** (dữ liệu web player công khai, đọc trực tiếp) | ~15 phút/lần; Spotify cập nhật lượt nghe ~1 lần/ngày |
 | Lịch sử monthly listeners 28 ngày | [MusicMetricsVault](https://www.musicmetricsvault.com/) | 1 lần/ngày/nghệ sĩ |
 | Viberate Popularity (Top 10 Việt Nam) | [Viberate](https://www.viberate.com/music-charts/top-artists-from-vietnam/) | 6 giờ/lần |
 
@@ -68,42 +89,41 @@ Dữ liệu lưu ở `data/tracker.db` (SQLite, không đưa lên GitHub).
 - **không** tính album tổng hợp "Various Artists";
 - bài trùng ở nhiều phát hành chỉ tính 1 lần.
 
-Đây cũng là cách tính của **app.artist.tools**. Với Sơn Tùng M-TP, app ra **965.338.200**, khớp từng đơn vị với artist.tools.
+Đây cũng là cách tính của **app.artist.tools**: ngày 28/11/2026 cả hai cùng ra **965.338.200** stream cho Sơn Tùng M-TP (khớp từng đơn vị).
 
-Đối chiếu với các trang khác (28/11/2026):
+- **"Đứng tên đầu"** = các bài mà nghệ sĩ được ghi tên **đầu tiên** trên Spotify.
+- **Peak monthly listeners** = số cao nhất trong: lịch sử 28 ngày (MusicMetricsVault), số website tự ghi nhận, và kỷ lục từ nguồn khác (`ml_peaks`, có ghi nguồn) — vì Spotify không công khai lịch sử monthly listeners.
 
-| Nguồn | Sơn Tùng M-TP | HIEUTHUHAI | Ghi chú |
-|---|---|---|---|
-| App này (Spotify trực tiếp) | 965.338.200 | 937.867.908 | chính xác, mới nhất |
-| app.artist.tools | 965.338.200 | 938.002.371 | cùng cách tính |
-| Chartmasters | Lead 965,4M | Lead 913,3M + Feat 25,1M = 938,4M | số làm tròn, cũ hơn 7 ngày; tách Lead/Feat theo phân loại credit riêng |
-| kworb | 874.256.696 | 825.566.488 | cập nhật chậm, thiếu nhiều bài |
-
-- **"Đứng tên đầu"** trong app = các bài mà nghệ sĩ được ghi tên **đầu tiên** trên Spotify.
-- **Peak monthly listeners** là số cao nhất trong: lịch sử 28 ngày (MusicMetricsVault), số app tự ghi nhận, và kỷ lục bạn **tự nhập** từ nguồn khác (trang *Kỷ lục*).
-- Lý do phải tự nhập: Spotify không công khai lịch sử monthly listeners.
-
-App chỉ gửi rất ít yêu cầu và giãn cách đều, để không bị chặn IP.
+Website chỉ gửi rất ít yêu cầu và giãn cách đều.
 
 ## Cấu trúc
 
 ```
-server.py            chạy web app
-tracker/             backend (Python thuần)
-  spotify.py         đọc dữ liệu Spotify
-  catalog.py         gộp bài trùng, tính tổng stream
-  engine.py          vòng cập nhật 15 phút, mốc, cảnh báo, Top 10 tự động
-  analytics.py       vùng nguy hiểm, mốc 10M, tốc độ tăng, dự báo
-  viberate.py, mmv.py  nguồn Viberate / MusicMetricsVault
-  app.py, web.py, db.py, notifier.py
-web/                 giao diện (HTML/CSS/JS + Chart.js)
-tests/               test tự động: python3 -m unittest discover -s tests
+config/tracking.json   cấu hình của chủ web
+tracker/               backend (Python thuần)
+  spotify.py           đọc dữ liệu Spotify
+  catalog.py           gộp bài trùng, tính tổng stream
+  engine.py            vòng cập nhật, mốc, thông báo
+  publish.py           cập nhật 1 lần + dựng website tĩnh (bản public)
+  config.py            áp dụng config/tracking.json
+  analytics.py, viberate.py, mmv.py, app.py, web.py, db.py, notifier.py
+web/                   giao diện (HTML/CSS/JS + Chart.js), font trong web/fonts
+.github/workflows/     tự cập nhật & đăng website
+tests/                 test tự động
 ```
+
+## Font
+
+- *1FTV VIP Besides* — bản Việt hoá của **Besides** © Fikryal Studio (freeware, phi thương mại).
+- *SCCTLM Nha Trang Duo Display* — tác giả chia sẻ miễn phí trên [Behance](https://www.behance.net/gallery/256336041/Nha-Trang-Duo-Display).
+- *Be Vietnam Pro* — SIL Open Font License.
+
+Chi tiết: [`web/fonts/FONTS.md`](web/fonts/FONTS.md). Website phi thương mại, không kiếm tiền.
 
 ## Ghi chú
 
-Dữ liệu được lấy từ các trang công khai. App **không** liên kết với Spotify, Viberate, MusicMetricsVault hay M-TP Entertainment.
+Dữ liệu được lấy từ các trang công khai. Website **không** liên kết với Spotify, Viberate, MusicMetricsVault hay M-TP Entertainment.
 
 ---
 
-© 2026 SƠN TÙNG M-TP's DATA TRACKING. All rights reserved. · Credit: [@lehanrilee](https://github.com/lehanrilee)
+© 2026 SƠN TÙNG M-TP's DATA TRACKING. All rights reserved. · Credit: **@rilee_lhyqt** (Lê Hân)

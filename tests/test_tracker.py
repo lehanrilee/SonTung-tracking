@@ -136,5 +136,61 @@ class AutoRivalsTest(unittest.TestCase):
         self.assertEqual(self.db.artist("far")["role"], "pool")
 
 
+class PublicSiteTest(unittest.TestCase):
+    """The public website must stay neutral: nothing about rivals, zones or gaps."""
+
+    def setUp(self):
+        from tracker.app import App
+        self.tmp = tempfile.TemporaryDirectory()
+        self.app = App(self.tmp.name)
+        self.main = self.app.settings()["main_artist_id"]
+
+    def tearDown(self):
+        self.app.db.conn.close()
+        self.tmp.cleanup()
+
+    def test_only_main_artist_alerts_are_public(self):
+        from tracker.publish import public_alerts
+        db, other = self.app.db, "5HZtdKfC4xU0wvhEyYDWiY"
+        db.upsert_track("T" * 22, name="Mine", artists=[{"id": self.main}])
+        db.upsert_track("U" * 22, name="Theirs", artists=[{"id": other}])
+        db.add_alert("milestone", "success", "main 970M", artist_id=self.main)
+        db.add_alert("song_milestone", "success", "main song", track_id="T" * 22)
+        db.add_alert("zone", "danger", "rival close", artist_id=other)
+        db.add_alert("milestone", "success", "rival milestone", artist_id=other)
+        db.add_alert("song_milestone", "success", "rival song", track_id="U" * 22)
+        self.assertEqual([a["title"] for a in public_alerts(self.app, 10)], ["main song", "main 970M"])
+
+    def test_neutral_view_drops_rival_fields(self):
+        from tracker.publish import neutral
+        view = {"id": "x", "role": "rival", "auto": 1, "zone": "danger", "gap": 5, "overtake_at": 1, "total": 9}
+        self.assertEqual(neutral(view, self.main), {"id": "x", "role": "artist", "total": 9})
+
+    def test_config_is_applied_once(self):
+        from tracker import config
+        rival = "5HZtdKfC4xU0wvhEyYDWiY"
+        cfg = {"settings": {"milestone_step": 5_000_000, "unknown": 1},
+               "ml_peaks": {"https://open.spotify.com/artist/%s" % self.main: {"value": "2.485.000", "date": "2024-01-31"}},
+               "hide_rivals": [rival]}
+        self.assertTrue(config.apply(self.app, cfg))
+        s = self.app.settings()
+        self.assertEqual(s["milestone_step"], 5_000_000)
+        self.assertEqual(s["ml_peaks"][self.main]["value"], 2_485_000)
+        self.assertEqual(self.app.db.artist(rival)["dismissed"], 1)
+        self.assertEqual(config.apply(self.app, cfg), [])
+
+
+class VaultTest(unittest.TestCase):
+    def test_round_trip_and_wrong_key(self):
+        from tracker import vault
+        key = vault.new_key()
+        data = {"rivals": [{"name": "Tên có dấu", "gap": 27_470_292}], "big": "x" * 40000}
+        box = vault.seal(data, key)
+        self.assertNotIn("27470292", box["data"])
+        self.assertEqual(vault.unseal(box, key), data)
+        with self.assertRaises(ValueError):
+            vault.unseal(box, vault.new_key())
+
+
 if __name__ == "__main__":
     unittest.main()

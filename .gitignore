@@ -12,5 +12,5 @@ __pycache__/
 # macOS
 .DS_Store
 
-# Fonts are loaded from your Mac (~/Library/Fonts), never committed
-web/fonts/
+# Website built by tracker.publish (deployed by GitHub Actions)
+site/

@@ -1,4 +1,4 @@
-"""Tiny HTTP layer: static files, user fonts, JSON API and live events (SSE)."""
+"""Tiny HTTP layer: static files, JSON API and live events (SSE)."""
 from __future__ import annotations
 
 import json
@@ -13,9 +13,9 @@ from urllib.parse import parse_qs, unquote
 
 WEB_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 
-mimetypes.add_type("font/otf", ".otf")
-mimetypes.add_type("font/ttf", ".ttf")
+mimetypes.add_type("font/woff", ".woff")
 mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 class ApiError(Exception):
@@ -102,6 +102,8 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         if not length:
             return {}
+        if "application/json" not in (self.headers.get("Content-Type") or ""):
+            raise ApiError(415, "Yêu cầu không hợp lệ")  # blocks cross-site form posts
         raw = self.rfile.read(length)
         try:
             data = json.loads(raw.decode("utf-8"))
@@ -129,8 +131,6 @@ class Handler(BaseHTTPRequestHandler):
                             return self._send(200, data, ctype, headers)
                         return self._json(200, result if result is not None else {"ok": True})
                 raise ApiError(404, "Không có API này")
-            if path.startswith("/fonts/") and method == "GET":
-                return self._font(path[len("/fonts/"):])
             if method == "GET":
                 return self._static(path)
             raise ApiError(405, "Method not allowed")
@@ -156,14 +156,6 @@ class Handler(BaseHTTPRequestHandler):
             ctype += "; charset=utf-8"
         with open(full, "rb") as f:
             self._send(200, f.read(), ctype)
-
-    def _font(self, key: str) -> None:
-        path = self.app.fonts.path_for(key) if getattr(self.app, "fonts", None) else None
-        if not path:
-            raise ApiError(404, "Không tìm thấy font %s trên máy" % key)
-        ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
-        with open(path, "rb") as f:
-            self._send(200, f.read(), ctype, {"Cache-Control": "max-age=86400"})
 
     def _events(self) -> None:
         q: "queue.Queue[Tuple[str, dict]]" = self.app.notifier.subscribe()

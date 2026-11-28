@@ -1,0 +1,194 @@
+"""One-shot update + read-only static website (GitHub Actions → GitHub Pages).
+
+    python3 -m tracker.publish --data data --out site --config config/tracking.json [--full]
+
+The public site is neutral on purpose: it shows Sơn Tùng M-TP's numbers and a
+plain Vpop leaderboard, never rival labels, danger zones, gaps or rival alerts.
+Those are pushed privately to the owner (ntfy / email / Discord / Telegram) and,
+when PRIVATE_KEY is set, saved encrypted for the owner's private view
+(open the site with ``#rieng=<key>`` once on a device).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sys
+from typing import Dict, List, Optional
+
+from . import config as tracking_config
+from . import vault
+from .analytics import per_day_series
+from .app import TEXT_SETTINGS, App
+from .util import now
+from .web import WEB_ROOT
+
+CLOUD_REFRESH_MINUTES = 15
+PUBLIC_ALERT_KINDS = ("milestone", "target", "new_song", "release", "song_milestone")
+PRIVATE_FIELDS = ("zone", "gap", "gap_total", "gap_lead", "overtake_days", "overtake_at", "auto", "last_error")
+PRIVATE_SETTINGS = set(TEXT_SETTINGS) | {"danger_gap", "potential_gap", "rival_milestones", "notify_macos"}
+
+
+def neutral(view: Dict, main_id: str) -> Dict:
+    """Drop rival-only fields (zones, gaps, overtake dates) from an artist view."""
+    out = {k: v for k, v in view.items() if k not in PRIVATE_FIELDS}
+    if "role" in out:
+        out["role"] = "main" if view.get("id") == main_id else "artist"
+    return out
+
+
+def public_alerts(app: App, limit: int) -> List[Dict]:
+    """Alerts about the main artist only — anything about other artists stays private."""
+    main_id = app.settings()["main_artist_id"]
+    rows = app.db.q("SELECT id, ts, kind, level, title, body, artist_id, track_id FROM alerts "
+                    "WHERE kind IN (%s) ORDER BY id DESC LIMIT ?" % ",".join("?" * len(PUBLIC_ALERT_KINDS)),
+                    (*PUBLIC_ALERT_KINDS, limit * 4))
+    out = []
+    for a in rows:
+        if a["kind"] == "song_milestone":
+            t = app.db.track(a["track_id"]) if a["track_id"] else None
+            if not t or main_id not in {x.get("id") for x in json.loads(t["artists"] or "[]")}:
+                continue
+        elif a["artist_id"] != main_id:
+            continue
+        out.append({k: a[k] for k in ("id", "ts", "kind", "level", "title", "body")})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _series_file(entity: str, name: str, color, main: bool, last_checked, points: Dict, daily: Dict) -> Dict:
+    return {"entity": entity, "name": name, "color": color, "main": main, "last_checked": last_checked,
+            "points": {m: [[t, v, k[:1]] for t, v, k in pts] for m, pts in points.items()},
+            "daily": daily}
+
+
+def private_bundle(app: App, ts: int) -> Dict:
+    """Everything the owner sees in the full app (rivals, zones, gaps, all alerts) — encrypted later."""
+    s = app.settings()
+    alerts = [{k: a[k] for k in ("id", "ts", "kind", "level", "title", "body")} for a in app.db.alerts(300)]
+    state = app.state({}, {})
+    settings = {k: v for k, v in s.items() if k not in TEXT_SETTINGS and k != "notify_macos"}
+    settings["refresh_minutes"] = CLOUD_REFRESH_MINUTES
+    state.update(generated_at=ts, settings=settings, alerts={"recent": alerts[:6], "ids": [a["id"] for a in alerts[:100]]})
+    state["status"]["next_run_at"] = ts + CLOUD_REFRESH_MINUTES * 60
+    main = app.db.artist(s["main_artist_id"])
+    extras = {}
+    for a in app.db.artists():
+        if a["in_pool"] or a["role"] in ("main", "rival"):
+            view = app._artist_view(a, s, main)
+            extras[a["id"]] = {k: view[k] for k in PRIVATE_FIELDS + ("role",) if view.get(k) is not None}
+    return {"state": state, "leaderboard": app.leaderboard({}, {}), "alerts": {"alerts": alerts, "unseen": 0},
+            "artists": extras}
+
+
+def export_site(app: App, out: str, private_key: Optional[str] = None) -> int:
+    """Write the website (static files + JSON snapshots of every view) into ``out``."""
+    s = app.settings()
+    main_id = s["main_artist_id"]
+    ts = now()
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+    shutil.copytree(WEB_ROOT, out, ignore=shutil.ignore_patterns(".DS_Store", "config.js"))
+    with open(os.path.join(out, "config.js"), "w", encoding="utf-8") as f:
+        f.write("window.ST_CONFIG = %s;\n" % json.dumps({"mode": "static", "refresh_minutes": CLOUD_REFRESH_MINUTES}))
+    open(os.path.join(out, ".nojekyll"), "w").close()
+    count = 0
+
+    def dump(rel: str, obj) -> None:
+        nonlocal count
+        path = os.path.join(out, "data", rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+        count += 1
+
+    public_settings = {k: v for k, v in s.items() if k not in PRIVATE_SETTINGS}
+    public_settings["refresh_minutes"] = CLOUD_REFRESH_MINUTES
+    alerts = public_alerts(app, 300)
+
+    state = app.state({}, {})
+    state.pop("zones", None)
+    state["peers"] = [{k: v for k, v in neutral(r, main_id).items() if k not in ("bio", "header_image", "top_cities")}
+                      for r in state.pop("rivals")]
+    state["main"] = neutral(state["main"], main_id) if state.get("main") else None
+    state["leader"]["top5"] = [neutral(r, main_id) for r in state["leader"]["top5"]]
+    state.update(generated_at=ts, settings=public_settings,
+                 alerts={"recent": alerts[:6], "ids": [a["id"] for a in alerts[:100]]})
+    state["status"]["next_run_at"] = ts + CLOUD_REFRESH_MINUTES * 60
+    dump("state.json", state)
+
+    songs = app.songs({}, {})
+    dump("songs.json", songs)
+    records = app.records({}, {})
+    dump("records.json", records)
+    board = app.leaderboard({}, {})
+    board["rows"] = [neutral(r, main_id) for r in board["rows"]]
+    dump("leaderboard.json", board)
+    dump("viberate.json", app.viberate({}, {}))
+    dump("alerts.json", {"alerts": alerts, "unseen": 0})
+
+    track_ids = {t["id"] for t in songs["songs"] + songs["pinned"]}
+    track_ids |= {r["track_id"] for key in ("songs_total", "songs_24h", "songs_24h_record") for r in records[key]}
+    if state.get("upcoming") and state["upcoming"].get("track"):
+        track_ids.add(state["upcoming"]["track"]["id"])
+    for tid in sorted(track_ids):
+        detail = app.song_detail({}, {}, tid)
+        dump("songs/%s.json" % tid, detail)
+        t = app.db.track(tid)
+        pts = app.db.points("t:" + tid, "plays")
+        dump("series/t/%s.json" % tid, _series_file("t:" + tid, t["name"], None, False, t["last_checked_at"],
+                                                    {"plays": pts}, {"plays": per_day_series(pts)}))
+
+    for a in app.db.artists():
+        if not (a["in_pool"] or a["role"] in ("main", "rival")):
+            continue
+        detail = app.artist_detail({}, {}, a["id"])
+        detail["artist"] = neutral(detail["artist"], main_id)
+        dump("artists/%s.json" % a["id"], detail)
+        ent = "a:" + a["id"]
+        pts = {m: app.db.points(ent, m) for m in ("total", "lead", "ml", "followers")}
+        dump("series/a/%s.json" % a["id"],
+             _series_file(ent, a["name"], app._color(a), a["id"] == main_id, a["last_checked_at"], pts,
+                          {m: per_day_series(pts[m]) for m in ("total", "lead")}))
+
+    if private_key:
+        dump("private.json", vault.seal(private_bundle(app, ts), private_key))
+    dump("meta.json", {"version": ts, "generated_at": ts, "private": bool(private_key)})
+    return count
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description="Cập nhật số liệu Spotify một lần và dựng website tĩnh (chỉ xem).")
+    p.add_argument("--data", default="data", help="thư mục chứa tracker.db")
+    p.add_argument("--out", default="site", help="thư mục xuất website")
+    p.add_argument("--config", default="config/tracking.json", help="file cấu hình của chủ web")
+    p.add_argument("--full", action="store_true", help="đếm lại toàn bộ bài hát")
+    p.add_argument("--no-update", action="store_true", help="không gọi Spotify, chỉ xuất website")
+    p.add_argument("--test-notify", action="store_true", help="gửi một thông báo thử tới các kênh riêng")
+    args = p.parse_args(argv)
+
+    app = App(args.data)
+    app.notifier.sync = True
+    try:
+        for line in tracking_config.apply(app, tracking_config.load(args.config)):
+            print("config:", line, flush=True)
+        if args.test_notify:
+            for r in app.notifier.push("🔔 Thông báo thử", "SƠN TÙNG M-TP's DATA TRACKING đã gửi được thông báo."):
+                print("notify %s: %s %s" % (r["channel"], "OK" if r["ok"] else "LỖI", r["info"]), flush=True)
+        if not args.no_update:
+            app.engine.run_cycle(force=args.full)
+            st = app.engine.status
+            print("update: %s — %s%s" % (st.get("state"), st.get("message"),
+                                         " (lỗi: %s)" % st["last_error"] if st.get("last_error") else ""), flush=True)
+        key = os.environ.get("PRIVATE_KEY") or None
+        print("site: %d file dữ liệu → %s%s" % (export_site(app, args.out, key), args.out,
+                                               " (kèm bản riêng đã mã hoá)" if key else ""), flush=True)
+    finally:
+        app.db.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

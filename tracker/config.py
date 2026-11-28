@@ -1,0 +1,111 @@
+"""Owner settings for the public website, kept in ``config/tracking.json``.
+
+The public site is read-only: songs, rivals, thresholds and record peaks are
+changed by editing this file in the repository. Every cloud update applies it
+before talking to Spotify, and applying it twice changes nothing.
+"""
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime
+from typing import Callable, Dict, List, Optional
+
+from .util import is_bare_id, now, parse_spotify_ref
+
+SETTING_KEYS = ("milestone_step", "song_milestone_step", "new_song_step", "target", "danger_gap",
+                "potential_gap", "auto_rival_top", "compare_basis", "rival_milestones",
+                "viberate_refresh_hours", "pool_refresh_hours")
+
+
+def load(path: Optional[str]) -> Dict:
+    if not path or not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError("%s phải là một object JSON" % path)
+    return data
+
+
+def spotify_id(entry: str, kind: str) -> Optional[str]:
+    k, sid = parse_spotify_ref(entry or "")
+    if k == kind:
+        return sid
+    return entry.strip() if k is None and is_bare_id(entry) else None
+
+
+def _peaks(raw: Dict) -> Dict:
+    out = {}
+    for ref, p in (raw or {}).items():
+        aid = spotify_id(ref, "artist")
+        value = int(str(p.get("value", "")).replace(".", "").replace(",", "") or 0) if isinstance(p, dict) else 0
+        if not aid or value <= 0:
+            raise ValueError("ml_peaks: “%s” cần link/ID nghệ sĩ và value > 0" % ref)
+        date = str(p.get("date") or "").strip() or None
+        if date:
+            datetime.fromisoformat(date)
+        out[aid] = {"value": value, "date": date, "source": str(p.get("source") or "").strip() or "nhập tay",
+                    "url": str(p.get("url") or "").strip() or None}
+    return out
+
+
+def apply(app, cfg: Dict) -> List[str]:
+    """Bring the database in line with the config; returns what changed (for the logs)."""
+    db = app.db
+    log: List[str] = []
+
+    wanted = {k: v for k, v in (cfg.get("settings") or {}).items() if k in SETTING_KEYS}
+    if cfg.get("upcoming") is not None:
+        wanted["upcoming"] = cfg["upcoming"]
+    if wanted:
+        before = app.settings()
+        app.save_settings({}, wanted)
+        after = app.settings()
+        log += ["cài đặt %s = %s" % (k, json.dumps(after.get(k), ensure_ascii=False))
+                for k in wanted if before.get(k) != after.get(k)]
+    if "ml_peaks" in cfg:
+        peaks = _peaks(cfg["ml_peaks"])
+        if peaks != (app.settings().get("ml_peaks") or {}):
+            db.set_setting("ml_peaks", peaks)
+            log.append("kỷ lục monthly listeners: %d nghệ sĩ" % len(peaks))
+
+    # Additions run once per entry (they cost Spotify requests); failures are retried next run.
+    applied = dict(db.get_setting("config_applied", {}) or {})
+
+    def once(section: str, entry: str, action: Callable[[str], Dict]) -> None:
+        key = "%s:%s" % (section, entry.strip())
+        if not entry.strip() or key in applied:
+            return
+        try:
+            result = action(entry.strip())
+        except Exception as e:  # ApiError / SpotifyError: keep going, retry next run
+            log.append("lỗi %s “%s”: %s" % (section, entry, getattr(e, "message", None) or e))
+            return
+        if result.get("errors") and not result.get("added"):
+            log.append("lỗi %s “%s”: %s" % (section, entry, "; ".join(x["error"] for x in result["errors"])))
+            return
+        applied[key] = now()
+        log.append("%s: %s" % (section, ", ".join(x["name"] for x in result.get("added", [])) or entry))
+
+    for entry in cfg.get("songs") or []:
+        once("thêm bài", entry, lambda e: app.add_songs({}, {"input": e}))
+    for entry in cfg.get("rivals") or []:
+        once("thêm đối thủ", entry, lambda e: app.add_artists({}, {"inputs": [e], "role": "rival"}))
+    for entry in cfg.get("pool") or []:
+        once("thêm vào Top Vpop", entry, lambda e: app.add_artists({}, {"inputs": [e], "role": "pool"}))
+    db.set_setting("config_applied", applied)
+
+    for entry in cfg.get("unpin_songs") or []:
+        tid = spotify_id(entry, "track")
+        t = db.track(tid) if tid else None
+        if t and t["pinned"]:
+            db.upsert_track(tid, pinned=0)
+            log.append("bỏ ghim %s" % t["name"])
+    for entry in cfg.get("hide_rivals") or []:
+        aid = spotify_id(entry, "artist")
+        a = db.artist(aid) if aid else None
+        if a and a["role"] != "main" and not (a["role"] == "pool" and a.get("dismissed")):
+            app.remove_artist({}, {}, artist_id=aid)
+            log.append("ẩn đối thủ %s" % a["name"])
+    return log

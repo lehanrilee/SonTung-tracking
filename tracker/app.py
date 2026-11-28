@@ -16,7 +16,6 @@ from .analytics import (classify_gap, daily_rate, eta_days, last_change, next_mi
                         per_day_series, value_at)
 from .db import DB
 from .engine import Engine, fmt_time
-from .fonts import FontRegistry
 from .notifier import Notifier
 from .seeds import (DEFAULT_RIVALS, DEFAULT_SETTINGS, MAIN_ARTIST, MAIN_COLOR, RIVAL_COLORS, SEED_VERSION,
                     VPOP_POOL)
@@ -37,8 +36,6 @@ class App:
     def __init__(self, data_dir: str):
         os.makedirs(data_dir, exist_ok=True)
         self.db = DB(os.path.join(data_dir, "tracker.db"))
-        self.fonts = FontRegistry()
-        self.fonts.start()
         self.sp = SpotifyClient(hashes=self.db.get_setting("spotify_hashes") or {},
                                 on_hashes_updated=lambda h: self.db.set_setting("spotify_hashes", h))
         self.notifier = Notifier(self.db, self.settings)
@@ -193,7 +190,11 @@ class App:
         return {"fetched_at": ts, "updated_at": self.db.get_setting("viberate_updated_at"), "rows": out}
 
     def _public_settings(self, s: Dict) -> Dict:
-        return dict(s)
+        out = dict(s)
+        for key in TEXT_SETTINGS:  # never send secrets back in full
+            v = str(out.get(key) or "")
+            out[key] = ("••••" + v[-4:]) if v else ""
+        return out
 
     # ================================================================== API
     def state(self, params: Dict, body: Dict) -> Dict:
@@ -548,6 +549,8 @@ class App:
                 v = bool(value)
             elif key in TEXT_SETTINGS:
                 v = str(value or "").strip()
+                if v.startswith("••••"):
+                    continue  # masked value sent back unchanged
             elif key == "compare_basis":
                 v = "lead" if value == "lead" else "total"
             elif key == "upcoming":

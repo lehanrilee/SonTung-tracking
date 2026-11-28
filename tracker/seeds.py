@@ -91,8 +91,11 @@ VPOP_POOL = DEFAULT_RIVALS + [
     ("13c4ijEkXNvEFoxGxwp5Su", "Pháp Kiều"),
     ("51wGpVg4Z3lv1IjuZAQjXn", "Juky San"),
     ("3E6LGptA8lBEXPHAQCE3vr", "Kai Đinh"),
+    # seed v4: artists with big historical monthly-listener peaks
+    ("3rjcQ5VIWCN4q7UFetzdeO", "JustaTee"),
+    ("5Kh0ta0UY4uJ4g2CIdq9V9", "Phương Ly"),
 ]
-SEED_VERSION = 3
+SEED_VERSION = 4
 
 RIVAL_COLORS = ["#f5f5f5", "#ffb020", "#3ec7ff", "#a78bfa", "#34d399", "#f472b6", "#facc15", "#60a5fa",
                 "#fb923c", "#2dd4bf", "#c084fc", "#94a3b8"]

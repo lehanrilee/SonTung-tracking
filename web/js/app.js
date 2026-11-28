@@ -50,7 +50,25 @@ const ZONE = {
 };
 
 /* ------------------------------------------------------------------ api */
+const CFG = window.ST_CONFIG || {};
+// Website mode (GitHub Pages): read-only, numbers come from JSON snapshots.
+const STATIC = CFG.mode === "static";
+// The owner's private view: opened once per device with the private link (…#rieng=<key>).
+const VAULT = { key: null, data: null };
+if (STATIC) {
+  const m = location.hash.match(/^#rieng=([A-Za-z0-9_-]{43})$/);
+  if (m) {
+    localStorage.setItem("st_vault_key", m[1]);
+    history.replaceState(null, "", location.pathname + location.search + "#/");
+  }
+  VAULT.key = localStorage.getItem("st_vault_key");
+}
+// The public view stays neutral: no rival labels, zones, gaps or rival alerts.
+const NEUTRAL = STATIC && !VAULT.key;
+let dataVersion = "";
+
 async function api(path, opts = {}) {
+  if (STATIC) return staticApi(path, opts);
   const res = await fetch(path, {
     method: opts.method || "GET",
     headers: opts.body ? { "Content-Type": "application/json" } : {},
@@ -61,6 +79,125 @@ async function api(path, opts = {}) {
   return data;
 }
 
+const STATIC_FILES = [
+  [/^\/api\/state$/, () => "data/state.json"],
+  [/^\/api\/songs$/, () => "data/songs.json"],
+  [/^\/api\/songs\/([A-Za-z0-9]{22})$/, (m) => `data/songs/${m[1]}.json`],
+  [/^\/api\/artists\/([A-Za-z0-9]{22})$/, (m) => `data/artists/${m[1]}.json`],
+  [/^\/api\/leaderboard$/, () => "data/leaderboard.json"],
+  [/^\/api\/records$/, () => "data/records.json"],
+  [/^\/api\/viberate$/, () => "data/viberate.json"],
+  [/^\/api\/alerts$/, () => "data/alerts.json"],
+];
+async function getJSON(url) {
+  const res = await fetch(`${url}?v=${encodeURIComponent(dataVersion)}`);
+  if (!res.ok) throw new Error(res.status === 404 ? "Chưa có dữ liệu cho mục này" : `Lỗi HTTP ${res.status}`);
+  return res.json();
+}
+async function staticApi(path, opts) {
+  if (opts.method && opts.method !== "GET") throw new Error("Web chỉ để xem");
+  const [p, qs] = path.split("?");
+  if (p === "/api/series") return staticSeries(new URLSearchParams(qs || ""));
+  const v = VAULT.data;
+  if (v) {
+    const copy = (o) => JSON.parse(JSON.stringify(o));
+    if (p === "/api/state") return copy(v.state);
+    if (p === "/api/leaderboard") return copy(v.leaderboard);
+    if (p === "/api/alerts") return copy(v.alerts);
+  }
+  for (const [re, file] of STATIC_FILES) {
+    const m = p.match(re);
+    if (!m) continue;
+    const data = await getJSON(file(m));
+    if (v && data.artist && v.artists[data.artist.id]) Object.assign(data.artist, v.artists[data.artist.id]);
+    return data;
+  }
+  throw new Error("Không có dữ liệu");
+}
+/* private data: see tracker/vault.py for the format */
+const b64bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function hmacBytes(keyBytes, msg) {
+  const k = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, msg));
+}
+async function unsealVault(box, key) {
+  const raw = b64bytes(key.replace(/-/g, "+").replace(/_/g, "/") + "=");
+  const te = new TextEncoder();
+  const encKey = await hmacBytes(raw, te.encode("enc"));
+  const macKey = await crypto.subtle.importKey("raw", await hmacBytes(raw, te.encode("mac")), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const nonce = b64bytes(box.nonce), data = b64bytes(box.data);
+  const signed = new Uint8Array(nonce.length + data.length);
+  signed.set(nonce);
+  signed.set(data, nonce.length);
+  if (!(await crypto.subtle.verify("HMAC", macKey, b64bytes(box.tag), signed))) throw new Error("bad key");
+  const pk = await crypto.subtle.importKey("raw", encKey, "PBKDF2", false, ["deriveBits"]);
+  const CHUNK = 16384;
+  const out = new Uint8Array(data.length);
+  for (let i = 0, c = 0; i < data.length; i += CHUNK, c++) {
+    const salt = new Uint8Array(nonce.length + 4);
+    salt.set(nonce);
+    new DataView(salt.buffer).setUint32(nonce.length, c);
+    const stream = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 1, hash: "SHA-256" }, pk, CHUNK * 8));
+    for (let j = 0; j < CHUNK && i + j < data.length; j++) out[i + j] = data[i + j] ^ stream[j];
+  }
+  return JSON.parse(new TextDecoder().decode(out));
+}
+async function loadVault() {
+  if (!VAULT.key) return;
+  try {
+    VAULT.data = await unsealVault(await getJSON("data/private.json"), VAULT.key);
+  } catch (e) {
+    if (e.message !== "bad key") return; // not published yet / offline: retry on the next poll
+    localStorage.removeItem("st_vault_key"); // wrong or replaced key: back to the public view
+    location.reload();
+  }
+}
+// Same output as the server's /api/series, built from one JSON file per artist/song.
+async function staticSeries(params) {
+  const metric = params.get("metric") || "total";
+  const days = Number(params.get("days") || 0);
+  const since = days ? nowSec() - days * 86400 : 0;
+  const basis = S.state && S.state.settings.compare_basis === "lead" ? "lead" : "total";
+  const ents = (params.get("entities") || "").split(",").filter(Boolean);
+  const files = await Promise.all(ents.map((e) => getJSON(`data/series/${e.replace(":", "/")}.json`).catch(() => null)));
+  const series = files.filter(Boolean).map((f) => {
+    const kind = f.entity[0];
+    const base = kind === "a" ? ({ total: "total", lead: "lead", ml: "ml", followers: "followers" }[metric] || basis) : "plays";
+    let data;
+    if (metric === "daily") data = ((f.daily || {})[base] || []).slice();
+    else {
+      data = ((f.points || {})[base] || []).map((p) => [p[0], p[1]]);
+      if (data.length && f.last_checked > data[data.length - 1][0]) data.push([f.last_checked, data[data.length - 1][1]]);
+    }
+    if (since) {
+      const before = data.filter((d) => d[0] < since);
+      data = (before.length && metric !== "daily" ? [[since, before[before.length - 1][1]]] : []).concat(data.filter((d) => d[0] >= since));
+    }
+    return { entity: f.entity, name: f.name, color: f.color, main: f.main, points: data };
+  });
+  return { metric, series };
+}
+function csvButton(entity, metric, label) {
+  return STATIC
+    ? `<button class="btn ghost sm" data-csv="${entity}" data-metric="${metric}">${label}</button>`
+    : `<a class="btn ghost sm" href="/api/export.csv?entity=${entity}&metric=${metric}">${label}</a>`;
+}
+async function downloadCsv(entity, metric) {
+  const f = await getJSON(`data/series/${entity.replace(":", "/")}.json`);
+  const note = { i: "Lần đầu ghi nhận", c: "Spotify cập nhật", b: "Lịch sử MusicMetricsVault" };
+  const rows = [["Thời gian", "Giá trị", "Tăng thêm", "Ghi chú"]];
+  let prev = null;
+  ((f.points || {})[entity[0] === "t" ? "plays" : metric] || []).forEach(([t, v, k]) => {
+    rows.push([fmtDT(t, true), v, prev == null ? "" : v - prev, note[k] || ""]);
+    prev = v;
+  });
+  const blob = new Blob(["\ufeff" + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${slugify(f.name)}-${metric}.csv` });
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
 /* ---------------------------------------------------------------- state */
 const S = {
   state: null,
@@ -68,6 +205,7 @@ const S = {
   charts: [],
   compare: { off: new Set(), metric: "total", days: 0 },
   songs: { sort: "playcount", q: "", sel: new Set() },
+  zonesOpen: new Set(),
   bioOpen: false,
 };
 const ROUTES = {
@@ -95,7 +233,7 @@ const valueLabels = {
     const { ctx } = chart;
     const c = themeColors();
     ctx.save();
-    ctx.font = "700 12px 'ST Body', 'Be Vietnam Pro', sans-serif";
+    ctx.font = "700 12px 'Be Vietnam Pro', sans-serif";
     chart.data.datasets.forEach((ds, i) => {
       chart.getDatasetMeta(i).data.forEach((bar, j) => {
         const v = ds.data[j];
@@ -108,9 +246,10 @@ const valueLabels = {
           ctx.textBaseline = "bottom";
           ctx.fillText(text, bar.x, Math.min(bar.y, bar.base) - 6);
         } else {
+          // Vertical label that reads top-to-bottom (most significant digits first, at the top).
           ctx.save();
-          ctx.translate(bar.x, Math.min(bar.y, bar.base) - 6);
-          ctx.rotate(-Math.PI / 2);
+          ctx.translate(bar.x, Math.min(bar.y, bar.base) - 6 - w);
+          ctx.rotate(Math.PI / 2);
           ctx.textAlign = "left";
           ctx.textBaseline = "middle";
           ctx.fillText(text, 0, 0);
@@ -138,11 +277,23 @@ const thresholdLines = {
       ctx.lineTo(chartArea.right, y);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.font = "700 11.5px 'ST Body', 'Be Vietnam Pro', sans-serif";
-      ctx.fillStyle = l.color;
-      ctx.textAlign = "right";
-      ctx.textBaseline = "bottom";
-      ctx.fillText(l.label, chartArea.right - 4, y - 4);
+      // Label on a solid highlight so it stays readable on top of the columns.
+      ctx.font = "800 12.5px 'Be Vietnam Pro', sans-serif";
+      const padX = 9, h = 24;
+      const w = ctx.measureText(l.label).width + padX * 2;
+      const x = chartArea.right - w - 4;
+      const top = y - h / 2;
+      ctx.fillStyle = l.bg || l.color;
+      ctx.shadowColor = "rgba(0,0,0,.35)";
+      ctx.shadowBlur = 6;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, top, w, h, 6); else ctx.rect(x, top, w, h);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = l.fg || "#fff";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(l.label, x + padX, y + 0.5);
     });
     ctx.restore();
   },
@@ -245,8 +396,8 @@ function gapChart(canvas, rivals, set) {
         legend: { display: false },
         tooltip: { callbacks: { label: (it) => (it.parsed.y < 0 ? ` Đã vượt ${fmt(-it.parsed.y)} stream` : ` Còn cách ${fmt(it.parsed.y)} stream`) } },
         thresholdLines: { lines: [
-          { value: set.danger_gap, color: "#ff2a3d", label: `Ngưỡng NGUY HIỂM · ${fmt(set.danger_gap)}` },
-          { value: set.potential_gap, color: "#ffb020", label: `Ngưỡng TIỀM NĂNG · ${fmt(set.potential_gap)}` },
+          { value: set.danger_gap, color: "#ff2a3d", bg: "#e50914", fg: "#ffffff", label: `Ngưỡng NGUY HIỂM · ${fmt(set.danger_gap)}` },
+          { value: set.potential_gap, color: "#ffb020", bg: "#fbe7a1", fg: "#6b4226", label: `Ngưỡng TIỀM NĂNG · ${fmt(set.potential_gap)}` },
         ] },
       },
     },
@@ -264,7 +415,7 @@ function pageHead(word, hl, tagline, photo, caption, rotate = "") {
       <h1 class="h2" data-fit="60" data-min="24"><span class="line">${esc(word)} <span class="hl hl-wide">${esc(hl)}</span></span></h1>
       <p class="tagline">${tagline}</p>
     </div>
-    <figure class="frame ${rotate}"><img src="/assets/${photo}" alt="${esc(caption)}" loading="lazy"></figure>
+    <figure class="frame ${rotate}"><img src="assets/${photo}" alt="${esc(caption)}" loading="lazy"></figure>
   </div>`;
 }
 function fitHeadings() {
@@ -329,17 +480,16 @@ function pageDashboard() {
   const set = st.settings;
   const counted = isNum(m.value);
   const rivals = st.rivals;
-  const zoneNames = (z) => rivals.filter((r) => r.zone === z).map((r) => `<b>${esc(r.name)}</b> <span class="faint">(${gapText(r).toLowerCase()})</span>`).join(", ");
   const bullets = counted ? [
+    ["Hạng Top Vpop", st.leader.rank ? `<b>#${st.leader.rank}</b> <span class="faint">theo tổng stream Spotify</span>` : "—"],
     ["Cập nhật", `<b>${fmtDT(m.last_checked_at, true)}</b>`],
     ["Tổng stream Spotify", `<b class="num">${fmt(m.value)}</b> · ${fmt(m.track_count)} bài`],
     ["Người nghe hàng tháng", `<b class="num">${fmt(m.monthly_listeners)}</b>`],
     ["Người theo dõi", `<b class="num">${fmt(m.followers)}</b>`],
     [`Tới mốc ${fmt(m.target)}`, `còn <b class="num">${fmt(m.to_target)}</b> · đã đạt <b>${pct(m.progress)}</b>`],
-    ["Tốc độ", isNum(m.rate) ? `<b class="num">${fmt(m.rate)}</b> stream/ngày · chạm mốc ~<b>${fmtDate(m.eta_at)}</b>` : `<span class="faint">chờ lần Spotify cập nhật kế tiếp</span>`],
-    ["Hạng Top Vpop", st.leader.rank ? `<b>#${st.leader.rank}</b>` : "—"],
-    ...(st.zones.overtaken ? [["Đã vượt mặt", zoneNames("overtaken")]] : []),
-    ...(st.zones.danger ? [["Nguy hiểm", zoneNames("danger")]] : []),
+    ["Tăng mỗi ngày", isNum(m.rate)
+      ? `≈ <b class="num">${fmt(m.rate)}</b> stream/ngày · dự kiến chạm ${fmt(m.target)} ~<b>${fmtDate(m.eta_at)}</b>`
+      : `<span class="faint">số stream Tùng tăng thêm mỗi ngày — sẽ có sau lần Spotify cập nhật lượt nghe kế tiếp (~1 lần/ngày)</span>`],
   ] : [];
   const summary = counted
     ? `<ul class="bullets">${bullets.map(([k, v]) => `<li><span>${k}</span><div>${v}</div></li>`).join("")}</ul>`
@@ -355,7 +505,6 @@ function pageDashboard() {
           <h1 class="display" data-fit="112" data-min="26"><span class="line">Our Vpop Goat</span><span class="line"><span class="hl hl-wide">${esc(m.name)}.</span></span></h1>
         </div>
         <div class="intro-text">
-          <p class="tagline">Mỗi lượt nghe đều được đếm — chính xác tới từng con số, kiểm tra mỗi ${set.refresh_minutes} phút.</p>
           ${bioHtml(m.bio)}
           <div class="intro-stats">
             <div><small>Tổng stream</small><strong class="num">${fmt(m.value)}</strong></div>
@@ -363,7 +512,7 @@ function pageDashboard() {
             <div><small>Followers</small><strong class="num">${fmt(m.followers)}</strong></div>
           </div>
         </div>
-        <figure class="intro-cutout"><img src="/assets/tung-cutout-1.png" alt="${esc(m.name)}"></figure>
+        <figure class="intro-cutout"><img src="assets/tung-cutout-1.png" alt="${esc(m.name)}"></figure>
       </div>
     </div>
 
@@ -371,12 +520,12 @@ function pageDashboard() {
       <div class="eyebrow">Tóm tắt</div>
       ${summary}
       ${src([["Spotify · " + m.name, spotifyArtist(m.id)], ["Đối chiếu: app.artist.tools", artistTools()]])}
-      <p class="method">Cách tính tổng stream: cộng lượt nghe của <b>mọi bài</b> trên Spotify (album, single, EP của nghệ sĩ + bài góp mặt ở phát hành của người khác; <b>không</b> tính album tổng hợp “Various Artists”; bài trùng ở nhiều phát hành chỉ tính 1 lần) — giống cách tính của app.artist.tools.</p>
+      <p class="method">Cách tính tổng stream: cộng lượt nghe của <b>mọi bài</b> trên Spotify (album, single, EP của nghệ sĩ + bài góp mặt ở phát hành của người khác).<br><b>Không</b> tính album tổng hợp “Various Artists”; bài trùng ở nhiều phát hành chỉ tính 1 lần.<br>Giống cách tính của app.artist.tools.</p>
       <div class="grid g4" style="margin-top:26px">
         <div class="card card-red kpi"><small>Tổng stream Spotify</small><div class="v num">${fmt(m.value)}</div><div class="d">${deltaHtml(m.last_delta, m.last_delta_at)}</div></div>
         <div class="card kpi"><small>Người nghe hàng tháng</small><div class="v num">${fmt(m.monthly_listeners)}</div><div class="d">${deltaHtml(m.ml_delta, m.ml_delta_at)}</div></div>
         <div class="card kpi"><small>Người theo dõi</small><div class="v num">${fmt(m.followers)}</div><div class="d">${isNum(m.followers_delta) ? `<span class="${m.followers_delta >= 0 ? "up" : "down"}">${signed(m.followers_delta)}</span>` : `<span class="faint">—</span>`}</div></div>
-        <div class="card kpi"><small>Stream trung bình / ngày</small><div class="v num">${isNum(m.rate) ? fmt(m.rate) : "—"}</div><div class="d faint">${isNum(m.rate) ? "Tính từ các lần Spotify cập nhật" : "Cần thêm 1 lần Spotify cập nhật"}</div></div>
+        <div class="card kpi"><small>Tăng mỗi ngày</small><div class="v num">${isNum(m.rate) ? fmt(m.rate) : "—"}</div><div class="d faint">${isNum(m.rate) ? "stream/ngày, tính từ các lần Spotify cập nhật" : "Có sau lần Spotify cập nhật lượt nghe kế tiếp"}</div></div>
         <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(m.next_milestone)}</div>
           <div class="bar bar-sm"><div class="bar-fill" style="width:${(stepDone * 100).toFixed(2)}%"></div></div>
           <div class="d">Còn <b class="num">${fmt(m.to_next)}</b> stream${m.next_eta_at ? ` · ~${fmtDate(m.next_eta_at)}` : ""}</div></div>
@@ -388,10 +537,9 @@ function pageDashboard() {
 
     <div class="section">
       <div class="journey">
-        <figure class="frame wide"><img src="/assets/photo-rain.jpg" alt="Sơn Tùng M-TP" loading="lazy"></figure>
+        <figure class="frame wide"><img src="assets/photo-rain.jpg" alt="Sơn Tùng M-TP" loading="lazy"></figure>
         <div>
           <h2 class="h2" data-fit="60" data-min="24"><span class="line">Hành trình <span class="hl hl-wide">1 TỶ.</span></span></h2>
-          <p class="tagline">Từng stream một, tiến về con số ${fmt(m.target)}.</p>
           <div class="big-number num" style="margin-top:22px">${fmt(m.value)}<span class="of">trên mục tiêu ${fmt(m.target)} stream</span></div>
           <div class="bar"><div class="bar-fill" style="width:${((m.progress || 0) * 100).toFixed(3)}%"></div><div class="bar-ticks">${"<span></span>".repeat(10)}</div></div>
           <div class="bar-legend num"><span>0</span><span>${fmt(m.target / 2)}</span><span>${fmt(m.target)}</span></div>
@@ -404,11 +552,11 @@ function pageDashboard() {
       </div>
     </div>
 
-    <div class="section">
+    ${NEUTRAL ? "" : `<div class="section">
       <div class="row" style="align-items:flex-end;margin-bottom:18px">
         <div style="flex:1 1 320px;min-width:0"><h2 class="h2" data-fit="60" data-min="24"><span class="line">Radar <span class="hl">đối thủ.</span></span></h2>
         <p class="tagline">Top ${set.auto_rival_top} Vpop theo số mới nhất · so theo ${set.compare_basis === "lead" ? "bài đứng tên đầu" : "tổng stream (mọi bài có tên)"} · ≤ ${fmt(set.danger_gap)} là NGUY HIỂM · ≤ ${fmt(set.potential_gap)} là TIỀM NĂNG</p></div>
-        <span class="spacer"></span><a class="btn ghost sm" href="#/doi-thu">Quản lý đối thủ →</a>
+        <span class="spacer"></span><a class="btn ghost sm" href="#/doi-thu">${STATIC ? "Xem đối thủ" : "Quản lý đối thủ"} →</a>
       </div>
       <div class="zones">${["overtaken", "danger", "potential", "safe"].map((z) => zoneColumn(z, rivals)).join("")}</div>
       ${rivals.some((r) => !isNum(r.gap)) ? `<p class="faint" style="margin-top:12px;font-size:13px">Đang đếm: ${rivals.filter((r) => !isNum(r.gap)).map((r) => esc(r.name)).join(", ")}</p>` : ""}
@@ -417,10 +565,10 @@ function pageDashboard() {
         <div class="chart-box tall"><canvas id="gapBar"></canvas></div>
       </div>
       ${src([["Spotify (từng nghệ sĩ)", "https://open.spotify.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}
-    </div>
+    </div>`}
 
     <div class="section">
-      ${card(`Ai đang dẫn đầu? Tổng stream Spotify <span class="faint">${fmtDT(st.now)}</span>`, `<div class="chart-box tall"><canvas id="cmpBar"></canvas></div>`)}
+      ${card(`${NEUTRAL ? "Top Vpop · Tổng stream Spotify" : "Ai đang dẫn đầu? Tổng stream Spotify"} <span class="faint">${fmtDT(st.now)}</span>`, `<div class="chart-box tall"><canvas id="cmpBar"></canvas></div>`)}
     </div>
     <div class="section">
       ${card(`Monthly listeners hiện tại <span class="faint">số chính xác từ Spotify</span>`, `<div class="chart-box tall"><canvas id="mlBar"></canvas></div>`)}
@@ -438,12 +586,16 @@ function pageDashboard() {
   </section>`;
 }
 
+const ZONE_PREVIEW = 3;
 function zoneColumn(z, rivals) {
   const list = rivals.filter((r) => r.zone === z);
-  return `<div class="zone ${z}"><h4>${z === "danger" ? `<span class="danger-word">${ZONE[z].label}</span>` : ZONE[z].label}<em>${list.length}</em></h4>
-    ${list.map((r) => `<div class="rival clickable" data-artist="${r.id}">${avatar(r.image, r.name)}
-      <div><b>${esc(r.name)}</b><span class="num">${fmt(r.value)}</span><br><span class="num">${gapText(r)}</span>
-      ${r.overtake_at ? `<br><span class="down">Có thể vượt ~${fmtDate(r.overtake_at)}</span>` : ""}</div></div>`).join("") || `<div class="zone-empty">Không có ai</div>`}
+  const open = S.zonesOpen.has(z);
+  const more = list.length - ZONE_PREVIEW;
+  return `<div class="zone ${z} ${open ? "open" : ""}" data-zone="${z}"><h4>${z === "danger" ? `<span class="danger-word">${ZONE[z].label}</span>` : ZONE[z].label}<em>${list.length}</em></h4>
+    <div class="zone-list">${list.map((r, i) => `<div class="rival clickable ${i >= ZONE_PREVIEW ? "extra" : ""}" data-artist="${r.id}">${avatar(r.image, r.name)}
+      <div><div class="rival-top"><b>${esc(r.name)}</b><span class="num">${fmt(r.value)}</span></div>
+      <span class="num">${gapText(r)}</span>${r.overtake_at ? ` · <span class="down">có thể vượt ~${fmtDate(r.overtake_at)}</span>` : ""}</div></div>`).join("") || `<div class="zone-empty">Không có ai</div>`}</div>
+    ${more > 0 ? `<button class="zone-more" data-zone-toggle="${z}">${open ? "Thu gọn ▴" : `Xem thêm ${more} người ▾`}</button>` : ""}
   </div>`;
 }
 
@@ -466,6 +618,14 @@ function afterDashboard() {
   ml.sort((a, b) => b.value - a.value);
   if ($("#mlBar")) barChart($("#mlBar"), ml.filter((r) => isNum(r.value)));
   if ($("#gapBar")) gapChart($("#gapBar"), st.rivals, st.settings);
+  $$("[data-zone-toggle]").forEach((b) => (b.onclick = () => {
+    const z = b.dataset.zoneToggle;
+    S.zonesOpen.has(z) ? S.zonesOpen.delete(z) : S.zonesOpen.add(z);
+    const box = b.closest(".zone");
+    box.classList.toggle("open", S.zonesOpen.has(z));
+    const n = box.querySelectorAll(".rival.extra").length;
+    b.textContent = S.zonesOpen.has(z) ? "Thu gọn ▴" : `Xem thêm ${n} người ▾`;
+  }));
   const bt = $("#bioToggle");
   if (bt) bt.onclick = () => { S.bioOpen = !S.bioOpen; render(true); };
 }
@@ -496,15 +656,15 @@ async function pageCompare() {
     </div>
     <div class="section">
       <h3 class="h3" style="margin-bottom:12px">Bảng so sánh chi tiết</h3>
-      <div class="table-wrap"><table><thead><tr><th>Nghệ sĩ</th><th class="r">Tổng stream</th><th class="r">Đứng tên đầu</th><th class="r">Bài chung</th><th class="r">So với Tùng</th><th>Vùng</th><th class="r">Monthly listeners</th><th>Đối chiếu</th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>Nghệ sĩ</th><th class="r">Tổng stream</th><th class="r">Đứng tên đầu</th><th class="r">Bài chung</th>${NEUTRAL ? "" : `<th class="r">So với Tùng</th><th>Vùng</th>`}<th class="r">Monthly listeners</th><th>Đối chiếu</th></tr></thead><tbody>
         ${people.map((p) => `<tr class="clickable" data-artist="${p.id}"><td><div class="song-cell" style="min-width:150px">${avatar(p.image)}<b>${esc(p.name)}</b></div></td>
           <td class="r num"><b>${fmt(p.total)}</b></td><td class="r num">${fmt(p.lead)}</td><td class="r num">${isNum(p.total) && isNum(p.lead) ? fmt(p.total - p.lead) : "—"}</td>
-          <td class="r num">${p.id === st.main.id ? "—" : isNum(p.gap) ? `<span class="${p.gap < 0 ? "up" : "down"}">${signed(-p.gap)}</span>` : "—"}</td>
-          <td>${p.id === st.main.id ? `<span class="tag overtaken">GOAT</span>` : zoneTag(p.zone)}</td>
+          ${NEUTRAL ? "" : `<td class="r num">${p.id === st.main.id ? "—" : isNum(p.gap) ? `<span class="${p.gap < 0 ? "up" : "down"}">${signed(-p.gap)}</span>` : "—"}</td>
+          <td>${p.id === st.main.id ? `<span class="tag overtaken">GOAT</span>` : zoneTag(p.zone)}</td>`}
           <td class="r num">${fmt(p.monthly_listeners)}</td>
           <td>${refLinks(p)}</td></tr>`).join("")}
       </tbody></table></div>
-      <p class="method">Tổng stream = mọi bài có tên nghệ sĩ trên Spotify (giống app.artist.tools). “Đứng tên đầu” = bài nghệ sĩ được ghi tên đầu tiên trên Spotify. Chartmasters tách Lead/Feat theo cách phân loại credit riêng nên số Lead của họ khác.</p>
+      <p class="method">Tổng stream = mọi bài có tên nghệ sĩ trên Spotify (giống app.artist.tools).<br>“Đứng tên đầu” = bài nghệ sĩ được ghi tên đầu tiên trên Spotify.<br>Chartmasters tách Lead/Feat theo cách phân loại credit riêng nên số Lead của họ khác.</p>
     </div>
   </section>`;
 }
@@ -555,14 +715,14 @@ async function pageSongs() {
   const total = data.songs.reduce((s, t) => s + (t.playcount || 0), 0);
   return `<section class="page">
     ${pageHead("Kho", "bài hát.", `Toàn bộ <b>${data.songs.length}</b> bài của Sơn Tùng M-TP trên Spotify · tổng <b class="num">${fmt(total)}</b> stream.`, "photo-cardigan.jpg", "Behind the scenes")}
-    <div class="grid g2">
+    <div class="grid ${STATIC ? "" : "g2"}">
       ${upcomingCard(up)}
-      <div class="card">
+      ${STATIC ? "" : `<div class="card">
         <h3 class="card-title">Thêm bài hát để theo dõi</h3>
         <p class="muted" style="margin-top:-6px;font-size:13.5px">Dán link Spotify của bài hát hoặc album (nhiều link cách nhau bằng dấu cách/xuống dòng). Bài mới của Tùng cũng được <b>tự động phát hiện</b>.</p>
         <textarea class="input" id="songInput" placeholder="https://open.spotify.com/track/..."></textarea>
         <div class="row" style="margin-top:10px"><button class="btn" id="songAdd">Thêm & theo dõi</button><span class="faint" id="songMsg" style="font-size:13px"></span></div>
-      </div>
+      </div>`}
     </div>
     ${data.pinned.length ? `<div class="section"><h3 class="h3" style="margin-bottom:12px">Đang ghim theo dõi</h3><div class="grid g3">${data.pinned.map(pinnedCard).join("")}</div></div>` : ""}
     <div class="section">
@@ -599,10 +759,10 @@ function pinnedCard(t) {
   return `<div class="card clickable" data-song="${t.id}"><div class="song-cell">${t.cover ? `<img src="${esc(t.cover)}" alt="">` : ""}<div><b>${esc(t.name)}</b><small>${esc((t.artists || []).map((a) => a.name).join(", "))}</small></div></div>
     <div class="v num" style="font-size:26px;font-weight:800;margin-top:12px">${fmt(t.playcount)}</div>
     <div class="faint" style="font-size:12.5px">${isNum(t.last_delta) ? `<span class="up">${signed(t.last_delta)}</span> · ` : ""}mốc ${fmt(t.next_milestone)} còn ${fmt(t.to_next)}</div>
-    <div class="row" style="margin-top:10px"><button class="btn ghost sm" data-unpin="${t.id}">Bỏ ghim</button></div></div>`;
+    ${STATIC ? "" : `<div class="row" style="margin-top:10px"><button class="btn ghost sm" data-unpin="${t.id}">Bỏ ghim</button></div>`}</div>`;
 }
 function upcomingCard(up) {
-  if (!up) return `<div class="card"><h3 class="card-title">Bài sắp phát hành</h3><div class="empty">Chưa cài đặt — vào Cài đặt để thêm.</div></div>`;
+  if (!up) return `<div class="card"><h3 class="card-title">Bài sắp phát hành</h3><div class="empty">${STATIC ? "Chưa có lịch phát hành mới." : "Chưa cài đặt — vào Cài đặt để thêm."}</div></div>`;
   const t = up.track;
   return `<div class="card card-red">
     <h3 class="card-title">🚗 ${esc(up.title)} <span class="faint">${up.release_at ? fmtFull(up.release_at) : ""}</span></h3>
@@ -655,15 +815,15 @@ async function pageRivals() {
   const st = S.state;
   const set = st.settings;
   return `<section class="page">
-    ${pageHead("Đường", "đua.", `Thêm nhiều đối thủ cùng lúc, so khoảng cách với ${esc(st.main ? st.main.name : "nghệ sĩ chính")} theo thời gian thực.`, "photo-track.jpg", "Trên đường đua", "r")}
-    <div class="grid g2">
-      <div class="card">
+    ${pageHead("Đường", "đua.", `${STATIC ? "" : "Thêm nhiều đối thủ cùng lúc, "}so khoảng cách với ${esc(st.main ? st.main.name : "nghệ sĩ chính")} theo thời gian thực.`, "photo-track.jpg", "Trên đường đua", "r")}
+    <div class="grid ${STATIC ? "" : "g2"}">
+      ${STATIC ? "" : `<div class="card">
         <h3 class="card-title">Thêm đối thủ (nhiều người một lúc)</h3>
         <p class="muted" style="margin-top:-6px;font-size:13.5px">Mỗi dòng một người: link Spotify nghệ sĩ, link bài hát, hoặc gõ tên (VD: <i>tlinh</i>).</p>
         <textarea class="input" id="rivalInput" placeholder="https://open.spotify.com/artist/...&#10;Hoàng Dũng&#10;Low G"></textarea>
         <div class="row" style="margin-top:10px"><button class="btn" id="rivalAdd">Thêm đối thủ</button><span class="faint" id="rivalMsg" style="font-size:13px"></span></div>
         <div style="margin-top:14px"><input class="input" id="rivalSearch" placeholder="Hoặc tìm nhanh trên Spotify…"><div class="list" id="rivalResults"></div></div>
-      </div>
+      </div>`}
       <div class="card">
         <h3 class="card-title">Quy tắc cảnh báo</h3>
         <div class="list">
@@ -672,11 +832,11 @@ async function pageRivals() {
           <div class="list-item"><span class="tag potential">TIỀM NĂNG</span><div class="t" style="white-space:normal">Khoảng cách ${fmt(set.danger_gap)} – ${fmt(set.potential_gap)}</div><span></span></div>
           <div class="list-item"><span class="tag safe">CHƯA CÓ VẤN ĐỀ</span><div class="t" style="white-space:normal">Khoảng cách &gt; <b class="num">${fmt(set.potential_gap)}</b></div><span></span></div>
         </div>
-        <p class="faint" style="font-size:12.5px;margin-bottom:0">Danh sách đối thủ = <b>Top ${set.auto_rival_top} Vpop theo tổng stream mới nhất</b> (tự cập nhật mỗi lần quét) + bất kỳ ai cách ≤ ${fmt(set.potential_gap)} + người bạn tự thêm. Người bạn xoá sẽ không tự quay lại. Đổi ngưỡng trong <a href="#/cai-dat">Cài đặt</a>; ai vào vùng nguy hiểm/vượt mặt, app báo ngay.</p>
+        <p class="faint" style="font-size:12.5px;margin-bottom:0">Danh sách đối thủ = <b>Top ${set.auto_rival_top} Vpop theo tổng stream mới nhất</b> (tự cập nhật mỗi lần quét) + bất kỳ ai cách ≤ ${fmt(set.potential_gap)} + người bạn tự thêm. Người bạn xoá sẽ không tự quay lại. ${STATIC ? "Ai vào vùng nguy hiểm/vượt mặt, bạn nhận thông báo riêng ngay." : `Đổi ngưỡng trong <a href="#/cai-dat">Cài đặt</a>; ai vào vùng nguy hiểm/vượt mặt, app báo ngay.`}</p>
       </div>
     </div>
     <div class="section"><div class="table-wrap"><table>
-      <thead><tr><th>Đối thủ</th><th class="r">Tổng stream</th><th class="r">Đứng tên đầu</th><th class="r">Khoảng cách</th><th>Vùng</th><th class="r">Monthly listeners</th><th class="r">Stream/ngày</th><th>Dự kiến vượt</th><th>Đối chiếu</th><th></th></tr></thead>
+      <thead><tr><th>Đối thủ</th><th class="r">Tổng stream</th><th class="r">Đứng tên đầu</th><th class="r">Khoảng cách</th><th>Vùng</th><th class="r">Monthly listeners</th><th class="r">Stream/ngày</th><th>Dự kiến vượt</th><th>Đối chiếu</th>${STATIC ? "" : "<th></th>"}</tr></thead>
       <tbody>${st.rivals.map((r) => `<tr class="clickable" data-artist="${r.id}">
         <td><div class="song-cell" style="min-width:190px">${avatar(r.image, r.name)}<div><b>${esc(r.name)}</b><small><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${r.color}"></i> ${r.track_count ? fmt(r.track_count) + " bài" : "đang đếm…"} · ${r.auto ? "Top " + st.settings.auto_rival_top + " tự động" : "bạn thêm"} · ${fmtDT(r.last_checked_at)}</small></div></div></td>
         <td class="r num"><b>${fmt(r.total)}</b></td>
@@ -687,7 +847,7 @@ async function pageRivals() {
         <td class="r num">${isNum(r.rate) ? fmt(r.rate) : "—"}</td>
         <td>${r.overtake_at ? `<span class="down">~${fmtDate(r.overtake_at)}</span>` : `<span class="faint">—</span>`}</td>
         <td>${refLinks(r)}</td>
-        <td style="white-space:nowrap"><button class="btn ghost sm" data-main="${r.id}" title="Đặt làm nghệ sĩ chính">★</button> <button class="btn ghost sm" data-remove="${r.id}">Xoá</button></td>
+        ${STATIC ? "" : `<td style="white-space:nowrap"><button class="btn ghost sm" data-main="${r.id}" title="Đặt làm nghệ sĩ chính">★</button> <button class="btn ghost sm" data-remove="${r.id}">Xoá</button></td>`}
       </tr>`).join("") || `<tr><td colspan="10"><div class="empty">Chưa có đối thủ nào.</div></td></tr>`}</tbody>
     </table></div>
     ${src([["Spotify (từng nghệ sĩ)", "https://open.spotify.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}</div>
@@ -695,6 +855,7 @@ async function pageRivals() {
 }
 function afterRivals() {
   const add = $("#rivalAdd");
+  if (!add) return;
   add.onclick = async () => {
     const v = $("#rivalInput").value.trim();
     if (!v) return;
@@ -746,16 +907,15 @@ async function pageTop() {
     <div class="podium">${top.map((r, i) => `<div class="pod ${i === 0 ? "first" : ""} clickable" data-artist="${r.id}"><div class="place">${i + 1}</div>${r.image ? `<img src="${esc(r.image)}" alt="">` : ""}<b>${esc(r.name)}</b><div class="v num">${fmt(r.value)}</div><div class="faint" style="font-size:12px">stream</div></div>`).join("") || `<div class="empty">Đang đếm…</div>`}</div>
     <div class="section">
       <div class="row" style="margin-bottom:12px"><h3 class="h3">Bảng đầy đủ</h3><span class="spacer"></span>
-        <input class="input" id="poolInput" placeholder="Thêm nghệ sĩ Vpop vào bảng (link/tên)" style="max-width:320px"><button class="btn sm" id="poolAdd">Thêm</button></div>
-      <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th><th class="r">Tổng stream</th><th class="r">Monthly listeners</th><th class="r">Bài hát</th><th>Đếm lúc</th><th></th></tr></thead>
+        ${STATIC ? "" : `<input class="input" id="poolInput" placeholder="Thêm nghệ sĩ Vpop vào bảng (link/tên)" style="max-width:320px"><button class="btn sm" id="poolAdd">Thêm</button>`}</div>
+      <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th><th class="r">Tổng stream</th><th class="r">Monthly listeners</th><th class="r">Bài hát</th><th>Đếm lúc</th>${STATIC ? "" : "<th></th>"}</tr></thead>
       <tbody>${rows.map((r) => `<tr class="clickable" data-artist="${r.id}">
         <td><span class="rank ${r.rank && r.rank <= 5 ? "top" : ""}">${r.rank || "—"}</span></td>
-        <td><div class="song-cell" style="min-width:160px">${avatar(r.image)}<b>${esc(r.name)}</b>${r.is_main ? ` <span class="tag overtaken">GOAT</span>` : r.role === "rival" ? ` <span class="pill">Đối thủ</span>` : ""}</div></td>
+        <td><div class="song-cell" style="min-width:160px">${avatar(r.image)}<b>${esc(r.name)}</b>${r.is_main ? ` <span class="tag overtaken">GOAT</span>` : r.role === "rival" && !NEUTRAL ? ` <span class="pill">Đối thủ</span>` : ""}</div></td>
         <td class="r num"><b>${isNum(r.value) ? fmt(r.value) : r.scan_state === "skipped" ? `<span class="faint">≥ ${fmt(r.top10_sum)}</span>` : "đang đếm…"}</b></td>
         <td class="r num">${fmt(r.monthly_listeners)}</td><td class="r num">${fmt(r.track_count)}</td>
         <td class="faint" style="font-size:12.5px;white-space:nowrap">${fmtDT(r.last_scan_at)}</td>
-        <td>${r.role === "pool" ? `<button class="btn ghost sm" data-track="${r.id}">+ Đối thủ</button>` : ""}</td></tr>`).join("")}</tbody></table></div>
-      <p class="faint" style="font-size:12.5px">Nghệ sĩ có 10 bài lớn nhất cộng lại thấp hơn nhiều so với hạng 5 sẽ không bị đếm toàn bộ (ghi “≥ …”) để tránh gửi quá nhiều yêu cầu.</p>
+        ${STATIC ? "" : `<td>${r.role === "pool" ? `<button class="btn ghost sm" data-track="${r.id}">+ Đối thủ</button>` : ""}</td>`}</tr>`).join("")}</tbody></table></div>
       ${src([["Spotify (từng nghệ sĩ)", "https://open.spotify.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}
     </div>
   </section>`;
@@ -769,6 +929,7 @@ function afterTop() {
     await refreshState();
   }));
   const add = $("#poolAdd");
+  if (!add) return;
   add.onclick = async () => {
     const v = $("#poolInput").value.trim();
     if (!v) return;
@@ -797,7 +958,7 @@ async function pageRecords() {
   const wait24 = "Chờ Spotify cập nhật lượt nghe (thường 1 lần/ngày) — sau đó bảng tự có số.";
   return `<section class="page">
     ${pageHead("Kỷ lục", "Vpop.", "Top 5 các chỉ số lớn nhất của Vpop trên Spotify — cập nhật liên tục, số chính xác tới từng đơn vị.", "photo-collage.jpg", "Những mảnh ghép")}
-    <p class="note">Spotify chỉ công bố số <b>hiện tại</b>. <b>Peak monthly listeners</b> = số cao nhất trong: lịch sử 28 ngày của MusicMetricsVault${d.ml_history_since ? ` (từ ${fmtDate(d.ml_history_since)})` : ""}, số app tự ghi nhận (từ ${fmtDT(d.since)}), và <b>kỷ lục bạn nhập từ nguồn khác</b> (VD artist.tools) ở ô bên dưới. <b>Stream 24h</b> tính từ các lần Spotify cập nhật kể từ khi app chạy.</p>
+    <p class="note">Spotify chỉ công bố số <b>hiện tại</b>. <b>Peak monthly listeners</b> = số cao nhất trong: lịch sử 28 ngày của MusicMetricsVault${d.ml_history_since ? ` (từ ${fmtDate(d.ml_history_since)})` : ""}, số app tự ghi nhận (từ ${fmtDT(d.since)}), và <b>kỷ lục ghi nhận từ nguồn khác</b> (VD artist.tools${STATIC ? ", có ghi rõ nguồn" : ", nhập ở ô bên dưới"}). <b>Stream 24h</b> tính từ các lần Spotify cập nhật kể từ khi app chạy.</p>
     <div class="grid g2" style="margin-top:18px">
       ${board("🎧 Top 5 Monthly Listeners hiện tại", d.ml_now, "value", (r) => `cập nhật ${fmtDT(r.ts)} · nguồn: Spotify`)}
       ${board("👑 Peak Monthly Listeners", d.ml_peak, "value", peakSub)}
@@ -806,7 +967,7 @@ async function pageRecords() {
       ${board("⚡ Stream cao nhất trong 24h qua", d.songs_24h, "value", (r) => `${esc(r.artist_names || "")} · ${fmtDT(r.ts)}`, wait24)}
       ${board("🏆 Kỷ lục stream 1 ngày (24h)", d.songs_24h_record, "value", (r) => `${esc(r.artist_names || "")} · ngày ${fmtDate(r.ts)}`, wait24)}
     </div>
-    <div class="card" style="margin-top:18px">
+    ${STATIC ? "" : `<div class="card" style="margin-top:18px">
       <h3 class="card-title">Nhập kỷ lục monthly listeners từ nguồn khác</h3>
       <div class="grid g4" style="align-items:end">
         <div class="field"><label>Nghệ sĩ</label><select class="input" id="pkArtist">${people.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></div>
@@ -815,11 +976,12 @@ async function pageRecords() {
         <div class="field"><label>Nguồn</label><input class="input" id="pkSource" value="app.artist.tools"></div>
       </div>
       <div class="row" style="margin-top:12px"><button class="btn" id="pkSave">Lưu kỷ lục</button><button class="btn ghost" id="pkClear">Xoá kỷ lục đã nhập</button><span class="faint" id="pkMsg" style="font-size:13px"></span></div>
-    </div>
+    </div>`}
     ${src([["Spotify (monthly listeners & playcount)", "https://open.spotify.com/"], ["MusicMetricsVault (lịch sử ML)", "https://www.musicmetricsvault.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}
   </section>`;
 }
 function afterRecords() {
+  if (!$("#pkSave")) return;
   const send = async (value) => {
     const id = $("#pkArtist").value;
     try {
@@ -865,10 +1027,12 @@ async function pageAlerts() {
   const data = await api("/api/alerts?limit=300");
   const perm = "Notification" in window ? Notification.permission : "unsupported";
   return `<section class="page">
-    ${pageHead("Thông", "báo.", "Mốc stream (mỗi +10.000.000), đối thủ vào vùng nguy hiểm, bài mới lên Spotify… — tất cả được ghi lại kèm ngày giờ.", "photo-bed.jpg", "Chờ tin vui", "r")}
+    ${pageHead("Thông", "báo.", NEUTRAL
+      ? "Mốc stream của Sơn Tùng M-TP (mỗi +10.000.000), bài mới lên Spotify, hành trình 1 tỷ… — tất cả được ghi lại kèm ngày giờ."
+      : "Mốc stream (mỗi +10.000.000), đối thủ vào vùng nguy hiểm, bài mới lên Spotify… — tất cả được ghi lại kèm ngày giờ.", "photo-bed.jpg", "Chờ tin vui", "r")}
     <div class="row" style="margin-bottom:16px">
       <button class="btn" id="permBtn" ${perm === "granted" || perm === "unsupported" ? "disabled" : ""}>${perm === "granted" ? "✓ Đã bật thông báo trình duyệt" : "Bật thông báo trình duyệt"}</button>
-      <button class="btn ghost" id="testBtn">Gửi thông báo thử</button>
+      ${STATIC ? "" : `<button class="btn ghost" id="testBtn">Gửi thông báo thử</button>`}
       <button class="btn ghost" id="seenBtn">Đánh dấu đã xem</button>
     </div>
     <div class="card">${alertList(data.alerts)}</div>
@@ -876,6 +1040,11 @@ async function pageAlerts() {
 }
 function afterAlerts() {
   $("#permBtn").onclick = async () => { await Notification.requestPermission(); render(true); };
+  if (STATIC) {
+    markAlertsSeen();
+    $("#seenBtn").onclick = markAlertsSeen;
+    return;
+  }
   $("#testBtn").onclick = async () => {
     const r = await api("/api/notify/test", { method: "POST" });
     const info = r.results.map((x) => `${x.channel}: ${x.ok ? "OK" : "lỗi " + x.info}`).join(" · ");
@@ -964,7 +1133,7 @@ async function openSong(id) {
     <div class="table-wrap"><table><thead><tr><th>Thời gian</th><th class="r">Stream</th><th class="r">Tăng thêm</th></tr></thead><tbody>
       ${d.points.slice().reverse().map((p, i, arr) => `<tr><td>${fmtFull(p[0])}</td><td class="r num"><b>${fmt(p[1])}</b></td><td class="r num">${i < arr.length - 1 ? `<span class="up">${signed(p[1] - arr[i + 1][1])}</span>` : `<span class="faint">lần đầu</span>`}</td></tr>`).join("")}
     </tbody></table></div>
-    <div class="row" style="margin-top:14px"><a class="btn ghost sm" href="/api/export.csv?entity=t:${t.id}">Tải CSV</a><a class="btn ghost sm" href="https://open.spotify.com/track/${t.id}" target="_blank" rel="noopener">Mở trên Spotify</a></div>`);
+    <div class="row" style="margin-top:14px">${csvButton("t:" + t.id, "plays", "Tải CSV")}<a class="btn ghost sm" href="https://open.spotify.com/track/${t.id}" target="_blank" rel="noopener">Mở trên Spotify</a></div>`);
   lineChart($("#songChart"), [{ name: t.name, points: d.points.map((p) => [p[0], p[1]]), color: "#e50914", main: true }]);
 }
 async function openArtist(id) {
@@ -993,7 +1162,7 @@ async function openArtist(id) {
     <div class="chart-box sm" id="artistTotBox" style="margin-top:12px"><canvas id="artistChart"></canvas></div>
     ${a.top_cities && a.top_cities.length ? `<h3 class="h3" style="margin:18px 0 8px">Thành phố nghe nhiều nhất</h3><div class="list">${a.top_cities.map((c, i) => `<div class="list-item"><span class="rank">${i + 1}</span><div class="t">${esc(c.city)}, ${esc(c.country)}</div><b class="num">${fmt(c.listeners)}</b></div>`).join("")}</div>` : ""}
     ${d.songs.length ? `<h3 class="h3" style="margin:18px 0 8px">Bài hát nổi bật</h3><div class="list">${d.songs.slice(0, 10).map((t, i) => `<div class="list-item"><span class="rank">${i + 1}</span><div class="t">${esc(t.name)}</div><b class="num">${fmt(t.playcount)}</b></div>`).join("")}</div>` : ""}
-    <div class="row" style="margin-top:14px"><a class="btn ghost sm" href="/api/export.csv?entity=a:${a.id}&metric=total">Tải CSV tổng stream</a><a class="btn ghost sm" href="/api/export.csv?entity=a:${a.id}&metric=ml">Tải CSV monthly listeners</a></div>
+    <div class="row" style="margin-top:14px">${csvButton("a:" + a.id, "total", "Tải CSV tổng stream")}${csvButton("a:" + a.id, "ml", "Tải CSV monthly listeners")}</div>
     <div class="src">Nguồn / đối chiếu: ${refLinks(a, true)} · <a href="${artistTools()}" target="_blank" rel="noopener">app.artist.tools ↗</a></div>`);
   const color = a.role === "main" ? "#e50914" : a.color;
   const m = ml.series[0];
@@ -1037,19 +1206,65 @@ async function render(keepScroll = false, refocus = null) {
   if (after) { try { await after(); } catch (e) { console.error(e); } }
 }
 function route() {
+  if (STATIC && /^#rieng=[A-Za-z0-9_-]{43}$/.test(location.hash)) {
+    localStorage.setItem("st_vault_key", location.hash.slice(7)); // private link opened in an open tab
+    history.replaceState(null, "", location.pathname + location.search + "#/");
+    return location.reload();
+  }
   const key = location.hash.replace(/^#\/?/, "").split("?")[0];
-  S.page = ROUTES[key] || "dashboard";
+  let page = ROUTES[key] || "dashboard";
+  if (STATIC && (page === "settings" || (NEUTRAL && page === "rivals"))) {
+    page = "dashboard";
+    history.replaceState(null, "", "#/");
+  }
+  S.page = page;
   $$("#tabs a").forEach((a) => a.classList.toggle("active", a.dataset.page === S.page));
   render(false);
   if (window.scrollY > $(".cover").offsetHeight) window.scrollTo({ top: $(".cover").offsetHeight - 2 });
 }
 async function refreshState(rerender = true) {
   try {
-    S.state = await api("/api/state");
+    const st = await api("/api/state");
+    if (STATIC) prepareStaticState(st);
+    S.state = st;
     updateChrome();
     if (rerender && !isTyping()) render(true);
   } catch (e) {
-    setLive("err", "Mất kết nối máy chủ");
+    setLive("err", STATIC ? "Chưa tải được dữ liệu — đang thử lại…" : "Mất kết nối máy chủ");
+  }
+}
+
+/* website: poll the JSON snapshot, unseen alerts are remembered per device */
+function prepareStaticState(st) {
+  if (!st.rivals) st.rivals = st.peers || [];
+  const ids = (st.alerts && st.alerts.ids) || [];
+  const latest = ids.length ? Math.max(...ids) : 0;
+  if (localStorage.getItem("st_seen_alert") === null) localStorage.setItem("st_seen_alert", String(latest));
+  const seen = Number(localStorage.getItem("st_seen_alert")) || 0;
+  st.alerts.unseen = ids.filter((id) => id > seen).length;
+  if (S.lastAlertId != null) (st.alerts.recent || []).filter((a) => a.id > S.lastAlertId).reverse().forEach((a) => onAlert(a, false));
+  S.lastAlertId = Math.max(S.lastAlertId || 0, latest);
+}
+function markAlertsSeen() {
+  const ids = (S.state && S.state.alerts.ids) || [];
+  localStorage.setItem("st_seen_alert", String(ids.length ? Math.max(...ids) : 0));
+  if (S.state) S.state.alerts.unseen = 0;
+  updateChrome();
+}
+async function pollData(manual = false) {
+  try {
+    const res = await fetch(`data/meta.json?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const meta = await res.json();
+    const changed = String(meta.version) !== dataVersion;
+    if (changed) {
+      dataVersion = String(meta.version);
+      await loadVault();
+      await refreshState(S.state != null);
+    }
+    if (manual) toast({ title: changed ? "Đã tải số mới nhất" : "Đang là số mới nhất", body: `Dữ liệu lúc ${fmtDT(meta.generated_at, true)}`, level: "info" });
+  } catch (e) {
+    setLive("err", "Mất kết nối — đang thử lại…");
   }
 }
 function isTyping() {
@@ -1065,7 +1280,10 @@ function updateChrome() {
   const st = S.state;
   if (!st) return;
   const s = st.status || {};
-  if (s.state === "running") setLive("busy", s.message || "Đang cập nhật…");
+  if (STATIC) {
+    const at = st.generated_at || s.finished_at;
+    setLive(nowSec() - at > 3 * 3600 ? "err" : "ok", `LIVE · cập nhật ${fmtDT(at, true)} · tự động ~${CFG.refresh_minutes || 15} phút/lần`);
+  } else if (s.state === "running") setLive("busy", s.message || "Đang cập nhật…");
   else if (s.state === "error") setLive("err", s.message || "Lỗi cập nhật");
   else setLive("ok", `LIVE · kiểm tra ${fmtDT(s.finished_at || (st.main && st.main.last_checked_at), true)}${s.next_run_at ? ` · lần tới ${fmtDT(s.next_run_at).slice(0, 5)}` : ""}`);
   const badge = $("#alertBadge");
@@ -1117,13 +1335,13 @@ function chime() {
     });
   } catch (e) { /* ignore */ }
 }
-function onAlert(a) {
+function onAlert(a, bump = true) {
   toast(a);
   if (S.state && S.state.settings.notify_sound) chime();
   if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
-    try { new Notification(a.title, { body: a.body || "", icon: "/assets/favicon.svg" }); } catch (e) { /* ignore */ }
+    try { new Notification(a.title, { body: a.body || "", icon: "assets/icon-192.png" }); } catch (e) { /* ignore */ }
   }
-  if (S.state) { S.state.alerts.unseen = (S.state.alerts.unseen || 0) + 1; updateChrome(); }
+  if (bump && S.state) { S.state.alerts.unseen = (S.state.alerts.unseen || 0) + 1; updateChrome(); }
 }
 function connectEvents() {
   const es = new EventSource("/api/events");
@@ -1151,11 +1369,14 @@ $("#themeBtn").onclick = () => {
   render(true);
 };
 $("#refreshBtn").onclick = async () => {
+  if (STATIC) return pollData(true);
   await api("/api/refresh", { method: "POST", body: {} });
   toast({ title: "Đang cập nhật số liệu từ Spotify…", level: "info" });
 };
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-close]")) return closeModal();
+  const csv = e.target.closest("[data-csv]");
+  if (csv) return downloadCsv(csv.dataset.csv, csv.dataset.metric).catch((err) => toast({ title: err.message, level: "warning" }));
   if (e.target.closest("button, a, input, textarea, select, label")) return;
   const song = e.target.closest("[data-song]");
   if (song) return openSong(song.dataset.song);
@@ -1166,7 +1387,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal
 window.addEventListener("hashchange", route);
 
 if (window.Chart) {
-  Chart.defaults.font.family = "'ST Body', 'Be Vietnam Pro', system-ui, sans-serif";
+  Chart.defaults.font.family = "'Be Vietnam Pro', system-ui, sans-serif";
   Chart.defaults.font.size = 12;
   Chart.defaults.animation = false; // charts re-render on every live update; draw instantly
 }
@@ -1175,9 +1396,28 @@ applyThemeLabel();
 window.addEventListener("resize", debounce(fitHeadings, 150));
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeadings);
 (async function init() {
-  await refreshState(false);
-  route();
-  connectEvents();
+  if (STATIC) {
+    $$('#tabs a[data-page="settings"]').forEach((a) => a.remove());
+    if (NEUTRAL) $$('#tabs a[data-page="rivals"]').forEach((a) => a.remove());
+    else {
+      const chip = Object.assign(document.createElement("button"), { className: "vault-chip", textContent: "🔒 Bản riêng", title: "Bấm để khoá bản riêng trên máy này" });
+      chip.onclick = () => {
+        if (!confirm("Khoá bản riêng trên máy này? Mở lại bằng link riêng của bạn.")) return;
+        localStorage.removeItem("st_vault_key");
+        location.reload();
+      };
+      $(".top-actions").prepend(chip);
+    }
+    $("#refreshBtn").title = "Tải số mới nhất";
+    await pollData();
+    route();
+    setInterval(pollData, 60 * 1000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) pollData(); });
+  } else {
+    await refreshState(false);
+    route();
+    connectEvents();
+    setInterval(() => refreshState(true), 5 * 60 * 1000);
+  }
   setInterval(tickCountdown, 1000);
-  setInterval(() => refreshState(true), 5 * 60 * 1000);
 })();

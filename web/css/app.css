@@ -1,21 +1,12 @@
 /* SƠN TÙNG M-TP's DATA TRACKING — black & red, dark/light */
 
-@font-face { font-family: "ST Heading"; src: local("1FTV VIP Besides"), local("1FTVVIPBesides"), url("/fonts/heading"); font-display: swap; }
-@font-face { font-family: "ST Sub"; src: local("SCCTLM Nha Trang Duo Display Rg"), local("SCCTLMNhaTrangDuoDisplay-Reg"), url("/fonts/subheading"); font-display: swap; }
-@font-face { font-family: "ST Body"; font-weight: 300; src: local("Be Vietnam Pro Light"), local("BeVietnamPro-Light"), url("/fonts/body-300"); font-display: swap; }
-@font-face { font-family: "ST Body"; font-weight: 400; src: local("Be Vietnam Pro Regular"), local("BeVietnamPro-Regular"), url("/fonts/body-400"); font-display: swap; }
-@font-face { font-family: "ST Body"; font-weight: 400; font-style: italic; src: local("Be Vietnam Pro Italic"), local("BeVietnamPro-Italic"), url("/fonts/body-400i"); font-display: swap; }
-@font-face { font-family: "ST Body"; font-weight: 500; src: local("Be Vietnam Pro Medium"), local("BeVietnamPro-Medium"), url("/fonts/body-500"); font-display: swap; }
-@font-face { font-family: "ST Body"; font-weight: 500; font-style: italic; src: local("Be Vietnam Pro Medium Italic"), local("BeVietnamPro-MediumItalic"), url("/fonts/body-500i"); font-display: swap; }
-@font-face { font-family: "ST Body"; font-weight: 600; src: local("Be Vietnam Pro SemiBold"), local("BeVietnamPro-SemiBold"), url("/fonts/body-600"); font-display: swap; }
-@font-face { font-family: "ST Body"; font-weight: 700; src: local("Be Vietnam Pro Bold"), local("BeVietnamPro-Bold"), url("/fonts/body-700"); font-display: swap; }
-@font-face { font-family: "ST Body"; font-weight: 800; src: local("Be Vietnam Pro ExtraBold"), local("BeVietnamPro-ExtraBold"), url("/fonts/body-800"); font-display: swap; }
-@font-face { font-family: "ST Body"; font-weight: 900; src: local("Be Vietnam Pro Black"), local("BeVietnamPro-Black"), url("/fonts/body-900"); font-display: swap; }
+@font-face { font-family: "ST Heading"; src: url("../fonts/besides-1ftv.woff") format("woff"); font-display: swap; }
+@font-face { font-family: "ST Sub"; src: url("../fonts/nha-trang-duo-display.woff") format("woff"); font-display: swap; }
 
 :root {
-  --f-head: "ST Heading", "1FTV VIP Besides", "ST Body", "Be Vietnam Pro", system-ui, sans-serif;
-  --f-sub: "ST Sub", "SCCTLM Nha Trang Duo Display", "ST Body", "Be Vietnam Pro", system-ui, sans-serif;
-  --f-body: "ST Body", "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-head: "ST Heading", "Be Vietnam Pro", system-ui, sans-serif;
+  --f-sub: "ST Sub", "Be Vietnam Pro", system-ui, sans-serif;
+  --f-body: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --red: #e50914;
   --red-2: #ff2a3d;
@@ -87,7 +78,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   aspect-ratio: 2000 / 758;
   max-height: 560px;
   min-height: 260px;
-  background: #000 url("/assets/cover-supercar.jpg") center 35% / cover no-repeat;
+  background: #000 url("../assets/cover-supercar.jpg") center 35% / cover no-repeat;
 }
 .cover::after {
   content: "";
@@ -103,12 +94,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   color: #fff;
 }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; min-width: 0; }
-.brand-mark {
-  display: grid; place-items: center; width: 40px; height: 40px; flex: none;
-  background: var(--red); color: #fff; font-family: var(--f-head); font-size: 18px; letter-spacing: .02em;
-  box-shadow: 0 6px 20px rgba(229, 9, 20, .45);
-}
-.brand-text { font-family: var(--f-head); font-size: clamp(14px, 1.6vw, 19px); letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand-text { font-family: var(--f-head); font-size: clamp(15px, 1.9vw, 24px); letter-spacing: .04em; white-space: nowrap; text-shadow: 0 2px 12px rgba(0, 0, 0, .6); }
 .brand-text b { color: var(--red-2); font-weight: inherit; }
 .top-actions { display: flex; align-items: center; gap: 10px; flex: none; }
 .live-chip {
@@ -242,7 +228,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .src a, .src-link { color: var(--muted); text-decoration: none; border-bottom: 1px dotted var(--line-2); white-space: nowrap; }
 .src a:hover, .src-link:hover { color: var(--red-2); }
 .src-link { font-size: 12.5px; }
-.method { font-size: 12.5px; color: var(--faint); margin: 6px 0 0; max-width: 980px; }
+.method { font-size: 12.5px; line-height: 1.7; color: var(--faint); margin: 6px 0 0; max-width: 980px; }
 .method b { color: var(--muted); }
 .page-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 340px); gap: clamp(20px, 4vw, 60px); align-items: center; padding: 56px 0 28px; }
 
@@ -263,8 +249,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .journey-facts strong { font-size: 19px; font-weight: 800; }
 
 /* ------------------------------------------------------------- zones */
-.zones { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.zone { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; min-height: 140px; }
+.zones { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+.zone { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; }
+.zone .rival.extra { display: none; }
+.zone.open .rival.extra { display: grid; }
+.zone-list { flex: 1; }
+.zone-more { margin-top: 10px; padding: 8px 10px; width: 100%; border-radius: 10px; border: 1px dashed var(--line-2); background: transparent; color: var(--muted); font-weight: 700; font-size: 13px; cursor: pointer; }
+.zone-more:hover { color: var(--red-2); border-color: var(--red); }
+.rival-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.rival-top b { min-width: 0; }
+.rival-top .num { font-weight: 700; color: var(--text); font-size: 13px; white-space: nowrap; }
 .zone h4 { margin: 0 0 12px; font-family: var(--f-sub); font-weight: 400; font-size: 16px; display: flex; align-items: center; gap: 8px; }
 .zone h4 em { font-style: normal; margin-left: auto; font-family: var(--f-body); font-size: 12px; color: var(--muted); }
 .zone.overtaken { border-color: var(--red); background: linear-gradient(180deg, rgba(229, 9, 20, .28), transparent 70%), var(--card); }
@@ -376,7 +370,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 .footer-tag { font-style: italic; color: var(--muted); margin: 14px 0 0; }
 .footer-meta { font-size: 12.5px; color: var(--faint); margin: 22px 0 0; }
 .footer-copy { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
-.footer-copy a { color: var(--red-2); font-weight: 700; text-decoration: none; }
+.footer-copy a, .footer-copy .credit { color: var(--red-2); font-weight: 700; text-decoration: none; }
 
 /* ------------------------------------------------------------- toasts / modal */
 .toasts { position: fixed; right: 18px; bottom: 18px; z-index: 60; display: flex; flex-direction: column; gap: 10px; max-width: min(420px, calc(100vw - 36px)); }
@@ -391,6 +385,8 @@ textarea.input { min-height: 96px; resize: vertical; }
 .modal-x { position: absolute; top: 12px; right: 14px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--card); cursor: pointer; font-size: 20px; line-height: 1; }
 
 .note { font-size: 13px; color: var(--muted); background: var(--card-2); border: 1px dashed var(--line-2); border-radius: 12px; padding: 12px 14px; }
+.pin { display: inline-block; background: var(--red); color: #fff; padding: 4px 12px; border-radius: 8px; font-size: 22px; letter-spacing: .25em; }
+code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; font-size: .92em; }
 .note b { color: var(--text); }
 .empty { padding: 26px; text-align: center; color: var(--muted); font-style: italic; }
 
@@ -426,9 +422,79 @@ textarea.input { min-height: 96px; resize: vertical; }
   .countdown { left: 16px; right: auto; }
   .live-chip span { display: none; }
 }
-@media (max-width: 560px) {
-  .g4, .zones, .podium { grid-template-columns: minmax(0, 1fr); }
-  .brand-text { display: none; }
-  .cd-box { min-width: 48px; padding: 6px 8px; }
-  .cd-box b { font-size: 18px; }
+@media (max-width: 640px) {
+  .brand-text { font-size: 17px; line-height: 1.12; white-space: normal; }
+  .brand-text b { display: block; }
 }
+/* ---------------------------------------------------------- phones */
+@media (max-width: 560px) {
+  body { font-size: 14.5px; }
+  .page { padding: 0 14px 28px; }
+  .section { padding: 30px 0 4px; }
+  .card { padding: 16px; border-radius: 14px; }
+  .grid { gap: 12px; }
+  .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .zones { grid-template-columns: minmax(0, 1fr); }
+  .kpi small { font-size: 10.5px; letter-spacing: .06em; }
+  .kpi .v { font-size: 19px; }
+  .kpi .d { font-size: 12px; }
+
+  .topbar { padding: calc(12px + env(safe-area-inset-top)) 14px 12px; }
+  .ts-label { display: none; }
+  .theme-switch { padding: 6px; }
+  .icon-btn { width: 36px; height: 36px; }
+  .cover-img { min-height: 250px; background-position: 40% 35%; }
+  .countdown { left: 14px; right: 14px; bottom: 16px; }
+  .cd-label { padding: 8px 10px; }
+  .cd-label strong { font-size: 17px; }
+  .cd-boxes { flex: 1; }
+  .cd-box { flex: 1; min-width: 0; padding: 6px 4px; }
+  .cd-box b { font-size: 18px; }
+  .cd-box span { font-size: 9.5px; }
+
+  .tabs a { padding: 13px 10px; font-size: 14px; }
+  .intro-grid { padding-top: 34px; }
+  .intro-cutout { max-width: 220px; }
+  .lead { font-size: 15.5px; line-height: 1.75; }
+  .page-head { padding: 34px 0 18px; gap: 18px; }
+  .page-head .frame { max-width: 260px; margin: 0 auto; }
+  .bullets li { padding: 10px 0 10px 16px; font-size: 14.5px; }
+  .bullets li::before { top: 17px; }
+  .big-number { font-size: 40px; }
+  .journey-facts strong { font-size: 17px; }
+
+  .chart-box { height: 290px; }
+  .chart-box.tall { height: 340px; }
+  .chart-box.sm { height: 220px; }
+
+  .table-wrap { border-radius: 12px; -webkit-overflow-scrolling: touch; }
+  th, td { padding: 9px 10px; }
+  /* keep the name column visible while scrolling a wide table sideways */
+  tbody td:first-child, thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--card); }
+  thead th:first-child { background: var(--card-2); z-index: 2; }
+  .song-cell { min-width: 160px !important; }
+  .song-cell img { width: 38px; height: 38px; }
+
+  .podium { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; padding-bottom: 6px; }
+  .pod { flex: 0 0 62%; scroll-snap-align: start; }
+
+  .row { gap: 8px; }
+  .seg { display: flex; width: 100%; overflow-x: auto; }
+  .seg button { flex: 1 0 auto; padding: 9px 11px; }
+  .btn { min-height: 40px; }
+  .input, textarea.input, select.input { font-size: 16px; }
+  .chips { gap: 6px; }
+  .chip { font-size: 12.5px; padding: 5px 10px 5px 5px; }
+
+  .modal { padding: 0; place-items: stretch; }
+  .modal-card { width: 100%; max-height: none; height: 100%; border-radius: 0; padding: calc(18px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+  .modal-x { top: calc(10px + env(safe-area-inset-top)); }
+
+  .toasts { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: none; }
+  .footer-cutout { max-width: 180px; }
+  .footer-text { padding: 36px 0 calc(12px + env(safe-area-inset-bottom)); }
+}
+
+/* owner's private view on the website */
+.vault-chip { border: 0; border-radius: 999px; padding: 7px 12px; background: var(--red); color: #fff; font: 700 12px var(--f-body); letter-spacing: .02em; cursor: pointer; white-space: nowrap; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
+@media (max-width: 560px) { .vault-chip { padding: 6px 9px; font-size: 11px; } }

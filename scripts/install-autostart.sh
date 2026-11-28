@@ -1,5 +1,6 @@
 #!/bin/bash
 # Run the tracker automatically in the background whenever you log in to your Mac.
+#   scripts/install-autostart.sh
 # Undo with: scripts/uninstall-autostart.sh
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

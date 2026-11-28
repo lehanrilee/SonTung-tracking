@@ -2,24 +2,33 @@
 <html lang="vi" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>SƠN TÙNG M-TP's DATA TRACKING</title>
   <meta name="description" content="Theo dõi stream Spotify, monthly listeners và đối thủ của Sơn Tùng M-TP theo thời gian thực.">
-  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#050505">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Sơn Tùng Data">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/icon-180.png">
   <script>
     (function () {
       var t = localStorage.getItem("theme");
       if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
     })();
   </script>
-  <link rel="stylesheet" href="/css/app.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,500&display=swap">
+  <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
   <header class="cover" id="top">
     <div class="cover-img" role="img" aria-label="SƠN TÙNG M-TP — SUPERCAR — 03.12.2026"></div>
     <div class="topbar">
       <a class="brand" href="#/">
-        <span class="brand-mark">ST</span>
         <span class="brand-text">SƠN TÙNG M-TP's <b>DATA TRACKING</b></span>
       </a>
       <div class="top-actions">
@@ -57,13 +66,13 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <figure class="footer-cutout" aria-hidden="true">
-        <img src="/assets/tung-cutout-2.png" alt="" loading="lazy">
+        <img src="assets/tung-cutout-2.png" alt="" loading="lazy">
       </figure>
       <div class="footer-text">
         <div class="footer-title">SƠN TÙNG M-TP's <span class="hl">DATA TRACKING.</span></div>
         <p class="footer-tag">Mỗi lượt nghe đều có giá trị — dữ liệu lấy trực tiếp từ Spotify, cập nhật liên tục.</p>
         <p class="footer-meta">Dữ liệu: Spotify (không chính thức) · Viberate · Không liên kết với Spotify, Viberate hay M-TP Entertainment.</p>
-        <p class="footer-copy">© <span id="year">2026</span> SƠN TÙNG M-TP's DATA TRACKING. All rights reserved. · Credit: <a href="https://github.com/lehanrilee" target="_blank" rel="noopener">@lehanrilee</a></p>
+        <p class="footer-copy">© <span id="year">2026</span> SƠN TÙNG M-TP's DATA TRACKING. All rights reserved. · Credit: <b class="credit">@rilee_lhyqt</b> (Lê Hân)</p>
       </div>
     </div>
   </footer>
@@ -77,7 +86,8 @@
     </div>
   </div>
 
-  <script src="/vendor/chart.umd.min.js"></script>
-  <script src="/js/app.js"></script>
+  <script src="vendor/chart.umd.min.js"></script>
+  <script src="config.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>

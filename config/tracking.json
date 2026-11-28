@@ -1,0 +1,25 @@
+{
+  "settings": {
+    "milestone_step": 10000000,
+    "song_milestone_step": 10000000,
+    "new_song_step": 1000000,
+    "target": 1000000000,
+    "danger_gap": 30000000,
+    "potential_gap": 100000000,
+    "auto_rival_top": 10,
+    "compare_basis": "total",
+    "rival_milestones": false,
+    "viberate_refresh_hours": 6,
+    "pool_refresh_hours": 24
+  },
+  "upcoming": {
+    "title": "SUPERCAR",
+    "release_at": "2026-12-03T20:00:00+07:00"
+  },
+  "songs": [],
+  "unpin_songs": [],
+  "rivals": [],
+  "hide_rivals": [],
+  "pool": [],
+  "ml_peaks": {}
+}

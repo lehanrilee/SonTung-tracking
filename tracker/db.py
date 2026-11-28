@@ -156,6 +156,12 @@ class DB:
 
         return _Tx()
 
+    def close(self) -> None:
+        """Fold the WAL back into the main file so ``tracker.db`` alone holds everything."""
+        with self.lock:
+            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            self.conn.close()
+
     # --------------------------------------------------------------- settings
     def get_setting(self, key: str, default=None):
         row = self.q1("SELECT value FROM settings WHERE key=?", (key,))
