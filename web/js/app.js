@@ -1,0 +1,1183 @@
+/* SƠN TÙNG M-TP's DATA TRACKING — front-end (vanilla JS + Chart.js) */
+"use strict";
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+const NF = new Intl.NumberFormat("vi-VN");
+const WD = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+const pad = (n) => String(n).padStart(2, "0");
+const isNum = (n) => typeof n === "number" && isFinite(n);
+const fmt = (n) => (isNum(n) ? NF.format(Math.round(n)) : "—");
+const signed = (n) => (isNum(n) ? (n > 0 ? "+" : n < 0 ? "−" : "±") + NF.format(Math.abs(Math.round(n))) : "—");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+function fmtDate(ts) {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+function fmtDT(ts, sec = false) {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}${sec ? ":" + pad(d.getSeconds()) : ""} ${fmtDate(ts)}`;
+}
+function fmtFull(ts) {
+  if (!ts) return "—";
+  return `${WD[new Date(ts * 1000).getDay()]}, ${fmtDT(ts, true)}`;
+}
+function ago(ts) {
+  if (!ts) return "chưa có";
+  const s = Math.max(0, nowSec() - ts);
+  if (s < 60) return "vừa xong";
+  if (s < 3600) return `${Math.floor(s / 60)} phút trước`;
+  if (s < 86400) return `${Math.floor(s / 3600)} giờ trước`;
+  return `${Math.floor(s / 86400)} ngày trước`;
+}
+function pct(x, digits = 4) {
+  return isNum(x) ? (x * 100).toFixed(digits).replace(".", ",") + "%" : "—";
+}
+function isoDate(d) {
+  if (!d) return "—";
+  const [y, m, day] = String(d).split("-");
+  return day ? `${day}/${m}/${y}` : m ? `${m}/${y}` : y;
+}
+const ZONE = {
+  overtaken: { label: "ĐÃ VƯỢT MẶT", short: "Đã vượt" },
+  danger: { label: "NGUY HIỂM", short: "Nguy hiểm" },
+  potential: { label: "TIỀM NĂNG NGUY HIỂM", short: "Tiềm năng" },
+  safe: { label: "CHƯA CÓ VẤN ĐỀ", short: "An toàn" },
+};
+
+/* ------------------------------------------------------------------ api */
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    method: opts.method || "GET",
+    headers: opts.body ? { "Content-Type": "application/json" } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Lỗi HTTP ${res.status}`);
+  return data;
+}
+
+/* ---------------------------------------------------------------- state */
+const S = {
+  state: null,
+  page: "dashboard",
+  charts: [],
+  compare: { off: new Set(), metric: "total", days: 0 },
+  songs: { sort: "playcount", q: "", sel: new Set() },
+  bioOpen: false,
+};
+const ROUTES = {
+  "": "dashboard", "so-sanh": "compare", "bai-hat": "songs", "doi-thu": "rivals", "top-vpop": "top",
+  "ky-luc": "records", "viberate": "viberate", "thong-bao": "alerts", "cai-dat": "settings",
+};
+
+/* --------------------------------------------------------------- charts */
+function themeColors() {
+  const cs = getComputedStyle(document.documentElement);
+  return {
+    text: cs.getPropertyValue("--muted").trim() || "#a1a1aa",
+    strong: cs.getPropertyValue("--text").trim() || "#fff",
+    grid: cs.getPropertyValue("--line").trim() || "rgba(255,255,255,.08)",
+    card: cs.getPropertyValue("--card").trim() || "#0f0f11",
+  };
+}
+function destroyCharts() {
+  S.charts.forEach((c) => c.destroy());
+  S.charts = [];
+}
+const valueLabels = {
+  id: "valueLabels",
+  afterDatasetsDraw(chart) {
+    const { ctx } = chart;
+    const c = themeColors();
+    ctx.save();
+    ctx.font = "700 12px 'ST Body', 'Be Vietnam Pro', sans-serif";
+    chart.data.datasets.forEach((ds, i) => {
+      chart.getDatasetMeta(i).data.forEach((bar, j) => {
+        const v = ds.data[j];
+        if (!isNum(v)) return;
+        const text = fmt(v);
+        const w = ctx.measureText(text).width;
+        ctx.fillStyle = c.strong;
+        if (bar.width >= w + 8) {
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(text, bar.x, Math.min(bar.y, bar.base) - 6);
+        } else {
+          ctx.save();
+          ctx.translate(bar.x, Math.min(bar.y, bar.base) - 6);
+          ctx.rotate(-Math.PI / 2);
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(text, 0, 0);
+          ctx.restore();
+        }
+      });
+    });
+    ctx.restore();
+  },
+};
+const thresholdLines = {
+  id: "thresholdLines",
+  afterDatasetsDraw(chart, _args, opts) {
+    const lines = (opts && opts.lines) || [];
+    const { ctx, chartArea, scales } = chart;
+    ctx.save();
+    lines.forEach((l) => {
+      const y = scales.y.getPixelForValue(l.value);
+      if (y < chartArea.top || y > chartArea.bottom) return;
+      ctx.strokeStyle = l.color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.moveTo(chartArea.left, y);
+      ctx.lineTo(chartArea.right, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = "700 11.5px 'ST Body', 'Be Vietnam Pro', sans-serif";
+      ctx.fillStyle = l.color;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(l.label, chartArea.right - 4, y - 4);
+    });
+    ctx.restore();
+  },
+};
+function tsTick(v, span) {
+  const d = new Date(v);
+  return span < 2 * 86400000 ? `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}` : `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)}`;
+}
+function lineChart(canvas, series, { stepped = false } = {}) {
+  const c = themeColors();
+  const all = series.flatMap((s) => s.points.map((p) => p[0] * 1000));
+  const span = all.length ? Math.max(...all) - Math.min(...all) : 0;
+  const datasets = series.map((s) => {
+    const color = s.color || "#f5f5f5";
+    return {
+      label: s.name,
+      data: s.points.map((p) => ({ x: p[0] * 1000, y: p[1] })),
+      borderColor: color,
+      backgroundColor: color,
+      fill: false,
+      borderWidth: s.main ? 3.5 : 2,
+      pointRadius: s.points.length > 60 ? 0 : 3.5,
+      pointHoverRadius: 7,
+      tension: 0.2,
+      stepped,
+    };
+  });
+  const chart = new Chart(canvas, {
+    type: "line",
+    data: { datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false, parsing: false, normalized: true,
+      interaction: { mode: "nearest", axis: "x", intersect: false },
+      scales: {
+        x: { type: "linear", ticks: { color: c.text, maxTicksLimit: 8, callback: (v) => tsTick(v, span) }, grid: { color: c.grid } },
+        y: { ticks: { color: c.text, callback: (v) => fmt(v) }, grid: { color: c.grid } },
+      },
+      plugins: {
+        legend: { labels: { color: c.strong, usePointStyle: true, boxWidth: 8 } },
+        tooltip: {
+          callbacks: {
+            title: (items) => fmtFull(Math.round(items[0].parsed.x / 1000)),
+            label: (it) => ` ${it.dataset.label}: ${fmt(it.parsed.y)}`,
+          },
+        },
+      },
+    },
+  });
+  S.charts.push(chart);
+  return chart;
+}
+function barChart(canvas, rows) {
+  /* Vertical columns: taller = more. Exact value printed on top of each column. */
+  const c = themeColors();
+  const max = Math.max(0, ...rows.map((r) => r.value || 0));
+  const chart = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels: rows.map((r) => r.name),
+      datasets: [{
+        data: rows.map((r) => r.value),
+        backgroundColor: rows.map((r) => (r.main ? "#e50914" : r.color ? r.color + "d9" : "#8a8a93")),
+        borderRadius: 6,
+        maxBarThickness: 72,
+      }],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      layout: { padding: { top: 6 } },
+      scales: {
+        x: { ticks: { color: c.strong, font: { weight: "600" }, autoSkip: false, maxRotation: 50 }, grid: { display: false } },
+        y: { beginAtZero: true, suggestedMax: max * 1.22, ticks: { color: c.text, callback: (v) => fmt(v), maxTicksLimit: 6 }, grid: { color: c.grid } },
+      },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (it) => ` ${fmt(it.parsed.y)}` } } },
+    },
+    plugins: [valueLabels],
+  });
+  S.charts.push(chart);
+  return chart;
+}
+const ZONE_COLOR = { overtaken: "#ff2a3d", danger: "#e50914", potential: "#ffb020", safe: "#2bd576" };
+function gapChart(canvas, rivals, set) {
+  /* How far each rival is behind the main artist: lower column = closer = more dangerous. */
+  const c = themeColors();
+  const rows = rivals.filter((r) => isNum(r.gap)).sort((a, b) => a.gap - b.gap);
+  const max = Math.max(set.potential_gap * 1.1, ...rows.map((r) => Math.abs(r.gap)));
+  const chart = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels: rows.map((r) => r.name),
+      datasets: [{ data: rows.map((r) => r.gap), backgroundColor: rows.map((r) => ZONE_COLOR[r.zone] || "#8a8a93"), borderRadius: 6, maxBarThickness: 72 }],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: {
+        x: { ticks: { color: c.strong, font: { weight: "600" }, autoSkip: false, maxRotation: 50 }, grid: { display: false } },
+        y: { beginAtZero: true, suggestedMax: max * 1.28, ticks: { color: c.text, callback: (v) => fmt(v), maxTicksLimit: 6 }, grid: { color: c.grid } },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: (it) => (it.parsed.y < 0 ? ` Đã vượt ${fmt(-it.parsed.y)} stream` : ` Còn cách ${fmt(it.parsed.y)} stream`) } },
+        thresholdLines: { lines: [
+          { value: set.danger_gap, color: "#ff2a3d", label: `Ngưỡng NGUY HIỂM · ${fmt(set.danger_gap)}` },
+          { value: set.potential_gap, color: "#ffb020", label: `Ngưỡng TIỀM NĂNG · ${fmt(set.potential_gap)}` },
+        ] },
+      },
+    },
+    plugins: [valueLabels, thresholdLines],
+  });
+  S.charts.push(chart);
+  return chart;
+}
+
+/* ------------------------------------------------------------ helpers */
+function pageHead(word, hl, tagline, photo, caption, rotate = "") {
+  return `
+  <div class="page-head">
+    <div>
+      <h1 class="h2" data-fit="60" data-min="24"><span class="line">${esc(word)} <span class="hl hl-wide">${esc(hl)}</span></span></h1>
+      <p class="tagline">${tagline}</p>
+    </div>
+    <figure class="frame ${rotate}"><img src="/assets/${photo}" alt="${esc(caption)}" loading="lazy"></figure>
+  </div>`;
+}
+function fitHeadings() {
+  $$("[data-fit]").forEach((el) => {
+    const max = Number(el.dataset.fit) || 96;
+    const min = Number(el.dataset.min) || 22;
+    el.style.fontSize = max + "px";
+    const avail = el.clientWidth;
+    const widest = Math.max(0, ...$$(".line", el).map((l) => l.offsetWidth));
+    if (avail && widest > avail) el.style.fontSize = Math.max(min, Math.floor((max * avail) / widest) - 1) + "px";
+  });
+}
+function src(links) {
+  return `<div class="src">Nguồn: ${links.map(([name, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(name)} ↗</a>`).join(" · ")}</div>`;
+}
+const spotifyArtist = (id) => `https://open.spotify.com/artist/${id}`;
+const spotifyTrack = (id) => `https://open.spotify.com/track/${id}`;
+const artistTools = () => "https://app.artist.tools/";
+const mmvArtist = (id) => `https://www.musicmetricsvault.com/artists/a/${id}`;
+function slugify(name) {
+  return String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+const chartmasters = (name) => `https://chartmasters.org/artist/${slugify(name)}/`;
+function refLinks(p, inline = false) {
+  const links = [["Spotify", spotifyArtist(p.id)], ["Chartmasters", chartmasters(p.name)], ["ML 28 ngày", mmvArtist(p.id)]]
+    .map(([t, u]) => `<a class="src-link" href="${esc(u)}" target="_blank" rel="noopener">${t} ↗</a>`);
+  return inline ? links.join(" · ") : `<div class="refs">${links.join("")}</div>`;
+}
+function deltaHtml(n, at) {
+  if (!isNum(n)) return `<span class="faint">Chờ lần cập nhật kế tiếp của Spotify</span>`;
+  return `<span class="${n >= 0 ? "up" : "down"}">${signed(n)}</span> <span class="faint">· ${fmtDT(at)}</span>`;
+}
+function avatar(src, alt = "") {
+  return src ? `<img class="avatar" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">` : `<span class="avatar"></span>`;
+}
+function zoneTag(z) {
+  return z ? `<span class="tag ${z}">${ZONE[z].label}</span>` : `<span class="tag">—</span>`;
+}
+function gapText(r) {
+  if (!isNum(r.gap)) return "Đang đếm…";
+  return r.gap < 0 ? `Hơn Tùng ${fmt(-r.gap)}` : `Cách ${fmt(r.gap)}`;
+}
+function card(title, body, extra = "") {
+  return `<div class="card ${extra}"><h3 class="card-title">${title}</h3>${body}</div>`;
+}
+
+/* ============================================================ dashboard */
+function bioHtml(bio) {
+  const paras = String(bio || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (!paras.length) return "";
+  const shown = S.bioOpen ? paras : paras.slice(0, 2);
+  return `<div class="bio">${shown.map((p) => `<p class="lead">${esc(p)}</p>`).join("")}
+    ${paras.length > 2 ? `<button class="btn ghost sm" id="bioToggle">${S.bioOpen ? "Thu gọn" : "Đọc tiếp tiểu sử"}</button>` : ""}
+    <p class="faint" style="font-size:12px;margin-top:10px">Tiểu sử từ Spotify</p></div>`;
+}
+
+function pageDashboard() {
+  const st = S.state;
+  const m = st.main;
+  if (!m) return `<section class="page"><div class="empty">Chưa chọn nghệ sĩ chính — vào Đối thủ để chọn.</div></section>`;
+  const set = st.settings;
+  const counted = isNum(m.value);
+  const rivals = st.rivals;
+  const zoneNames = (z) => rivals.filter((r) => r.zone === z).map((r) => `<b>${esc(r.name)}</b> <span class="faint">(${gapText(r).toLowerCase()})</span>`).join(", ");
+  const bullets = counted ? [
+    ["Cập nhật", `<b>${fmtDT(m.last_checked_at, true)}</b>`],
+    ["Tổng stream Spotify", `<b class="num">${fmt(m.value)}</b> · ${fmt(m.track_count)} bài`],
+    ["Người nghe hàng tháng", `<b class="num">${fmt(m.monthly_listeners)}</b>`],
+    ["Người theo dõi", `<b class="num">${fmt(m.followers)}</b>`],
+    [`Tới mốc ${fmt(m.target)}`, `còn <b class="num">${fmt(m.to_target)}</b> · đã đạt <b>${pct(m.progress)}</b>`],
+    ["Tốc độ", isNum(m.rate) ? `<b class="num">${fmt(m.rate)}</b> stream/ngày · chạm mốc ~<b>${fmtDate(m.eta_at)}</b>` : `<span class="faint">chờ lần Spotify cập nhật kế tiếp</span>`],
+    ["Hạng Top Vpop", st.leader.rank ? `<b>#${st.leader.rank}</b>` : "—"],
+    ...(st.zones.overtaken ? [["Đã vượt mặt", zoneNames("overtaken")]] : []),
+    ...(st.zones.danger ? [["Nguy hiểm", zoneNames("danger")]] : []),
+  ] : [];
+  const summary = counted
+    ? `<ul class="bullets">${bullets.map(([k, v]) => `<li><span>${k}</span><div>${v}</div></li>`).join("")}</ul>`
+    : `<p class="muted">Đang đếm toàn bộ bài hát của ${esc(m.name)} trên Spotify… (lần đầu mất khoảng 1 phút).</p>`;
+
+  const stepDone = counted ? 1 - m.to_next / m.step : 0;
+  return `
+  <section class="page">
+    <div class="intro">
+      <div class="intro-grid">
+        <div class="intro-head">
+          <div class="eyebrow">Spotify data tracking · Live</div>
+          <h1 class="display" data-fit="112" data-min="26"><span class="line">Our Vpop Goat</span><span class="line"><span class="hl hl-wide">${esc(m.name)}.</span></span></h1>
+        </div>
+        <div class="intro-text">
+          <p class="tagline">Mỗi lượt nghe đều được đếm — chính xác tới từng con số, kiểm tra mỗi ${set.refresh_minutes} phút.</p>
+          ${bioHtml(m.bio)}
+          <div class="intro-stats">
+            <div><small>Tổng stream</small><strong class="num">${fmt(m.value)}</strong></div>
+            <div><small>Monthly listeners</small><strong class="num">${fmt(m.monthly_listeners)}</strong></div>
+            <div><small>Followers</small><strong class="num">${fmt(m.followers)}</strong></div>
+          </div>
+        </div>
+        <figure class="intro-cutout"><img src="/assets/tung-cutout-1.png" alt="${esc(m.name)}"></figure>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="eyebrow">Tóm tắt</div>
+      ${summary}
+      ${src([["Spotify · " + m.name, spotifyArtist(m.id)], ["Đối chiếu: app.artist.tools", artistTools()]])}
+      <p class="method">Cách tính tổng stream: cộng lượt nghe của <b>mọi bài</b> trên Spotify (album, single, EP của nghệ sĩ + bài góp mặt ở phát hành của người khác; <b>không</b> tính album tổng hợp “Various Artists”; bài trùng ở nhiều phát hành chỉ tính 1 lần) — giống cách tính của app.artist.tools.</p>
+      <div class="grid g4" style="margin-top:26px">
+        <div class="card card-red kpi"><small>Tổng stream Spotify</small><div class="v num">${fmt(m.value)}</div><div class="d">${deltaHtml(m.last_delta, m.last_delta_at)}</div></div>
+        <div class="card kpi"><small>Người nghe hàng tháng</small><div class="v num">${fmt(m.monthly_listeners)}</div><div class="d">${deltaHtml(m.ml_delta, m.ml_delta_at)}</div></div>
+        <div class="card kpi"><small>Người theo dõi</small><div class="v num">${fmt(m.followers)}</div><div class="d">${isNum(m.followers_delta) ? `<span class="${m.followers_delta >= 0 ? "up" : "down"}">${signed(m.followers_delta)}</span>` : `<span class="faint">—</span>`}</div></div>
+        <div class="card kpi"><small>Stream trung bình / ngày</small><div class="v num">${isNum(m.rate) ? fmt(m.rate) : "—"}</div><div class="d faint">${isNum(m.rate) ? "Tính từ các lần Spotify cập nhật" : "Cần thêm 1 lần Spotify cập nhật"}</div></div>
+        <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(m.next_milestone)}</div>
+          <div class="bar bar-sm"><div class="bar-fill" style="width:${(stepDone * 100).toFixed(2)}%"></div></div>
+          <div class="d">Còn <b class="num">${fmt(m.to_next)}</b> stream${m.next_eta_at ? ` · ~${fmtDate(m.next_eta_at)}` : ""}</div></div>
+        <div class="card kpi"><small>Bài hát đang theo dõi</small><div class="v num">${fmt(m.track_count)}</div><div class="d faint">${fmt(m.release_count)} phát hành trên Spotify</div></div>
+        <div class="card kpi"><small>Hạng Top Vpop (tổng stream)</small><div class="v num">${st.leader.rank ? "#" + st.leader.rank : "—"}</div><div class="d faint">Đã đếm ${st.leader.counted}/${st.leader.count} nghệ sĩ</div></div>
+        <div class="card kpi"><small>Spotify cập nhật số liệu</small><div class="v" style="font-size:20px">${fmtDT(m.last_change_at || m.last_scan_at)}</div><div class="d faint">Kiểm tra gần nhất: ${fmtDT(m.last_checked_at, true)}</div></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="journey">
+        <figure class="frame wide"><img src="/assets/photo-rain.jpg" alt="Sơn Tùng M-TP" loading="lazy"></figure>
+        <div>
+          <h2 class="h2" data-fit="60" data-min="24"><span class="line">Hành trình <span class="hl hl-wide">1 TỶ.</span></span></h2>
+          <p class="tagline">Từng stream một, tiến về con số ${fmt(m.target)}.</p>
+          <div class="big-number num" style="margin-top:22px">${fmt(m.value)}<span class="of">trên mục tiêu ${fmt(m.target)} stream</span></div>
+          <div class="bar"><div class="bar-fill" style="width:${((m.progress || 0) * 100).toFixed(3)}%"></div><div class="bar-ticks">${"<span></span>".repeat(10)}</div></div>
+          <div class="bar-legend num"><span>0</span><span>${fmt(m.target / 2)}</span><span>${fmt(m.target)}</span></div>
+          <div class="journey-facts">
+            <div><small>Đã đạt</small><strong class="num">${pct(m.progress)}</strong></div>
+            <div><small>Còn lại</small><strong class="num">${fmt(m.to_target)}</strong></div>
+            <div><small>Dự kiến chạm mốc</small><strong>${m.eta_at ? fmtDate(m.eta_at) : "Đang tính…"}</strong></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="row" style="align-items:flex-end;margin-bottom:18px">
+        <div style="flex:1 1 320px;min-width:0"><h2 class="h2" data-fit="60" data-min="24"><span class="line">Radar <span class="hl">đối thủ.</span></span></h2>
+        <p class="tagline">Top ${set.auto_rival_top} Vpop theo số mới nhất · so theo ${set.compare_basis === "lead" ? "bài đứng tên đầu" : "tổng stream (mọi bài có tên)"} · ≤ ${fmt(set.danger_gap)} là NGUY HIỂM · ≤ ${fmt(set.potential_gap)} là TIỀM NĂNG</p></div>
+        <span class="spacer"></span><a class="btn ghost sm" href="#/doi-thu">Quản lý đối thủ →</a>
+      </div>
+      <div class="zones">${["overtaken", "danger", "potential", "safe"].map((z) => zoneColumn(z, rivals)).join("")}</div>
+      ${rivals.some((r) => !isNum(r.gap)) ? `<p class="faint" style="margin-top:12px;font-size:13px">Đang đếm: ${rivals.filter((r) => !isNum(r.gap)).map((r) => esc(r.name)).join(", ")}</p>` : ""}
+      <div class="card" style="margin-top:18px">
+        <h3 class="card-title">Còn cách ${esc(m.name)} bao nhiêu stream? <span class="faint">cột càng thấp càng nguy hiểm</span></h3>
+        <div class="chart-box tall"><canvas id="gapBar"></canvas></div>
+      </div>
+      ${src([["Spotify (từng nghệ sĩ)", "https://open.spotify.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}
+    </div>
+
+    <div class="section">
+      ${card(`Ai đang dẫn đầu? Tổng stream Spotify <span class="faint">${fmtDT(st.now)}</span>`, `<div class="chart-box tall"><canvas id="cmpBar"></canvas></div>`)}
+    </div>
+    <div class="section">
+      ${card(`Monthly listeners hiện tại <span class="faint">số chính xác từ Spotify</span>`, `<div class="chart-box tall"><canvas id="mlBar"></canvas></div>`)}
+    </div>
+
+    <div class="section grid g2">
+      ${card(`Top bài hát <span class="faint"><a href="#/bai-hat">Xem tất cả →</a></span>`, `<div class="list">${st.top_songs.map((t, i) => `
+        <div class="list-item clickable" data-song="${t.id}">
+          <span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span>
+          <div><div class="t">${esc(t.name)}</div><div class="s">${isoDate(t.release_date)} · ${t.last_delta != null ? `<span class="up">${signed(t.last_delta)}</span> lần cập nhật gần nhất` : "chờ cập nhật"}</div></div>
+          <b class="num">${fmt(t.playcount)}</b>
+        </div>`).join("") || `<div class="empty">Đang đếm bài hát…</div>`}</div>`)}
+      ${card(`Thông báo gần đây <span class="faint"><a href="#/thong-bao">Tất cả →</a></span>`, alertList(st.alerts.recent))}
+    </div>
+  </section>`;
+}
+
+function zoneColumn(z, rivals) {
+  const list = rivals.filter((r) => r.zone === z);
+  return `<div class="zone ${z}"><h4>${z === "danger" ? `<span class="danger-word">${ZONE[z].label}</span>` : ZONE[z].label}<em>${list.length}</em></h4>
+    ${list.map((r) => `<div class="rival clickable" data-artist="${r.id}">${avatar(r.image, r.name)}
+      <div><b>${esc(r.name)}</b><span class="num">${fmt(r.value)}</span><br><span class="num">${gapText(r)}</span>
+      ${r.overtake_at ? `<br><span class="down">Có thể vượt ~${fmtDate(r.overtake_at)}</span>` : ""}</div></div>`).join("") || `<div class="zone-empty">Không có ai</div>`}
+  </div>`;
+}
+
+function alertList(alerts) {
+  if (!alerts || !alerts.length) return `<div class="empty">Chưa có thông báo nào.</div>`;
+  return `<div class="list">${alerts.map((a) => `
+    <div class="list-item"><span class="alert-dot ${esc(a.level)}"></span>
+      <div><div class="t">${esc(a.title)}</div><div class="s">${esc(a.body || "")}</div></div>
+      <span class="faint" style="font-size:12px;text-align:right">${fmtDT(a.ts, true)}</span></div>`).join("")}</div>`;
+}
+
+function afterDashboard() {
+  const st = S.state;
+  const m = st.main;
+  if (!m) return;
+  const rows = [{ name: m.name, value: m.value, main: true }].concat(st.rivals.filter((r) => isNum(r.value)).map((r) => ({ name: r.name, value: r.value, color: r.color })));
+  rows.sort((a, b) => b.value - a.value);
+  if ($("#cmpBar")) barChart($("#cmpBar"), rows.filter((r) => isNum(r.value)));
+  const ml = [{ name: m.name, value: m.monthly_listeners, main: true }].concat(st.rivals.filter((r) => isNum(r.monthly_listeners)).map((r) => ({ name: r.name, value: r.monthly_listeners, color: r.color })));
+  ml.sort((a, b) => b.value - a.value);
+  if ($("#mlBar")) barChart($("#mlBar"), ml.filter((r) => isNum(r.value)));
+  if ($("#gapBar")) gapChart($("#gapBar"), st.rivals, st.settings);
+  const bt = $("#bioToggle");
+  if (bt) bt.onclick = () => { S.bioOpen = !S.bioOpen; render(true); };
+}
+
+/* ============================================================== compare */
+async function pageCompare() {
+  const st = S.state;
+  const people = [st.main, ...st.rivals].filter(Boolean);
+  const on = (id) => !S.compare.off.has(id);
+  const metricName = { total: "Tổng stream", ml: "Monthly listeners", followers: "Followers", daily: "Stream / ngày" };
+  return `<section class="page">
+    ${pageHead("So sánh", "trực quan.", `${esc(st.main.name)} và Top ${st.settings.auto_rival_top} Vpop (tự cập nhật theo số mới nhất) — mọi điểm dữ liệu đều có ngày giờ và con số chính xác.`, "photo-night.jpg", "Ngước nhìn những vì sao", "r")}
+    <div class="card">
+      <div class="row" style="margin-bottom:14px">
+        <div class="seg" id="metricSeg">${Object.entries(metricName).map(([k, v]) => `<button data-v="${k}" class="${S.compare.metric === k ? "on" : ""}">${v}</button>`).join("")}</div>
+        <div class="seg" id="daysSeg">${[[7, "7 ngày"], [30, "30 ngày"], [90, "90 ngày"], [0, "Tất cả"]].map(([k, v]) => `<button data-v="${k}" class="${S.compare.days === k ? "on" : ""}">${v}</button>`).join("")}</div>
+        <span class="spacer"></span><span class="faint" style="font-size:12.5px">Spotify cập nhật lượt nghe ~1 lần/ngày — biểu đồ dày dần theo thời gian</span>
+      </div>
+      <div class="chips" id="peopleChips">${people.map((p) => `<button class="chip ${on(p.id) ? "" : "off"}" data-id="${p.id}"><i style="background:${p.color}"></i>${p.image ? `<img src="${esc(p.image)}" alt="">` : ""}${esc(p.name)}</button>`).join("")}</div>
+      <p class="faint" style="font-size:12.5px;margin:10px 0 0">Bấm vào tên để ẩn/hiện nghệ sĩ trên biểu đồ.</p>
+    </div>
+    <div class="section">
+      ${card(`Xếp hạng hiện tại · ${metricName[S.compare.metric === "daily" ? "total" : S.compare.metric]} <span class="faint">${fmtDT(st.now)} · cột cao hơn = nhiều hơn</span>`, `<div class="chart-box tall"><canvas id="cmpBar2"></canvas></div>`)}
+    </div>
+    <div class="section">
+      ${card(`Diễn biến theo thời gian · ${metricName[S.compare.metric]}`, `<div class="chart-box" id="cmpLineBox"><canvas id="cmpLine"></canvas></div><div class="chart-empty-static" id="cmpEmpty" hidden></div>
+      ${src([["Spotify", "https://open.spotify.com/"], ["Lịch sử ML: MusicMetricsVault", "https://www.musicmetricsvault.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}`)}
+    </div>
+    <div class="section">
+      <h3 class="h3" style="margin-bottom:12px">Bảng so sánh chi tiết</h3>
+      <div class="table-wrap"><table><thead><tr><th>Nghệ sĩ</th><th class="r">Tổng stream</th><th class="r">Đứng tên đầu</th><th class="r">Bài chung</th><th class="r">So với Tùng</th><th>Vùng</th><th class="r">Monthly listeners</th><th>Đối chiếu</th></tr></thead><tbody>
+        ${people.map((p) => `<tr class="clickable" data-artist="${p.id}"><td><div class="song-cell" style="min-width:150px">${avatar(p.image)}<b>${esc(p.name)}</b></div></td>
+          <td class="r num"><b>${fmt(p.total)}</b></td><td class="r num">${fmt(p.lead)}</td><td class="r num">${isNum(p.total) && isNum(p.lead) ? fmt(p.total - p.lead) : "—"}</td>
+          <td class="r num">${p.id === st.main.id ? "—" : isNum(p.gap) ? `<span class="${p.gap < 0 ? "up" : "down"}">${signed(-p.gap)}</span>` : "—"}</td>
+          <td>${p.id === st.main.id ? `<span class="tag overtaken">GOAT</span>` : zoneTag(p.zone)}</td>
+          <td class="r num">${fmt(p.monthly_listeners)}</td>
+          <td>${refLinks(p)}</td></tr>`).join("")}
+      </tbody></table></div>
+      <p class="method">Tổng stream = mọi bài có tên nghệ sĩ trên Spotify (giống app.artist.tools). “Đứng tên đầu” = bài nghệ sĩ được ghi tên đầu tiên trên Spotify. Chartmasters tách Lead/Feat theo cách phân loại credit riêng nên số Lead của họ khác.</p>
+    </div>
+  </section>`;
+}
+async function afterCompare() {
+  const st = S.state;
+  const people = [st.main, ...st.rivals].filter(Boolean);
+  $$("#metricSeg button").forEach((b) => (b.onclick = () => { S.compare.metric = b.dataset.v; render(true); }));
+  $$("#daysSeg button").forEach((b) => (b.onclick = () => { S.compare.days = Number(b.dataset.v); render(true); }));
+  $$("#peopleChips .chip").forEach((b) => (b.onclick = () => {
+    const id = b.dataset.id;
+    S.compare.off.has(id) ? S.compare.off.delete(id) : S.compare.off.add(id);
+    render(true);
+  }));
+  const ids = people.filter((p) => !S.compare.off.has(p.id)).map((p) => p.id);
+  if (!ids.length) return;
+  const key = { total: "total", daily: "total", ml: "monthly_listeners", followers: "followers" }[S.compare.metric];
+  const rows = people.filter((p) => ids.includes(p.id) && isNum(p[key])).map((p) => ({ name: p.name, value: p[key], main: p.id === st.main.id, color: p.color }));
+  rows.sort((a, b) => b.value - a.value);
+  barChart($("#cmpBar2"), rows);
+  const data = await api(`/api/series?metric=${S.compare.metric}&days=${S.compare.days}&entities=${ids.map((i) => "a:" + i).join(",")}`);
+  const series = data.series.filter((s) => s.points.length);
+  const moving = series.filter((s) => new Set(s.points.map((p) => p[1])).size > 1 || (S.compare.metric === "daily" && s.points.length));
+  if (!moving.length) {
+    $("#cmpLineBox").hidden = true;
+    const empty = $("#cmpEmpty");
+    empty.hidden = false;
+    empty.innerHTML = `📈 Chưa có biến động để vẽ: kể từ khi app bắt đầu theo dõi (${fmtDT(Math.min(...series.map((s) => s.points[0][0])))}), Spotify chưa cập nhật số mới.<br>Spotify thường cập nhật lượt nghe <b>1 lần/ngày</b> — từ lần cập nhật kế tiếp, biểu đồ sẽ hiện đường tăng của từng người.`;
+    return;
+  }
+  lineChart($("#cmpLine"), moving);
+}
+
+/* ================================================================ songs */
+async function pageSongs() {
+  const data = await api("/api/songs");
+  S.songsData = data;
+  const up = S.state.upcoming;
+  let songs = data.songs.slice();
+  const q = S.songs.q.trim().toLowerCase();
+  if (q) songs = songs.filter((t) => t.name.toLowerCase().includes(q) || (t.album_name || "").toLowerCase().includes(q));
+  const sorters = {
+    playcount: (a, b) => (b.playcount || 0) - (a.playcount || 0),
+    delta: (a, b) => (b.last_delta ?? -1) - (a.last_delta ?? -1),
+    date: (a, b) => String(b.release_date || "").localeCompare(String(a.release_date || "")),
+    next: (a, b) => (a.to_next ?? 1e18) - (b.to_next ?? 1e18),
+  };
+  songs.sort(sorters[S.songs.sort] || sorters.playcount);
+  const total = data.songs.reduce((s, t) => s + (t.playcount || 0), 0);
+  return `<section class="page">
+    ${pageHead("Kho", "bài hát.", `Toàn bộ <b>${data.songs.length}</b> bài của Sơn Tùng M-TP trên Spotify · tổng <b class="num">${fmt(total)}</b> stream.`, "photo-cardigan.jpg", "Behind the scenes")}
+    <div class="grid g2">
+      ${upcomingCard(up)}
+      <div class="card">
+        <h3 class="card-title">Thêm bài hát để theo dõi</h3>
+        <p class="muted" style="margin-top:-6px;font-size:13.5px">Dán link Spotify của bài hát hoặc album (nhiều link cách nhau bằng dấu cách/xuống dòng). Bài mới của Tùng cũng được <b>tự động phát hiện</b>.</p>
+        <textarea class="input" id="songInput" placeholder="https://open.spotify.com/track/..."></textarea>
+        <div class="row" style="margin-top:10px"><button class="btn" id="songAdd">Thêm & theo dõi</button><span class="faint" id="songMsg" style="font-size:13px"></span></div>
+      </div>
+    </div>
+    ${data.pinned.length ? `<div class="section"><h3 class="h3" style="margin-bottom:12px">Đang ghim theo dõi</h3><div class="grid g3">${data.pinned.map(pinnedCard).join("")}</div></div>` : ""}
+    <div class="section">
+      <div class="row" style="margin-bottom:12px">
+        <input class="input" id="songSearch" placeholder="Tìm bài hát…" value="${esc(S.songs.q)}" style="max-width:280px">
+        <div class="seg" id="songSort">${[["playcount", "Nhiều stream"], ["delta", "Tăng mạnh"], ["next", "Sắp chạm mốc"], ["date", "Mới nhất"]].map(([k, v]) => `<button data-v="${k}" class="${S.songs.sort === k ? "on" : ""}">${v}</button>`).join("")}</div>
+        <span class="spacer"></span>
+        <button class="btn ghost sm" id="songCompare" ${S.songs.sel.size ? "" : "disabled"}>So sánh ${S.songs.sel.size || ""} bài đã chọn</button>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>#</th><th>Bài hát</th><th>Phát hành</th><th class="r">Stream</th><th class="r">Tăng gần nhất</th><th>Mốc kế tiếp</th><th>Cập nhật</th><th>Nguồn</th></tr></thead>
+        <tbody>${songs.map((t, i) => songRow(t, i)).join("") || `<tr><td colspan="9"><div class="empty">Đang đếm bài hát…</div></td></tr>`}</tbody>
+      </table></div>
+      ${src([["Spotify · playcount từng bài", spotifyArtist(data.artist_id) + "/discography/all"], ["Đối chiếu: app.artist.tools", artistTools()]])}
+      <div class="card" id="songCmpCard" style="margin-top:18px" ${S.songs.sel.size ? "" : "hidden"}><h3 class="card-title">So sánh bài hát</h3><div class="chart-box"><canvas id="songCmp"></canvas></div></div>
+    </div>
+  </section>`;
+}
+function songRow(t, i) {
+  const done = t.step ? 1 - t.to_next / t.step : 0;
+  return `<tr class="clickable" data-song="${t.id}">
+    <td><input type="checkbox" class="song-sel" data-id="${t.id}" ${S.songs.sel.has(t.id) ? "checked" : ""}></td>
+    <td><span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span></td>
+    <td><div class="song-cell">${t.cover ? `<img src="${esc(t.cover)}" alt="" loading="lazy">` : ""}<div><b>${esc(t.name)}</b><small>${esc(t.album_name || "")}${t.role === "feature" ? " · feat" : ""}</small></div></div></td>
+    <td class="num">${isoDate(t.release_date)}</td>
+    <td class="r num"><b>${fmt(t.playcount)}</b></td>
+    <td class="r num">${isNum(t.last_delta) ? `<span class="up">${signed(t.last_delta)}</span>` : `<span class="faint">—</span>`}</td>
+    <td><div class="num" style="font-size:12.5px">${fmt(t.next_milestone)} <span class="faint">(còn ${fmt(t.to_next)})</span></div><div class="mini-bar"><i style="width:${(done * 100).toFixed(1)}%"></i></div></td>
+    <td class="faint" style="font-size:12.5px;white-space:nowrap">${fmtDT(t.last_change_at || t.last_checked_at)}</td>
+    <td><a class="src-link" href="${spotifyTrack(t.id)}" target="_blank" rel="noopener">Spotify ↗</a></td>
+  </tr>`;
+}
+function pinnedCard(t) {
+  return `<div class="card clickable" data-song="${t.id}"><div class="song-cell">${t.cover ? `<img src="${esc(t.cover)}" alt="">` : ""}<div><b>${esc(t.name)}</b><small>${esc((t.artists || []).map((a) => a.name).join(", "))}</small></div></div>
+    <div class="v num" style="font-size:26px;font-weight:800;margin-top:12px">${fmt(t.playcount)}</div>
+    <div class="faint" style="font-size:12.5px">${isNum(t.last_delta) ? `<span class="up">${signed(t.last_delta)}</span> · ` : ""}mốc ${fmt(t.next_milestone)} còn ${fmt(t.to_next)}</div>
+    <div class="row" style="margin-top:10px"><button class="btn ghost sm" data-unpin="${t.id}">Bỏ ghim</button></div></div>`;
+}
+function upcomingCard(up) {
+  if (!up) return `<div class="card"><h3 class="card-title">Bài sắp phát hành</h3><div class="empty">Chưa cài đặt — vào Cài đặt để thêm.</div></div>`;
+  const t = up.track;
+  return `<div class="card card-red">
+    <h3 class="card-title">🚗 ${esc(up.title)} <span class="faint">${up.release_at ? fmtFull(up.release_at) : ""}</span></h3>
+    ${t ? `<div class="big-number num" style="font-size:44px">${fmt(t.playcount)}</div>
+      <div class="muted">stream · mốc kế ${fmt(t.next_milestone)} (còn ${fmt(t.to_next)}) · ${isNum(t.last_delta) ? `tăng ${signed(t.last_delta)} lần gần nhất` : "chờ Spotify cập nhật"}</div>`
+      : up.released ? `<p class="lead" style="margin-top:0">Đã tới giờ phát hành — app đang dò bài <b>${esc(up.title)}</b> trên Spotify mỗi ${S.state.settings.refresh_minutes} phút và sẽ báo ngay khi có.</p>`
+      : `<div class="cd-inline num" id="cdInline"></div><p class="muted" style="font-size:13.5px">Ngay khi <b>${esc(up.title)}</b> lên Spotify, app tự phát hiện, ghim và đếm stream (mốc mỗi ${fmt(S.state.settings.new_song_step)} cho bài mới).</p>`}
+  </div>`;
+}
+async function afterSongs() {
+  const inp = $("#songSearch");
+  if (inp) inp.oninput = debounce(() => { S.songs.q = inp.value; render(true, "#songSearch"); }, 250);
+  $$("#songSort button").forEach((b) => (b.onclick = () => { S.songs.sort = b.dataset.v; render(true); }));
+  $$(".song-sel").forEach((c) => {
+    c.onclick = (e) => e.stopPropagation();
+    c.onchange = () => { c.checked ? S.songs.sel.add(c.dataset.id) : S.songs.sel.delete(c.dataset.id); render(true); };
+  });
+  $$("[data-unpin]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    await api(`/api/songs/${b.dataset.unpin}`, { method: "DELETE" });
+    toast({ title: "Đã bỏ ghim", level: "info" });
+    render(true);
+  }));
+  const add = $("#songAdd");
+  if (add) add.onclick = async () => {
+    const v = $("#songInput").value.trim();
+    if (!v) return;
+    add.disabled = true;
+    $("#songMsg").textContent = "Đang lấy dữ liệu từ Spotify…";
+    try {
+      const r = await api("/api/songs", { method: "POST", body: { input: v } });
+      $("#songMsg").textContent = `Đã thêm ${r.added.length} bài${r.errors.length ? ` · lỗi: ${r.errors.map((e) => e.error).join("; ")}` : ""}`;
+      if (r.added.length) { toast({ title: `Đang theo dõi ${r.added.map((a) => a.name).join(", ")}`, level: "success" }); render(true); }
+    } catch (e) { $("#songMsg").textContent = e.message; }
+    add.disabled = false;
+  };
+  const cmpBtn = $("#songCompare");
+  if (cmpBtn) cmpBtn.onclick = () => $("#songCmpCard").scrollIntoView({ behavior: "smooth" });
+  if (S.songs.sel.size && $("#songCmp")) {
+    const data = await api(`/api/series?metric=plays&entities=${[...S.songs.sel].map((i) => "t:" + i).join(",")}`);
+    const palette = ["#e50914", "#f5f5f5", "#ffb020", "#3ec7ff", "#a78bfa", "#34d399", "#f472b6", "#facc15"];
+    data.series.forEach((s, i) => (s.color = palette[i % palette.length]));
+    lineChart($("#songCmp"), data.series);
+  }
+  tickCountdown();
+}
+
+/* =============================================================== rivals */
+async function pageRivals() {
+  const st = S.state;
+  const set = st.settings;
+  return `<section class="page">
+    ${pageHead("Đường", "đua.", `Thêm nhiều đối thủ cùng lúc, so khoảng cách với ${esc(st.main ? st.main.name : "nghệ sĩ chính")} theo thời gian thực.`, "photo-track.jpg", "Trên đường đua", "r")}
+    <div class="grid g2">
+      <div class="card">
+        <h3 class="card-title">Thêm đối thủ (nhiều người một lúc)</h3>
+        <p class="muted" style="margin-top:-6px;font-size:13.5px">Mỗi dòng một người: link Spotify nghệ sĩ, link bài hát, hoặc gõ tên (VD: <i>tlinh</i>).</p>
+        <textarea class="input" id="rivalInput" placeholder="https://open.spotify.com/artist/...&#10;Hoàng Dũng&#10;Low G"></textarea>
+        <div class="row" style="margin-top:10px"><button class="btn" id="rivalAdd">Thêm đối thủ</button><span class="faint" id="rivalMsg" style="font-size:13px"></span></div>
+        <div style="margin-top:14px"><input class="input" id="rivalSearch" placeholder="Hoặc tìm nhanh trên Spotify…"><div class="list" id="rivalResults"></div></div>
+      </div>
+      <div class="card">
+        <h3 class="card-title">Quy tắc cảnh báo</h3>
+        <div class="list">
+          <div class="list-item"><span class="tag overtaken">ĐÃ VƯỢT MẶT</span><div class="t" style="white-space:normal">Đối thủ có nhiều stream hơn</div><span></span></div>
+          <div class="list-item"><span class="tag danger">NGUY HIỂM</span><div class="t" style="white-space:normal">Khoảng cách ≤ <b class="num">${fmt(set.danger_gap)}</b></div><span></span></div>
+          <div class="list-item"><span class="tag potential">TIỀM NĂNG</span><div class="t" style="white-space:normal">Khoảng cách ${fmt(set.danger_gap)} – ${fmt(set.potential_gap)}</div><span></span></div>
+          <div class="list-item"><span class="tag safe">CHƯA CÓ VẤN ĐỀ</span><div class="t" style="white-space:normal">Khoảng cách &gt; <b class="num">${fmt(set.potential_gap)}</b></div><span></span></div>
+        </div>
+        <p class="faint" style="font-size:12.5px;margin-bottom:0">Danh sách đối thủ = <b>Top ${set.auto_rival_top} Vpop theo tổng stream mới nhất</b> (tự cập nhật mỗi lần quét) + bất kỳ ai cách ≤ ${fmt(set.potential_gap)} + người bạn tự thêm. Người bạn xoá sẽ không tự quay lại. Đổi ngưỡng trong <a href="#/cai-dat">Cài đặt</a>; ai vào vùng nguy hiểm/vượt mặt, app báo ngay.</p>
+      </div>
+    </div>
+    <div class="section"><div class="table-wrap"><table>
+      <thead><tr><th>Đối thủ</th><th class="r">Tổng stream</th><th class="r">Đứng tên đầu</th><th class="r">Khoảng cách</th><th>Vùng</th><th class="r">Monthly listeners</th><th class="r">Stream/ngày</th><th>Dự kiến vượt</th><th>Đối chiếu</th><th></th></tr></thead>
+      <tbody>${st.rivals.map((r) => `<tr class="clickable" data-artist="${r.id}">
+        <td><div class="song-cell" style="min-width:190px">${avatar(r.image, r.name)}<div><b>${esc(r.name)}</b><small><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${r.color}"></i> ${r.track_count ? fmt(r.track_count) + " bài" : "đang đếm…"} · ${r.auto ? "Top " + st.settings.auto_rival_top + " tự động" : "bạn thêm"} · ${fmtDT(r.last_checked_at)}</small></div></div></td>
+        <td class="r num"><b>${fmt(r.total)}</b></td>
+        <td class="r num">${fmt(r.lead)}</td>
+        <td class="r num">${isNum(r.gap) ? (r.gap < 0 ? `<span class="down">vượt ${fmt(-r.gap)}</span>` : fmt(r.gap)) : "—"}</td>
+        <td>${zoneTag(r.zone)}</td>
+        <td class="r num">${fmt(r.monthly_listeners)}</td>
+        <td class="r num">${isNum(r.rate) ? fmt(r.rate) : "—"}</td>
+        <td>${r.overtake_at ? `<span class="down">~${fmtDate(r.overtake_at)}</span>` : `<span class="faint">—</span>`}</td>
+        <td>${refLinks(r)}</td>
+        <td style="white-space:nowrap"><button class="btn ghost sm" data-main="${r.id}" title="Đặt làm nghệ sĩ chính">★</button> <button class="btn ghost sm" data-remove="${r.id}">Xoá</button></td>
+      </tr>`).join("") || `<tr><td colspan="10"><div class="empty">Chưa có đối thủ nào.</div></td></tr>`}</tbody>
+    </table></div>
+    ${src([["Spotify (từng nghệ sĩ)", "https://open.spotify.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}</div>
+  </section>`;
+}
+function afterRivals() {
+  const add = $("#rivalAdd");
+  add.onclick = async () => {
+    const v = $("#rivalInput").value.trim();
+    if (!v) return;
+    add.disabled = true;
+    $("#rivalMsg").textContent = "Đang tìm trên Spotify…";
+    try {
+      const r = await api("/api/artists", { method: "POST", body: { input: v, role: "rival" } });
+      $("#rivalMsg").textContent = `Đã thêm ${r.added.length}${r.errors.length ? ` · lỗi: ${r.errors.map((e) => e.input + " (" + e.error + ")").join("; ")}` : ""}`;
+      if (r.added.length) { toast({ title: `Đã thêm: ${r.added.map((a) => a.name).join(", ")}`, body: "Đang đếm stream, vài phút sẽ có số liệu.", level: "success" }); await refreshState(); }
+    } catch (e) { $("#rivalMsg").textContent = e.message; }
+    add.disabled = false;
+  };
+  const search = $("#rivalSearch");
+  search.oninput = debounce(async () => {
+    const q = search.value.trim();
+    if (q.length < 2) { $("#rivalResults").innerHTML = ""; return; }
+    try {
+      const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
+      $("#rivalResults").innerHTML = r.results.map((a) => `<div class="list-item">${avatar(a.image)}<div class="t">${esc(a.name)}</div><button class="btn sm" data-addid="${a.id}">+ Theo dõi</button></div>`).join("") || `<div class="empty">Không thấy</div>`;
+      $$("[data-addid]").forEach((b) => (b.onclick = async () => {
+        b.disabled = true;
+        await api("/api/artists", { method: "POST", body: { inputs: [b.dataset.addid], role: "rival" } });
+        toast({ title: "Đã thêm đối thủ", level: "success" });
+        await refreshState();
+      }));
+    } catch (e) { $("#rivalResults").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }, 400);
+  $$("[data-remove]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    if (!confirm("Bỏ theo dõi đối thủ này?")) return;
+    await api(`/api/artists/${b.dataset.remove}`, { method: "DELETE" });
+    await refreshState();
+  }));
+  $$("[data-main]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    if (!confirm("Đặt người này làm nghệ sĩ chính?")) return;
+    await api(`/api/artists/${b.dataset.main}/main`, { method: "POST" });
+    await refreshState();
+  }));
+}
+
+/* ============================================================ top vpop */
+async function pageTop() {
+  const data = await api("/api/leaderboard");
+  const rows = data.rows;
+  const top = rows.filter((r) => isNum(r.value)).slice(0, 5);
+  return `<section class="page">
+    ${pageHead("Top 5", "Vpop.", `Nghệ sĩ Vpop có tổng stream Spotify cao nhất · đã đếm <b>${data.counted}</b>/${rows.length} nghệ sĩ trong danh sách.`, "photo-stadium.jpg", "Khán đài chờ đợi")}
+    <div class="podium">${top.map((r, i) => `<div class="pod ${i === 0 ? "first" : ""} clickable" data-artist="${r.id}"><div class="place">${i + 1}</div>${r.image ? `<img src="${esc(r.image)}" alt="">` : ""}<b>${esc(r.name)}</b><div class="v num">${fmt(r.value)}</div><div class="faint" style="font-size:12px">stream</div></div>`).join("") || `<div class="empty">Đang đếm…</div>`}</div>
+    <div class="section">
+      <div class="row" style="margin-bottom:12px"><h3 class="h3">Bảng đầy đủ</h3><span class="spacer"></span>
+        <input class="input" id="poolInput" placeholder="Thêm nghệ sĩ Vpop vào bảng (link/tên)" style="max-width:320px"><button class="btn sm" id="poolAdd">Thêm</button></div>
+      <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th><th class="r">Tổng stream</th><th class="r">Monthly listeners</th><th class="r">Bài hát</th><th>Đếm lúc</th><th></th></tr></thead>
+      <tbody>${rows.map((r) => `<tr class="clickable" data-artist="${r.id}">
+        <td><span class="rank ${r.rank && r.rank <= 5 ? "top" : ""}">${r.rank || "—"}</span></td>
+        <td><div class="song-cell" style="min-width:160px">${avatar(r.image)}<b>${esc(r.name)}</b>${r.is_main ? ` <span class="tag overtaken">GOAT</span>` : r.role === "rival" ? ` <span class="pill">Đối thủ</span>` : ""}</div></td>
+        <td class="r num"><b>${isNum(r.value) ? fmt(r.value) : r.scan_state === "skipped" ? `<span class="faint">≥ ${fmt(r.top10_sum)}</span>` : "đang đếm…"}</b></td>
+        <td class="r num">${fmt(r.monthly_listeners)}</td><td class="r num">${fmt(r.track_count)}</td>
+        <td class="faint" style="font-size:12.5px;white-space:nowrap">${fmtDT(r.last_scan_at)}</td>
+        <td>${r.role === "pool" ? `<button class="btn ghost sm" data-track="${r.id}">+ Đối thủ</button>` : ""}</td></tr>`).join("")}</tbody></table></div>
+      <p class="faint" style="font-size:12.5px">Nghệ sĩ có 10 bài lớn nhất cộng lại thấp hơn nhiều so với hạng 5 sẽ không bị đếm toàn bộ (ghi “≥ …”) để tránh gửi quá nhiều yêu cầu.</p>
+      ${src([["Spotify (từng nghệ sĩ)", "https://open.spotify.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}
+    </div>
+  </section>`;
+}
+function afterTop() {
+  $$("[data-track]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    b.disabled = true;
+    await api("/api/artists", { method: "POST", body: { inputs: [b.dataset.track], role: "rival" } });
+    toast({ title: "Đã thêm vào danh sách đối thủ", level: "success" });
+    await refreshState();
+  }));
+  const add = $("#poolAdd");
+  add.onclick = async () => {
+    const v = $("#poolInput").value.trim();
+    if (!v) return;
+    add.disabled = true;
+    try {
+      const r = await api("/api/artists", { method: "POST", body: { input: v, role: "pool" } });
+      toast({ title: `Đã thêm ${r.added.map((a) => a.name).join(", ") || "0 nghệ sĩ"} vào bảng Top Vpop`, body: r.errors.map((e) => e.error).join("; "), level: r.added.length ? "success" : "warning" });
+      render(true);
+    } catch (e) { toast({ title: e.message, level: "warning" }); }
+    add.disabled = false;
+  };
+}
+
+/* ============================================================== records */
+async function pageRecords() {
+  let data;
+  try { data = await api("/api/records"); } catch (e) { data = null; }
+  const board = (title, rows, valueKey, sub, emptyText = "Đang thu thập dữ liệu…") => card(title, rows && rows.length ? `<div class="list">${rows.map((r, i) => `
+    <div class="list-item ${r.artist_id || r.track_id ? "clickable" : ""}" ${r.track_id ? `data-song="${r.track_id}"` : r.artist_id ? `data-artist="${r.artist_id}"` : ""}>
+      <span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span>
+      <div style="display:flex;gap:10px;align-items:center;min-width:0">${r.image ? `<img class="avatar" src="${esc(r.image)}" alt="" loading="lazy">` : ""}<div style="min-width:0"><div class="t">${esc(r.name)}</div><div class="s">${sub(r)}</div></div></div>
+      <b class="num">${fmt(r[valueKey])}</b></div>`).join("")}</div>` : `<div class="empty">${emptyText}</div>`);
+  const d = data || {};
+  const peakSub = (r) => `${r.ts ? (r.manual ? "ngày " + fmtDate(r.ts) : "đạt " + fmtDT(r.ts)) : "không rõ ngày"} · nguồn: ${r.source_url ? `<a class="src-link" href="${esc(r.source_url)}" target="_blank" rel="noopener">${esc(r.source)} ↗</a>` : esc(r.source)}`;
+  const people = [S.state.main, ...S.state.rivals].filter(Boolean);
+  const wait24 = "Chờ Spotify cập nhật lượt nghe (thường 1 lần/ngày) — sau đó bảng tự có số.";
+  return `<section class="page">
+    ${pageHead("Kỷ lục", "Vpop.", "Top 5 các chỉ số lớn nhất của Vpop trên Spotify — cập nhật liên tục, số chính xác tới từng đơn vị.", "photo-collage.jpg", "Những mảnh ghép")}
+    <p class="note">Spotify chỉ công bố số <b>hiện tại</b>. <b>Peak monthly listeners</b> = số cao nhất trong: lịch sử 28 ngày của MusicMetricsVault${d.ml_history_since ? ` (từ ${fmtDate(d.ml_history_since)})` : ""}, số app tự ghi nhận (từ ${fmtDT(d.since)}), và <b>kỷ lục bạn nhập từ nguồn khác</b> (VD artist.tools) ở ô bên dưới. <b>Stream 24h</b> tính từ các lần Spotify cập nhật kể từ khi app chạy.</p>
+    <div class="grid g2" style="margin-top:18px">
+      ${board("🎧 Top 5 Monthly Listeners hiện tại", d.ml_now, "value", (r) => `cập nhật ${fmtDT(r.ts)} · nguồn: Spotify`)}
+      ${board("👑 Peak Monthly Listeners", d.ml_peak, "value", peakSub)}
+      ${board("🔥 Nghệ sĩ nhiều stream nhất", d.artists_total, "value", (r) => `${fmt(r.track_count)} bài · đếm ${fmtDT(r.ts)}`)}
+      ${board("💿 Bài hát nhiều stream nhất Spotify", d.songs_total, "value", (r) => `${esc(r.artist_names || "")} · ${fmtDT(r.ts)}`)}
+      ${board("⚡ Stream cao nhất trong 24h qua", d.songs_24h, "value", (r) => `${esc(r.artist_names || "")} · ${fmtDT(r.ts)}`, wait24)}
+      ${board("🏆 Kỷ lục stream 1 ngày (24h)", d.songs_24h_record, "value", (r) => `${esc(r.artist_names || "")} · ngày ${fmtDate(r.ts)}`, wait24)}
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h3 class="card-title">Nhập kỷ lục monthly listeners từ nguồn khác</h3>
+      <div class="grid g4" style="align-items:end">
+        <div class="field"><label>Nghệ sĩ</label><select class="input" id="pkArtist">${people.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></div>
+        <div class="field"><label>Peak (số chính xác)</label><input class="input num" id="pkValue" placeholder="VD 2.485.123" inputmode="numeric"></div>
+        <div class="field"><label>Ngày đạt</label><input class="input" id="pkDate" type="date"></div>
+        <div class="field"><label>Nguồn</label><input class="input" id="pkSource" value="app.artist.tools"></div>
+      </div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="pkSave">Lưu kỷ lục</button><button class="btn ghost" id="pkClear">Xoá kỷ lục đã nhập</button><span class="faint" id="pkMsg" style="font-size:13px"></span></div>
+    </div>
+    ${src([["Spotify (monthly listeners & playcount)", "https://open.spotify.com/"], ["MusicMetricsVault (lịch sử ML)", "https://www.musicmetricsvault.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}
+  </section>`;
+}
+function afterRecords() {
+  const send = async (value) => {
+    const id = $("#pkArtist").value;
+    try {
+      await api(`/api/artists/${id}/peak`, { method: "POST", body: { value, date: $("#pkDate").value, source: $("#pkSource").value } });
+      toast({ title: value ? "Đã lưu kỷ lục peak" : "Đã xoá kỷ lục đã nhập", level: "success" });
+      render(true);
+    } catch (e) { $("#pkMsg").textContent = e.message; }
+  };
+  $("#pkSave").onclick = () => {
+    const v = $("#pkValue").value.replace(/[^\d]/g, "");
+    if (!v) { $("#pkMsg").textContent = "Nhập số monthly listeners nhé"; return; }
+    send(v);
+  };
+  $("#pkClear").onclick = () => send("");
+}
+
+/* ============================================================= viberate */
+async function pageViberate() {
+  const v = await api("/api/viberate");
+  return `<section class="page">
+    ${pageHead("Viberate", "Top 10.", `Top Artists From Vietnam · chỉ số <b>Viberate Popularity</b> (số chính xác) · lấy lúc <b>${fmtDT(v.fetched_at)}</b>.`, "photo-red.jpg", "Đỏ rực")}
+    <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th><th>Thể loại</th><th class="r">Viberate Popularity</th><th class="r">Thay đổi</th><th class="r">Cách #1</th></tr></thead>
+    <tbody>${v.rows.map((r) => `<tr ${r.is_main ? 'style="background:var(--red-soft)"' : ""}>
+      <td><span class="rank ${r.rank <= 3 ? "top" : ""}">${r.rank}</span></td>
+      <td><div class="song-cell">${r.image ? `<img class="avatar" src="${esc(r.image)}" alt="" loading="lazy" style="width:48px;height:48px">` : ""}<b>${esc(r.name)}</b>${r.is_main ? ` <span class="tag overtaken">GOAT</span>` : ""}</div></td>
+      <td>${esc(r.genre || "")}</td>
+      <td class="r num"><b>${fmt(r.popularity)}</b></td>
+      <td class="r num">${isNum(r.delta) ? `<span class="${r.delta >= 0 ? "up" : "down"}">${signed(r.delta)}</span>` : `<span class="faint">—</span>`}</td>
+      <td class="r num">${r.rank === 1 ? "—" : fmt(v.rows[0].popularity - r.popularity)}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty">Đang lấy bảng xếp hạng Viberate…</div></td></tr>`}</tbody></table></div>
+    <div class="card" style="margin-top:18px"><h3 class="card-title">Biểu đồ Viberate Popularity <span class="faint">cột cao hơn = phổ biến hơn</span></h3><div class="chart-box tall" id="vbBox"><canvas id="vbBar"></canvas></div></div>
+    ${src([["Viberate · Top Artists From Vietnam", "https://www.viberate.com/music-charts/top-artists-from-vietnam/"]])}
+    <p class="faint" style="font-size:12.5px">App chỉ tải bảng xếp hạng ${S.state.settings.viberate_refresh_hours} giờ/lần để không bị chặn.</p>
+  </section>`;
+}
+async function afterViberate() {
+  const v = await api("/api/viberate");
+  if (!v.rows.length) return;
+  barChart($("#vbBar"), v.rows.map((r) => ({ name: r.name, value: r.popularity, main: r.is_main })));
+}
+
+/* =============================================================== alerts */
+async function pageAlerts() {
+  const data = await api("/api/alerts?limit=300");
+  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  return `<section class="page">
+    ${pageHead("Thông", "báo.", "Mốc stream (mỗi +10.000.000), đối thủ vào vùng nguy hiểm, bài mới lên Spotify… — tất cả được ghi lại kèm ngày giờ.", "photo-bed.jpg", "Chờ tin vui", "r")}
+    <div class="row" style="margin-bottom:16px">
+      <button class="btn" id="permBtn" ${perm === "granted" || perm === "unsupported" ? "disabled" : ""}>${perm === "granted" ? "✓ Đã bật thông báo trình duyệt" : "Bật thông báo trình duyệt"}</button>
+      <button class="btn ghost" id="testBtn">Gửi thông báo thử</button>
+      <button class="btn ghost" id="seenBtn">Đánh dấu đã xem</button>
+    </div>
+    <div class="card">${alertList(data.alerts)}</div>
+  </section>`;
+}
+function afterAlerts() {
+  $("#permBtn").onclick = async () => { await Notification.requestPermission(); render(true); };
+  $("#testBtn").onclick = async () => {
+    const r = await api("/api/notify/test", { method: "POST" });
+    const info = r.results.map((x) => `${x.channel}: ${x.ok ? "OK" : "lỗi " + x.info}`).join(" · ");
+    if (info) toast({ title: "Kết quả gửi thử", body: info, level: "info" });
+  };
+  $("#seenBtn").onclick = async () => { await api("/api/alerts/seen", { method: "POST" }); await refreshState(); };
+  api("/api/alerts/seen", { method: "POST" }).then(() => { if (S.state) S.state.alerts.unseen = 0; updateChrome(); });
+}
+
+/* ============================================================= settings */
+async function pageSettings() {
+  const s = await api("/api/settings");
+  const up = s.upcoming || {};
+  const num = (k, label, hint = "") => `<div class="field"><label for="s_${k}">${label}</label><input class="input num" id="s_${k}" data-key="${k}" data-type="int" value="${s[k]}" inputmode="numeric">${hint ? `<small class="faint">${hint}</small>` : ""}</div>`;
+  const sw = (k, label) => `<label class="switch"><input type="checkbox" data-key="${k}" data-type="bool" ${s[k] ? "checked" : ""}><span>${label}</span></label>`;
+  return `<section class="page">
+    ${pageHead("Cài", "đặt.", "Tuỳ chỉnh tần suất cập nhật, mốc thông báo, ngưỡng nguy hiểm và kênh nhận thông báo.", "photo-cap.jpg", "Sẵn sàng")}
+    <div class="grid g2">
+      ${card("Cập nhật & mốc", `<div class="grid g2">
+        ${num("refresh_minutes", "Kiểm tra Spotify mỗi (phút)", "Mặc định 15 phút")}
+        ${num("target", "Mục tiêu lớn", "VD 1.000.000.000")}
+        ${num("milestone_step", "Báo mốc tổng stream mỗi", "VD 10.000.000")}
+        ${num("song_milestone_step", "Báo mốc bài hát mỗi")}
+        ${num("new_song_step", "Bài mới (< mốc trên) báo mỗi", "VD 1.000.000")}
+        ${num("viberate_refresh_hours", "Lấy Viberate mỗi (giờ)")}
+      </div>`)}
+      ${card("Ngưỡng đối thủ", `<div class="grid g2">
+        ${num("danger_gap", "NGUY HIỂM khi cách ≤")}
+        ${num("potential_gap", "TIỀM NĂNG khi cách ≤")}
+        ${num("auto_rival_top", "Tự động theo dõi Top N Vpop", "Đối thủ = Top N theo tổng stream mới nhất")}
+      </div>
+      <div class="field" style="margin-top:14px"><label>So sánh theo</label>
+        <select class="input" data-key="compare_basis"><option value="total" ${s.compare_basis === "total" ? "selected" : ""}>Tổng stream — mọi bài có tên (giống artist.tools)</option><option value="lead" ${s.compare_basis === "lead" ? "selected" : ""}>Chỉ bài nghệ sĩ đứng tên đầu tiên</option></select></div>
+      <div style="margin-top:14px">${sw("rival_milestones", "Báo cả mốc stream của đối thủ")}</div>`)}
+      ${card("Bài sắp phát hành", `<div class="grid g2">
+        <div class="field"><label>Tên bài</label><input class="input" id="upTitle" value="${esc(up.title || "")}"></div>
+        <div class="field"><label>Thời gian (giờ Việt Nam)</label><input class="input" id="upAt" type="datetime-local" value="${esc((up.release_at || "").slice(0, 16))}"></div>
+      </div><p class="faint" style="font-size:12.5px">App sẽ đếm ngược trên ảnh bìa và tự ghim bài khi nó xuất hiện trên Spotify.</p>`)}
+      ${card("Kênh thông báo", `<div style="display:flex;flex-direction:column;gap:12px">
+        ${sw("notify_macos", "Thông báo macOS (kể cả khi tắt trình duyệt)")}
+        ${sw("notify_sound", "Phát âm thanh")}
+        <div class="field"><label>Telegram bot token (tuỳ chọn)</label><input class="input" data-key="telegram_token" value="${esc(s.telegram_token)}" placeholder="123456:ABC…"></div>
+        <div class="field"><label>Telegram chat id</label><input class="input" data-key="telegram_chat_id" value="${esc(s.telegram_chat_id)}"></div>
+        <div class="field"><label>Discord webhook (tuỳ chọn)</label><input class="input" data-key="discord_webhook" value="${esc(s.discord_webhook)}" placeholder="https://discord.com/api/webhooks/…"></div>
+      </div>`)}
+    </div>
+    <div class="row" style="margin-top:18px"><button class="btn" id="saveSettings">Lưu cài đặt</button><button class="btn ghost" id="fullRefresh">Đếm lại toàn bộ ngay</button><span class="faint" id="setMsg"></span></div>
+  </section>`;
+}
+function afterSettings() {
+  $("#saveSettings").onclick = async () => {
+    const body = {};
+    $$("[data-key]").forEach((el) => {
+      const k = el.dataset.key;
+      if (el.dataset.type === "bool") body[k] = el.checked;
+      else if (el.dataset.type === "int") body[k] = Number(String(el.value).replace(/[^\d]/g, ""));
+      else body[k] = el.value;
+    });
+    const at = $("#upAt").value;
+    body.upcoming = { title: $("#upTitle").value.trim(), release_at: at ? at + ":00+07:00" : "" };
+    try {
+      await api("/api/settings", { method: "POST", body });
+      $("#setMsg").textContent = "Đã lưu ✓";
+      toast({ title: "Đã lưu cài đặt", level: "success" });
+      await refreshState(false);
+    } catch (e) { $("#setMsg").textContent = e.message; }
+  };
+  $("#fullRefresh").onclick = async () => { await api("/api/refresh", { method: "POST", body: { full: true } }); toast({ title: "Đang đếm lại toàn bộ…", level: "info" }); };
+}
+
+/* ========================================================== detail modal */
+async function openSong(id) {
+  const d = await api(`/api/songs/${id}`);
+  const t = d.song;
+  openModal(`
+    <div class="song-cell" style="gap:16px">${t.cover ? `<img src="${esc(t.cover)}" alt="" style="width:84px;height:84px">` : ""}
+      <div><div class="eyebrow" style="margin:0">${esc((t.artists || []).map((a) => a.name).join(", "))}</div><h2 class="h2" style="font-size:34px">${esc(t.name)}</h2>
+      <div class="muted">${esc(t.album_name || "")} · phát hành ${isoDate(t.release_date)}</div></div></div>
+    <div class="grid g3" style="margin-top:18px">
+      <div class="card kpi"><small>Stream hiện tại</small><div class="v num">${fmt(t.playcount)}</div><div class="d">${deltaHtml(t.last_delta, t.last_delta_at)}</div></div>
+      <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(t.next_milestone)}</div><div class="d">còn ${fmt(t.to_next)}</div></div>
+      <div class="card kpi"><small>Stream / ngày</small><div class="v num">${isNum(t.rate) ? fmt(t.rate) : "—"}</div><div class="d faint">theo dõi từ ${fmtDT(t.first_seen_at)}</div></div>
+    </div>
+    <div class="chart-box sm" style="margin-top:18px"><canvas id="songChart"></canvas></div>
+    <h3 class="h3" style="margin:18px 0 10px">Lịch sử ghi nhận</h3>
+    <div class="table-wrap"><table><thead><tr><th>Thời gian</th><th class="r">Stream</th><th class="r">Tăng thêm</th></tr></thead><tbody>
+      ${d.points.slice().reverse().map((p, i, arr) => `<tr><td>${fmtFull(p[0])}</td><td class="r num"><b>${fmt(p[1])}</b></td><td class="r num">${i < arr.length - 1 ? `<span class="up">${signed(p[1] - arr[i + 1][1])}</span>` : `<span class="faint">lần đầu</span>`}</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="row" style="margin-top:14px"><a class="btn ghost sm" href="/api/export.csv?entity=t:${t.id}">Tải CSV</a><a class="btn ghost sm" href="https://open.spotify.com/track/${t.id}" target="_blank" rel="noopener">Mở trên Spotify</a></div>`);
+  lineChart($("#songChart"), [{ name: t.name, points: d.points.map((p) => [p[0], p[1]]), color: "#e50914", main: true }]);
+}
+async function openArtist(id) {
+  const d = await api(`/api/artists/${id}`);
+  const a = d.artist;
+  const [tot, ml] = await Promise.all([
+    api(`/api/series?metric=total&entities=a:${id}`),
+    api(`/api/series?metric=ml&entities=a:${id}`),
+  ]);
+  const roleText = a.role === "main" ? "Nghệ sĩ chính" : a.role === "rival" ? (a.auto ? "Đối thủ (Top Vpop tự động)" : "Đối thủ (bạn thêm)") : "Bảng Top Vpop";
+  openModal(`
+    <div class="song-cell" style="gap:16px">${avatar(a.image)}<div><h2 class="h2" style="font-size:36px">${esc(a.name)}</h2><div class="muted">${roleText} · kiểm tra ${fmtDT(a.last_checked_at, true)}</div></div></div>
+    <div class="grid g4" style="margin-top:18px">
+      <div class="card kpi"><small>Tổng stream</small><div class="v num">${fmt(a.total)}</div><div class="d">${deltaHtml(a.last_delta, a.last_delta_at)}</div></div>
+      <div class="card kpi"><small>Monthly listeners</small><div class="v num">${fmt(a.monthly_listeners)}</div><div class="d">${deltaHtml(a.ml_delta, a.ml_delta_at)}</div></div>
+      <div class="card kpi"><small>Followers</small><div class="v num">${fmt(a.followers)}</div></div>
+      <div class="card kpi"><small>${isNum(a.gap) ? "So với nghệ sĩ chính" : "Bài hát"}</small><div class="v num">${isNum(a.gap) ? signed(-a.gap) : fmt(a.track_count)}</div><div class="d">${a.zone ? zoneTag(a.zone) : ""}</div></div>
+    </div>
+    <div class="grid g3" style="margin-top:12px">
+      <div class="card kpi"><small>Đứng tên đầu</small><div class="v num" style="font-size:22px">${fmt(a.lead)}</div></div>
+      <div class="card kpi"><small>Solo</small><div class="v num" style="font-size:22px">${fmt(a.solo)}</div></div>
+      <div class="card kpi"><small>Bài chung / feat</small><div class="v num" style="font-size:22px">${fmt(a.feature)}</div></div>
+    </div>
+    <h3 class="h3" style="margin:18px 0 8px">Monthly listeners theo ngày</h3>
+    <div class="chart-box sm"><canvas id="artistMl"></canvas></div>
+    <div class="chart-box sm" id="artistTotBox" style="margin-top:12px"><canvas id="artistChart"></canvas></div>
+    ${a.top_cities && a.top_cities.length ? `<h3 class="h3" style="margin:18px 0 8px">Thành phố nghe nhiều nhất</h3><div class="list">${a.top_cities.map((c, i) => `<div class="list-item"><span class="rank">${i + 1}</span><div class="t">${esc(c.city)}, ${esc(c.country)}</div><b class="num">${fmt(c.listeners)}</b></div>`).join("")}</div>` : ""}
+    ${d.songs.length ? `<h3 class="h3" style="margin:18px 0 8px">Bài hát nổi bật</h3><div class="list">${d.songs.slice(0, 10).map((t, i) => `<div class="list-item"><span class="rank">${i + 1}</span><div class="t">${esc(t.name)}</div><b class="num">${fmt(t.playcount)}</b></div>`).join("")}</div>` : ""}
+    <div class="row" style="margin-top:14px"><a class="btn ghost sm" href="/api/export.csv?entity=a:${a.id}&metric=total">Tải CSV tổng stream</a><a class="btn ghost sm" href="/api/export.csv?entity=a:${a.id}&metric=ml">Tải CSV monthly listeners</a></div>
+    <div class="src">Nguồn / đối chiếu: ${refLinks(a, true)} · <a href="${artistTools()}" target="_blank" rel="noopener">app.artist.tools ↗</a></div>`);
+  const color = a.role === "main" ? "#e50914" : a.color;
+  const m = ml.series[0];
+  if (m && m.points.length) lineChart($("#artistMl"), [{ name: "Monthly listeners", points: m.points, color, main: true }]);
+  const s = tot.series[0];
+  if (s && new Set(s.points.map((p) => p[1])).size > 1) lineChart($("#artistChart"), [{ name: "Tổng stream", points: s.points, color, main: true }]);
+  else $("#artistTotBox").hidden = true;
+}
+let modalCharts = [];
+function openModal(html) {
+  const m = $("#modal");
+  $("#modalBody").innerHTML = html;
+  m.hidden = false;
+  document.body.style.overflow = "hidden";
+}
+function closeModal() {
+  $("#modal").hidden = true;
+  document.body.style.overflow = "";
+}
+
+/* ======================================================= chrome & render */
+const PAGES = {
+  dashboard: [pageDashboard, afterDashboard], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
+  rivals: [pageRivals, afterRivals], top: [pageTop, afterTop], records: [pageRecords, afterRecords],
+  viberate: [pageViberate, afterViberate], alerts: [pageAlerts, afterAlerts], settings: [pageSettings, afterSettings],
+};
+let renderSeq = 0;
+async function render(keepScroll = false, refocus = null) {
+  const seq = ++renderSeq;
+  const [view, after] = PAGES[S.page] || PAGES.dashboard;
+  const y = window.scrollY;
+  let html;
+  try { html = await view(); } catch (e) { html = `<section class="page"><div class="empty">Lỗi: ${esc(e.message)}</div></section>`; }
+  if (seq !== renderSeq) return;
+  destroyCharts();
+  const caret = refocus && $(refocus) ? $(refocus).selectionStart : null;
+  $("#app").innerHTML = html;
+  if (keepScroll) window.scrollTo(0, y);
+  if (refocus && $(refocus)) { $(refocus).focus(); if (caret != null) $(refocus).setSelectionRange(caret, caret); }
+  fitHeadings();
+  if (after) { try { await after(); } catch (e) { console.error(e); } }
+}
+function route() {
+  const key = location.hash.replace(/^#\/?/, "").split("?")[0];
+  S.page = ROUTES[key] || "dashboard";
+  $$("#tabs a").forEach((a) => a.classList.toggle("active", a.dataset.page === S.page));
+  render(false);
+  if (window.scrollY > $(".cover").offsetHeight) window.scrollTo({ top: $(".cover").offsetHeight - 2 });
+}
+async function refreshState(rerender = true) {
+  try {
+    S.state = await api("/api/state");
+    updateChrome();
+    if (rerender && !isTyping()) render(true);
+  } catch (e) {
+    setLive("err", "Mất kết nối máy chủ");
+  }
+}
+function isTyping() {
+  const el = document.activeElement;
+  return el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && el.type !== "checkbox") || el.tagName === "SELECT") || !$("#modal").hidden;
+}
+function setLive(kind, text) {
+  const chip = $("#liveChip");
+  chip.className = "live-chip " + kind;
+  chip.querySelector("span").textContent = text;
+}
+function updateChrome() {
+  const st = S.state;
+  if (!st) return;
+  const s = st.status || {};
+  if (s.state === "running") setLive("busy", s.message || "Đang cập nhật…");
+  else if (s.state === "error") setLive("err", s.message || "Lỗi cập nhật");
+  else setLive("ok", `LIVE · kiểm tra ${fmtDT(s.finished_at || (st.main && st.main.last_checked_at), true)}${s.next_run_at ? ` · lần tới ${fmtDT(s.next_run_at).slice(0, 5)}` : ""}`);
+  const badge = $("#alertBadge");
+  badge.hidden = !st.alerts.unseen;
+  badge.textContent = st.alerts.unseen;
+  $("#refreshBtn").classList.toggle("spin", s.state === "running");
+  tickCountdown();
+}
+
+/* countdown on the cover */
+function tickCountdown() {
+  const up = S.state && S.state.upcoming;
+  const box = $("#countdown");
+  if (!up || !up.release_at) { box.hidden = true; return; }
+  box.hidden = false;
+  const left = up.release_at - nowSec();
+  const label = `<div class="cd-label"><small>${left > 0 ? "SẮP RA MẮT" : "ĐÃ RA MẮT"}</small><strong>${esc(up.title)}</strong></div>`;
+  if (left > 0) {
+    const d = Math.floor(left / 86400), h = Math.floor((left % 86400) / 3600), m = Math.floor((left % 3600) / 60), sec = left % 60;
+    const boxes = [[d, "ngày"], [h, "giờ"], [m, "phút"], [sec, "giây"]].map(([v, u]) => `<div class="cd-box"><b>${pad(v)}</b><span>${u}</span></div>`).join("");
+    box.innerHTML = label + `<div class="cd-boxes">${boxes}</div>`;
+    const inline = $("#cdInline");
+    if (inline) inline.innerHTML = `<div class="big-number" style="font-size:40px">${d} ngày ${pad(h)}:${pad(m)}:${pad(sec)}</div>`;
+  } else {
+    const t = up.track;
+    box.innerHTML = label + `<div class="cd-done num">${t ? `${fmt(t.playcount)} stream` : "Đang chờ lên Spotify…"}</div>`;
+  }
+}
+
+/* toasts, browser notifications, sound */
+function toast(a) {
+  const el = document.createElement("div");
+  el.className = "toast " + (a.level || "");
+  el.innerHTML = `<b>${esc(a.title)}</b>${a.body ? `<small>${esc(a.body)}</small>` : ""}`;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), 8000);
+}
+function chime() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [880, 1318].forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = f; o.type = "sine";
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.18);
+      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + i * 0.18 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.18 + 0.5);
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + i * 0.18); o.stop(ctx.currentTime + i * 0.18 + 0.55);
+    });
+  } catch (e) { /* ignore */ }
+}
+function onAlert(a) {
+  toast(a);
+  if (S.state && S.state.settings.notify_sound) chime();
+  if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+    try { new Notification(a.title, { body: a.body || "", icon: "/assets/favicon.svg" }); } catch (e) { /* ignore */ }
+  }
+  if (S.state) { S.state.alerts.unseen = (S.state.alerts.unseen || 0) + 1; updateChrome(); }
+}
+function connectEvents() {
+  const es = new EventSource("/api/events");
+  const onRefresh = debounce(() => refreshState(true), 1200);
+  es.addEventListener("refresh", onRefresh);
+  es.addEventListener("status", (e) => { if (S.state) { S.state.status = JSON.parse(e.data); updateChrome(); } });
+  es.addEventListener("alert", (e) => onAlert(JSON.parse(e.data)));
+  es.onerror = () => setLive("err", "Mất kết nối — đang thử lại…");
+}
+function debounce(fn, ms) {
+  let t;
+  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+}
+
+/* theme */
+function applyThemeLabel() {
+  const t = document.documentElement.getAttribute("data-theme");
+  $("#themeLabel").textContent = t === "light" ? "Light" : "Dark";
+}
+$("#themeBtn").onclick = () => {
+  const t = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", t);
+  localStorage.setItem("theme", t);
+  applyThemeLabel();
+  render(true);
+};
+$("#refreshBtn").onclick = async () => {
+  await api("/api/refresh", { method: "POST", body: {} });
+  toast({ title: "Đang cập nhật số liệu từ Spotify…", level: "info" });
+};
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-close]")) return closeModal();
+  if (e.target.closest("button, a, input, textarea, select, label")) return;
+  const song = e.target.closest("[data-song]");
+  if (song) return openSong(song.dataset.song);
+  const artist = e.target.closest("[data-artist]");
+  if (artist) return openArtist(artist.dataset.artist);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+window.addEventListener("hashchange", route);
+
+if (window.Chart) {
+  Chart.defaults.font.family = "'ST Body', 'Be Vietnam Pro', system-ui, sans-serif";
+  Chart.defaults.font.size = 12;
+  Chart.defaults.animation = false; // charts re-render on every live update; draw instantly
+}
+$("#year").textContent = new Date().getFullYear();
+applyThemeLabel();
+window.addEventListener("resize", debounce(fitHeadings, 150));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeadings);
+(async function init() {
+  await refreshState(false);
+  route();
+  connectEvents();
+  setInterval(tickCountdown, 1000);
+  setInterval(() => refreshState(true), 5 * 60 * 1000);
+})();
