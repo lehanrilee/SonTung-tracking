@@ -26,6 +26,8 @@ GitHub Actions ([`.github/workflows/update.yml`](.github/workflows/update.yml)) 
 3. đọc số mới từ Spotify (Spotify cập nhật lượt nghe ~1 lần/ngày);
 4. lưu lại nhánh `data`, dựng website tĩnh và đăng lên nhánh `gh-pages` (GitHub Pages).
 
+Lịch của GitHub đôi khi trễ (với workflow mới có thể vài giờ). Khi 45 phút không có lần chạy theo lịch nào, mỗi lần chạy tự hẹn lần kế tiếp sau ~15 phút; lịch của GitHub chạy lại bình thường thì cơ chế dự phòng này tự dừng.
+
 Chạy tay: tab **Actions → Cập nhật dữ liệu & website → Run workflow** (có tuỳ chọn *đếm lại toàn bộ* và *gửi thông báo thử*).
 
 ## Thay đổi nội dung theo dõi
