@@ -1,4 +1,5 @@
-"""Encrypted data for the owner's private view of the public website.
+"""Encryption with the owner's PRIVATE_KEY: the private view of the public website and the database
+kept on the public repository's ``data`` branch.
 
 Stdlib-only, and reversible in any modern browser with WebCrypto:
   enc_key, mac_key = HMAC-SHA256(key, "enc"), HMAC-SHA256(key, "mac")   (key: 32 random bytes)
@@ -8,12 +9,14 @@ Stdlib-only, and reversible in any modern browser with WebCrypto:
 """
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
 import hmac
 import json
 import os
 import secrets
+import sys
 
 CHUNK = 16384
 
@@ -55,3 +58,48 @@ def unseal(box: dict, key: str):
     if not hmac.compare_digest(hmac.new(mac_key, nonce + data, hashlib.sha256).digest(), base64.b64decode(box["tag"])):
         raise ValueError("sai khoá hoặc dữ liệu bị sửa")
     return json.loads(_xor(data, enc_key, nonce).decode("utf-8"))
+
+
+# Files (the database kept on the public repo's ``data`` branch): MAGIC + nonce + tag + ciphertext.
+MAGIC = b"STV1"
+
+
+def seal_bytes(data: bytes, key: str) -> bytes:
+    enc_key, mac_key = _keys(key)
+    nonce = os.urandom(16)
+    body = _xor(data, enc_key, nonce)
+    return MAGIC + nonce + hmac.new(mac_key, nonce + body, hashlib.sha256).digest() + body
+
+
+def unseal_bytes(blob: bytes, key: str) -> bytes:
+    if not blob.startswith(MAGIC):
+        raise ValueError("không phải dữ liệu đã mã hoá")
+    nonce, tag, body = blob[4:20], blob[20:52], blob[52:]
+    enc_key, mac_key = _keys(key)
+    if not hmac.compare_digest(hmac.new(mac_key, nonce + body, hashlib.sha256).digest(), tag):
+        raise ValueError("sai khoá hoặc dữ liệu bị sửa")
+    return _xor(body, enc_key, nonce)
+
+
+def main(argv=None) -> int:
+    """python3 -m tracker.vault encrypt|decrypt SRC DST   (key from the PRIVATE_KEY environment variable)"""
+    p = argparse.ArgumentParser(description="Mã hoá / giải mã file dữ liệu bằng PRIVATE_KEY.")
+    p.add_argument("action", choices=("encrypt", "decrypt"))
+    p.add_argument("src")
+    p.add_argument("dst")
+    args = p.parse_args(argv)
+    key = os.environ.get("PRIVATE_KEY")
+    if not key:
+        p.error("thiếu biến môi trường PRIVATE_KEY")
+    with open(args.src, "rb") as f:
+        data = f.read()
+    out = seal_bytes(data, key) if args.action == "encrypt" else unseal_bytes(data, key)
+    tmp = args.dst + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(out)
+    os.replace(tmp, args.dst)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -11,8 +11,9 @@ Mọi con số đều **chính xác tới từng đơn vị** (không làm tròn
 - **Tổng quan**: tóm tắt chỉ số, hạng Top Vpop, hành trình tới **1.000.000.000 stream** (số hiện tại / 1 tỷ, % đã đạt, ngày dự kiến), tiểu sử từ Spotify.
 - **So sánh**: biểu đồ tổng stream, monthly listeners, followers của Sơn Tùng M-TP và Top 10 Vpop (theo số mới nhất), diễn biến theo thời gian.
 - **Bài hát**: mọi bài của Tùng trên Spotify, lượt tăng, mốc kế tiếp; tự phát hiện bài mới; đếm ngược tới **SUPERCAR** (20:00 03/12/2026).
+- **YouTube**: kênh *Sơn Tùng M-TP Official* — subscribers và mốc kế tiếp, tổng lượt xem (không tính Shorts), từng MV với lượt xem, lượt thích, bình luận (số đầy đủ), tăng trong 24h, mốc kế tiếp; tự phát hiện MV mới (SUPERCAR được ghim và đếm mỗi ~15 phút).
 - **Top Vpop**, **Kỷ lục** (monthly listeners hiện tại/peak, bài hát và nghệ sĩ nhiều stream nhất, stream 24h), **Viberate Top 10**.
-- **Thông báo**: chỉ các mốc của **Sơn Tùng M-TP** (mỗi +10.000.000 tổng stream, mốc từng bài, bài mới lên Spotify, mốc 1 tỷ).
+- **Thông báo**: chỉ các mốc của **Sơn Tùng M-TP** (mỗi +10.000.000 tổng stream, mốc từng bài, bài mới lên Spotify, mốc 1 tỷ; YouTube: mỗi +10.000.000 view một MV, mốc subscribers, mỗi +100.000.000 tổng view, MV mới).
 - Giao diện đen–đỏ, Dark/Light, dùng tốt trên điện thoại (thêm vào màn hình chính như một app), tải CSV lịch sử.
 
 Website **không có ô nhập hay nút chỉnh sửa nào**, và được giữ trung lập — chỉ có số liệu, không so bì hay gắn nhãn nghệ sĩ khác.
@@ -21,10 +22,10 @@ Website **không có ô nhập hay nút chỉnh sửa nào**, và được giữ
 
 GitHub Actions ([`.github/workflows/update.yml`](.github/workflows/update.yml)) chạy **khoảng 15 phút/lần** (GitHub có thể trễ vài phút):
 
-1. lấy cơ sở dữ liệu từ nhánh `data`;
+1. lấy cơ sở dữ liệu từ nhánh `data` (đã mã hoá, giải bằng `PRIVATE_KEY`);
 2. áp dụng [`config/tracking.json`](config/tracking.json);
-3. đọc số mới từ Spotify (Spotify cập nhật lượt nghe ~1 lần/ngày);
-4. lưu lại nhánh `data`, dựng website tĩnh và đăng lên nhánh `gh-pages` (GitHub Pages).
+3. đọc số mới từ Spotify (Spotify cập nhật lượt nghe ~1 lần/ngày) và YouTube;
+4. lưu lại nhánh `data` (mã hoá), dựng website tĩnh và đăng lên nhánh `gh-pages` (GitHub Pages).
 
 Lịch của GitHub đôi khi trễ (với workflow mới có thể vài giờ). Khi 45 phút không có lần chạy theo lịch nào, mỗi lần chạy tự hẹn lần kế tiếp sau ~15 phút; lịch của GitHub chạy lại bình thường thì cơ chế dự phòng này tự dừng.
 
@@ -36,8 +37,9 @@ Chỉ chủ repo thay đổi được, bằng cách sửa `config/tracking.json`
 
 | Mục | Ý nghĩa |
 |---|---|
-| `settings` | mốc thông báo (`milestone_step`, `song_milestone_step`, `new_song_step`), mục tiêu (`target`), số nghệ sĩ so sánh (`auto_rival_top`), ngưỡng cảnh báo riêng (`danger_gap`, `potential_gap`)… |
+| `settings` | mốc thông báo (`milestone_step`, `song_milestone_step`, `new_song_step`; YouTube: `yt_milestone_step`, `yt_new_step`, `yt_subs_step`, `yt_total_step`), mục tiêu (`target`), số nghệ sĩ so sánh (`auto_rival_top`), ngưỡng cảnh báo riêng (`danger_gap`, `potential_gap`)… |
 | `upcoming` | bài sắp phát hành: `title`, `release_at` (giờ Việt Nam, dạng `2026-12-03T20:00:00+07:00`) |
+| `youtube` | `channel`: ID kênh (`UC…`); `add`: link MV muốn theo dõi thêm (VD MV đăng ở kênh khác); `hide`: link video không muốn theo dõi |
 | `songs` / `unpin_songs` | link Spotify bài hát/album cần ghim theo dõi / bỏ ghim |
 | `rivals` / `hide_rivals` | link nghệ sĩ luôn đưa vào / bỏ khỏi nhóm so sánh |
 | `pool` | thêm nghệ sĩ vào bảng Top Vpop |
@@ -53,10 +55,14 @@ https://lehanrilee.github.io/SonTung-tracking/rieng.html#k=<khoá>
 
 Sau đó chỉ cần `https://lehanrilee.github.io/SonTung-tracking/rieng.html` (lưu bookmark hoặc thêm ra màn hình chính). Trang chính `/` luôn là bản public, kể cả trên máy của bạn.
 
-- Khoá nằm trong secret `PRIVATE_KEY` của repo (người ngoài không đọc được).
+- Khoá nằm trong secret `PRIVATE_KEY` của repo (người ngoài không đọc được). Khoá này cũng mã hoá cơ sở dữ liệu lưu ở nhánh `data` — repo công khai nhưng không ai đọc được dữ liệu nếu không có khoá.
 - Trên máy đã mở khoá, góc trên có nhãn **🔒 Bản riêng** / **🔓 Bản public** để biết đang xem bản nào (bấm để chuyển).
 - Xoá khoá khỏi một máy (VD máy mượn): mở `…/rieng.html#khoa`.
-- Đổi khoá (link cũ hết hiệu lực): `python3 -c "from tracker import vault; print(vault.new_key())"` rồi cập nhật secret `PRIVATE_KEY`.
+- Đổi khoá (link cũ hết hiệu lực): `python3 -c "from tracker import vault; print(vault.new_key())"` rồi cập nhật secret `PRIVATE_KEY`. Trước khi đổi, giải mã dữ liệu bằng khoá cũ (`PRIVATE_KEY=<khoá cũ> python3 -m tracker.vault decrypt tracker.db.enc tracker.db`) và mã hoá lại bằng khoá mới, nếu không lần cập nhật kế tiếp sẽ dừng lại (không xoá dữ liệu).
+
+## Khoá YouTube (không hiện ở đâu trên website)
+
+Secret `YOUTUBE_API_KEY` (khoá miễn phí của YouTube Data API v3, tạo tại [Google Cloud Console](https://console.cloud.google.com/apis/credentials)) chỉ dùng trên máy cập nhật của GitHub để lấy **số bình luận đầy đủ của MV trên 1 triệu bình luận** (trang video của YouTube chỉ hiện "1,2 Tr"). Khoá không được ghi vào website, cơ sở dữ liệu hay thông báo lỗi; GitHub cũng tự che mọi secret trong log. Không có khoá, mọi số khác vẫn chính xác như thường.
 
 ## Thông báo riêng (không hiện trên website)
 
@@ -88,6 +94,13 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 | Stream từng bài, monthly listeners, followers | **Spotify** (dữ liệu web player công khai, đọc trực tiếp) | ~15 phút/lần; Spotify cập nhật lượt nghe ~1 lần/ngày |
 | Lịch sử monthly listeners 28 ngày | [MusicMetricsVault](https://www.musicmetricsvault.com/) | 1 lần/ngày/nghệ sĩ |
 | Viberate Popularity (Top 10 Việt Nam) | [Viberate](https://www.viberate.com/music-charts/top-artists-from-vietnam/) | 6 giờ/lần |
+| YouTube: lượt xem, lượt thích, bình luận từng MV; subscribers | **YouTube** (trang video công khai; bình luận trên 1 triệu từ YouTube Data API) | ~15 phút/lần; cả kênh 3 giờ/lần |
+
+**YouTube**:
+- lượt xem, lượt thích, bình luận là **số đầy đủ** đọc từ trang video (tiếng Đức, vì YouTube tiếng Anh/Việt rút gọn bình luận thành "217K");
+- **tổng lượt xem** = cộng mọi video dài của kênh, **không tính Shorts** (bộ đếm của kênh lớn hơn vì gồm cả Shorts và video đã ẩn/xoá);
+- **subscribers**: YouTube chỉ công bố 3 chữ số đầu (VD 11,9 triệu), không nơi nào có số chính xác hơn;
+- chỉ theo dõi **MV**: MV chính thức, Visualizer, Remix, các phiên bản (softer, piano, karaoke…) và MV đời đầu nhận ra theo tên bài trên Spotify; không tính teaser, trailer, hậu trường, stage, livestream, quảng cáo, Shorts.
 
 **Tổng stream** cộng lượt nghe của *mọi bài có tên nghệ sĩ* trên Spotify:
 - tính album, single, EP của nghệ sĩ và bài góp mặt ở phát hành của người khác;
@@ -111,10 +124,12 @@ Website chỉ gửi rất ít yêu cầu và giãn cách đều.
 config/tracking.json   cấu hình của chủ web
 tracker/               backend (Python thuần)
   spotify.py           đọc dữ liệu Spotify
+  youtube.py           đọc dữ liệu YouTube, nhận diện MV
   catalog.py           gộp bài trùng, tính tổng stream
   engine.py            vòng cập nhật, mốc, thông báo
   publish.py           cập nhật 1 lần + dựng website tĩnh (bản public)
   config.py            áp dụng config/tracking.json
+  vault.py             mã hoá bản riêng và dữ liệu trên nhánh data
   analytics.py, viberate.py, mmv.py, app.py, web.py, db.py, notifier.py
 web/                   giao diện (HTML/CSS/JS + Chart.js), font trong web/fonts
 .github/workflows/     tự cập nhật & đăng website

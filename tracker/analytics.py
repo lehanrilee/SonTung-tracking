@@ -96,6 +96,48 @@ def value_at(points: Sequence[Point], ts: int) -> Optional[int]:
     return val
 
 
+def interpolate(points: Sequence[Point], ts: int) -> Optional[float]:
+    """Value at ``ts`` for a counter that grows steadily (YouTube views), between two known points."""
+    if not points or ts < points[0][0]:
+        return None
+    prev = points[0]
+    for p in points:
+        if p[0] >= ts:
+            if p[0] == ts or p[0] == prev[0]:
+                return float(p[1])
+            return prev[1] + (p[1] - prev[1]) * (ts - prev[0]) / (p[0] - prev[0])
+        prev = p
+    return float(points[-1][1])
+
+
+def gain_24h(points: Sequence[Point]) -> Tuple[Optional[int], int]:
+    """(gain over the last 24 hours, seconds actually covered). Before a full day of history the
+    gain since the first point is returned with the shorter span."""
+    if len(points) < 2:
+        return None, 0
+    t1, v1 = points[-1][0], points[-1][1]
+    start = max(points[0][0], t1 - DAY)
+    v0 = interpolate(points, start)
+    return int(round(v1 - v0)), t1 - start
+
+
+def daily_gains(points: Sequence[Point], tz_offset: int = 7 * 3600) -> List[Tuple[int, int, bool]]:
+    """(day start, gain, partial) per calendar day in Vietnam time for a growing counter.
+    The first and the current day are partial (only part of the day was observed)."""
+    if len(points) < 2:
+        return []
+    first, last = points[0][0], points[-1][0]
+    day = (first + tz_offset) // DAY * DAY - tz_offset
+    out = []
+    while day <= last:
+        start, end = max(day, first), min(day + DAY, last)
+        if end > start:
+            gain = interpolate(points, end) - interpolate(points, start)
+            out.append((day, int(round(gain)), start > day or end < day + DAY))
+        day += DAY
+    return out
+
+
 def eta_days(remaining: Optional[int], rate: Optional[float]) -> Optional[float]:
     if remaining is None:
         return None

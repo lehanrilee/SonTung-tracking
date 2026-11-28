@@ -22,9 +22,12 @@ from .catalog import build_catalog
 from .seeds import RIVAL_COLORS
 from .spotify import SpotifyClient, SpotifyError, overview_signature
 from .util import norm_title, now
+from .youtube import YouTubeError, classify, song_keys, song_name, video_id
 
 POOL_CHECK_SECONDS = 3600          # leaderboard-only artists: overview at most hourly
 POOL_BUDGET_SECONDS = 150          # max pool work per cycle (keeps request rate gentle)
+YT_FULL_SECONDS = 3 * 3600         # whole channel (exact views of every long video) every 3 hours
+YT_NEW_DAYS = 120                  # newer MVs under 10M views get +1M milestones
 
 
 def fmt_num(n: Optional[int]) -> str:
@@ -35,10 +38,29 @@ def fmt_time(ts: Optional[int] = None) -> str:
     return time.strftime("%H:%M %d/%m/%Y", time.localtime(ts or now()))
 
 
+def fmt_short(n: Optional[int]) -> str:
+    """12000000 -> "12 triệu", 11900000 -> "11,9 triệu" (3 significant digits, like YouTube)."""
+    if n is None:
+        return "—"
+    for div, unit in ((10 ** 9, "tỷ"), (10 ** 6, "triệu"), (10 ** 3, "nghìn")):
+        if n >= div:
+            return "%s %s" % (("%.3g" % (n / div)).replace(".", ","), unit)
+    return str(n)
+
+
+def yt_step(s: Dict, views: Optional[int], pinned, published: Optional[str]) -> int:
+    """Milestone step of a music video: +1M while a new (or pinned) MV is under 10M views, else +10M."""
+    recent = bool(published) and published >= (date.today() - timedelta(days=YT_NEW_DAYS)).isoformat()
+    if (views or 0) < int(s["yt_milestone_step"]) and (pinned or recent):
+        return int(s["yt_new_step"])
+    return int(s["yt_milestone_step"])
+
+
 class Engine:
-    def __init__(self, db, sp: SpotifyClient, notifier, settings: Callable[[], Dict]):
+    def __init__(self, db, sp: SpotifyClient, notifier, settings: Callable[[], Dict], yt=None):
         self.db = db
         self.sp = sp
+        self.yt = yt
         self.notifier = notifier
         self.settings = settings
         self.status: Dict = {"state": "idle", "message": "Đang khởi động…", "progress": None,
@@ -96,6 +118,11 @@ class Engine:
             self._check_pinned(s, started)
             self.evaluate(s)
             self.notifier.broadcast("refresh", {"at": now()})
+            try:
+                self._check_youtube(s, force)
+            except YouTubeError as e:
+                errors.append(str(e))
+                self.db.set_setting("yt_error", str(e))
             self._check_viberate(s, force)
             self._check_mmv(s)
             self._check_pool(s, force)
@@ -285,6 +312,182 @@ class Engine:
                 self.db.upsert_track(t["id"], last_change_at=ts)
                 if prev is not None:
                     self._song_milestones(t["id"], info["name"], prev, info["playcount"], s, True, alb["date"])
+
+    # ---------------------------------------------------------------- youtube
+    def _check_youtube(self, s: Dict, force: bool) -> None:
+        """The main artist's YouTube channel: subscribers, total views without Shorts and every music
+        video (exact views, likes and comments, every run). Other long videos only add to the total,
+        so they are re-read with the whole channel every 3 hours."""
+        conf = s.get("youtube") or {}
+        ch_id = conf.get("channel")
+        if self.yt is None or not ch_id:
+            return
+        self._status(progress=None, message="Đang cập nhật YouTube…")
+        ts = now()
+        state = dict(self.db.get_setting("yt_state", {}) or {})
+        info = self.yt.channel(ch_id)
+        ent = "yc:" + ch_id
+        prev_subs, subs_changed = self.db.record(ent, "subs", info["subs"], ts)
+        self.db.record_bucketed(ent, "views_all", info["views"], ts, 3600)
+        full = (force or ts - (state.get("full_at") or 0) >= YT_FULL_SECONDS
+                or info["videos"] != state.get("video_count"))
+        listed = self.yt.uploads(ch_id, "videos", max_pages=None if full else 1)
+        if full:
+            listed += self.yt.uploads(ch_id, "live")
+
+        main_id = s["main_artist_id"]
+        names = [t["name"] for t in self.db.tracks_of(main_id)]
+        songs = song_keys(names)
+        up = dict(s.get("upcoming") or {})
+        keep_case = names + ([up["title"]] if up.get("title") else [])
+        hide = {v for v in (video_id(x) for x in conf.get("hide") or []) if v}
+        add = [v for v in (video_id(x) for x in conf.get("add") or []) if v]
+        had_videos = bool(self.db.yt_videos())
+        fresh = set()
+        for v in listed:
+            kind = None if v["id"] in hide else classify(v["title"], v["duration_s"], songs)
+            if v["id"] in add:
+                kind = kind or "mv"
+            if self.db.upsert_yt_video(
+                    v["id"], channel_id=ch_id, title=v["title"], song=song_name(v["title"], songs, keep_case),
+                    kind=kind, tab=v["tab"], duration_s=v["duration_s"], thumb=v["thumb"], active=1,
+                    upcoming=0 if v["duration_s"] else 1, last_listed_at=ts):
+                fresh.add(v["id"])
+        listed_ids = {v["id"] for v in listed}
+        for vid in add:
+            row = self.db.yt_video(vid)
+            if vid not in listed_ids and not (row and row["tab"] in ("videos", "live")):
+                self.db.upsert_yt_video(vid, tab="manual", kind=(row or {}).get("kind") or "mv", active=1)
+        self.db.x("UPDATE yt_videos SET active=0 WHERE tab='manual' AND id NOT IN (%s)"
+                  % ",".join("?" * len(add) or "''"), add)
+        for vid in hide:
+            if self.db.yt_video(vid):
+                self.db.upsert_yt_video(vid, kind=None, pinned=0)
+        if full:  # gone from the channel (deleted or private): stop counting it
+            self.db.x("UPDATE yt_videos SET active=0 WHERE tab IN ('videos', 'live') "
+                      "AND (last_listed_at IS NULL OR last_listed_at<?)", (ts,))
+
+        rows = [r for r in self.db.yt_videos() if r["active"]]
+        due = [r for r in rows if r["kind"] or full or ts - (r["last_checked_at"] or 0) >= YT_FULL_SECONDS]
+        self._status(message="Đang đọc lượt xem %d video YouTube…" % len(due))
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            results = list(ex.map(self._yt_fetch, [r["id"] for r in due]))
+        exact: Dict[str, Dict] = {}
+        if self.yt.api_key:
+            try:
+                exact = self.yt.api_stats([r["id"] for r in due if r["kind"]])
+            except YouTubeError as e:  # numbers from the watch pages are used instead
+                print("youtube: %s" % e, flush=True)
+        failed = 0
+        for r, res in zip(due, results):
+            api = exact.get(r["id"]) or {}
+            if res.get("error") and api.get("views") is not None:  # watch page failed: official numbers
+                res = {"id": r["id"], "available": True, "title": r["title"], "channel_id": r["channel_id"],
+                       "published": r["published"], "views": api["views"], "likes": api.get("likes"),
+                       "comments": api.get("comments"), "comments_exact": api.get("comments") is not None,
+                       "live": False, "upcoming": False}
+            if res.get("error"):
+                failed += 1
+                continue
+            if not res["available"]:
+                self.db.upsert_yt_video(r["id"], last_checked_at=ts, active=0 if r["tab"] == "manual" else 1)
+                continue
+            self._yt_store(dict(r), res, api, s, ts, up, songs, keep_case,
+                           fresh=r["id"] in fresh and had_videos)
+        if due and failed > len(due) // 2:
+            raise YouTubeError("Không đọc được %d/%d video YouTube — giữ số cũ, sẽ thử lại" % (failed, len(due)))
+
+        counted = [r for r in self.db.yt_videos() if r["active"] and r["tab"] in ("videos", "live")]
+        total = sum(r["views"] or 0 for r in counted) if counted else None
+        prev_total, _ = self.db.record_bucketed(ent, "views", total, ts, 3600)
+        name = self.db.artist(main_id)["name"] if self.db.artist(main_id) else info["title"]
+        crossed = crossed_milestones(prev_total, total, int(s["yt_total_step"]))
+        if crossed:
+            self.notifier.alert(
+                "yt_total", "success", "📺 Tổng view YouTube của %s vượt %s" % (name, fmt_num(crossed[-1])),
+                "Không tính Shorts: %s view (lúc %s)" % (fmt_num(total), fmt_time()),
+                dedupe="yt:total:%d" % crossed[-1], artist_id=main_id, value=crossed[-1])
+        if subs_changed:
+            crossed = crossed_milestones(prev_subs, info["subs"], int(s["yt_subs_step"]))
+            if crossed:
+                self.notifier.alert(
+                    "yt_subs", "success", "🔔 Kênh YouTube %s đạt %s subscribers" % (name, fmt_num(crossed[-1])),
+                    "YouTube đang hiển thị %s subscribers (lúc %s)" % (fmt_short(info["subs"]), fmt_time()),
+                    dedupe="yt:subs:%d" % crossed[-1], artist_id=main_id, value=crossed[-1])
+        state.update(checked_at=ts, video_count=info["videos"], channel=info)
+        if full:
+            state["full_at"] = ts
+        self.db.set_setting("yt_state", state)
+        self.db.set_setting("yt_error", None)
+
+    def _yt_fetch(self, vid: str) -> Dict:
+        try:
+            return self.yt.video(vid)
+        except YouTubeError as e:
+            return {"id": vid, "error": str(e)}
+
+    @staticmethod
+    def _yt_bucket(row: Dict) -> int:
+        """History resolution: every check for new or pinned videos, hourly for a month, then every 3 hours."""
+        try:
+            age = (date.today() - date.fromisoformat(row["published"])).days if row.get("published") else 0
+        except ValueError:
+            age = 0
+        if row.get("pinned") or age <= 3:
+            return 600
+        return 3600 if age <= 30 else 3 * 3600
+
+    def _yt_store(self, row: Dict, res: Dict, api: Dict, s: Dict, ts: int, up: Dict, songs, keep_case,
+                  fresh: bool) -> None:
+        vid = row["id"]
+        comments, exact = res["comments"], res["comments_exact"]
+        if api.get("comments") is not None and not exact:
+            comments, exact = api["comments"], True  # "1,2 Mio." on the page: exact number from the Data API
+        fields = dict(views=res["views"] if res["views"] is not None else row["views"],
+                      likes=res["likes"] if res["likes"] is not None else row["likes"],
+                      comments=comments if comments is not None else row["comments"],
+                      comments_exact=1 if exact or comments is None else 0,
+                      published=res["published"] or row["published"], upcoming=1 if res["upcoming"] else 0,
+                      last_checked_at=ts)
+        if row["tab"] == "manual":
+            fields.update(title=res["title"], channel_id=res["channel_id"],
+                          song=song_name(res["title"], songs, keep_case))
+        row.update(fields)
+        main_id = s["main_artist_id"]
+        up_title = norm_title(up.get("title"))
+        if row["kind"] and up_title and norm_title(row["song"]).startswith(up_title):
+            if not row["pinned"]:
+                row["pinned"] = fields["pinned"] = 1
+            if up.get("yt_id") != vid:
+                up["yt_id"] = vid
+                self.db.set_setting("upcoming", up)
+            if res["views"] is not None and not res["upcoming"]:
+                self.notifier.alert("yt_release", "success", "🚗 %s đã lên YouTube!" % row["song"],
+                                    "Bắt đầu đếm view từng 15 phút từ %s" % fmt_time(),
+                                    dedupe="yt:release:%s" % vid, artist_id=main_id)
+        if row["kind"]:
+            bucket = self._yt_bucket(row)
+            prev, changed = self.db.record_bucketed("y:" + vid, "views", fields["views"], ts, bucket)
+            self.db.record_bucketed("y:" + vid, "likes", fields["likes"], ts, bucket)
+            self.db.record_bucketed("y:" + vid, "comments", fields["comments"], ts, bucket)
+            if changed:
+                fields["last_change_at"] = ts
+                if prev is not None:
+                    self._yt_milestones(row, prev, fields["views"], s)
+            recent = bool(row["published"]) and row["published"] >= (date.today() - timedelta(days=30)).isoformat()
+            if fresh and recent and not res["upcoming"]:
+                self.notifier.alert("yt_new", "info", "🎬 MV mới trên YouTube: %s" % row["song"],
+                                    "Đã tự động thêm vào tab YouTube (%s)" % fmt_time(),
+                                    dedupe="yt:new:%s" % vid, artist_id=main_id)
+        self.db.upsert_yt_video(vid, **fields)
+
+    def _yt_milestones(self, row: Dict, prev: int, new: int, s: Dict) -> None:
+        crossed = crossed_milestones(prev, new, yt_step(s, new, row["pinned"], row["published"]))
+        if crossed:
+            m = crossed[-1]
+            self.notifier.alert("yt_milestone", "success", "🎬 %s chạm %s view YouTube" % (row["song"], fmt_num(m)),
+                                "Hiện tại: %s view (lúc %s)" % (fmt_num(new), fmt_time()),
+                                dedupe="yt:v:%s:%d" % (row["id"], m), artist_id=s["main_artist_id"], value=m)
 
     # -------------------------------------------------------------- the pool
     def _check_pool(self, s: Dict, force: bool) -> None:

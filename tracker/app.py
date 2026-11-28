@@ -12,21 +12,24 @@ from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
 from . import mmv
-from .analytics import (classify_gap, daily_rate, eta_days, last_change, next_milestone, overtake_days,
-                        per_day_series, value_at)
+from .analytics import (classify_gap, daily_gains, daily_rate, eta_days, gain_24h, last_change, next_milestone,
+                        overtake_days, per_day_series, value_at)
 from .db import DB
-from .engine import Engine, fmt_time
+from .engine import Engine, fmt_time, yt_step
 from .notifier import Notifier
 from .seeds import (DEFAULT_RIVALS, DEFAULT_SETTINGS, MAIN_ARTIST, MAIN_COLOR, RIVAL_COLORS, SEED_VERSION,
                     VPOP_POOL)
 from .spotify import SpotifyClient, SpotifyError
 from .util import is_bare_id, norm_title, now
 from .web import ApiError
+from .youtube import YouTubeClient
 
 NUMERIC_SETTINGS = {
     "refresh_minutes": (5, 1440), "pool_refresh_hours": (6, 168), "viberate_refresh_hours": (1, 168),
     "milestone_step": (1_000, 10**10), "song_milestone_step": (1_000, 10**10), "new_song_step": (1_000, 10**10),
     "target": (1, 10**12), "danger_gap": (0, 10**11), "potential_gap": (0, 10**11), "auto_rival_top": (0, 50),
+    "yt_milestone_step": (1_000, 10**10), "yt_new_step": (1_000, 10**10), "yt_subs_step": (1_000, 10**9),
+    "yt_total_step": (1_000_000, 10**11),
 }
 BOOL_SETTINGS = {"rival_milestones", "notify_macos", "notify_sound"}
 TEXT_SETTINGS = {"telegram_token", "telegram_chat_id", "discord_webhook"}
@@ -39,7 +42,8 @@ class App:
         self.sp = SpotifyClient(hashes=self.db.get_setting("spotify_hashes") or {},
                                 on_hashes_updated=lambda h: self.db.set_setting("spotify_hashes", h))
         self.notifier = Notifier(self.db, self.settings)
-        self.engine = Engine(self.db, self.sp, self.notifier, self.settings)
+        self.yt = YouTubeClient(api_key=os.environ.get("YOUTUBE_API_KEY"))
+        self.engine = Engine(self.db, self.sp, self.notifier, self.settings, yt=self.yt)
         self._seed()
 
     def start(self) -> None:
@@ -150,6 +154,67 @@ class App:
         pts = self.db.points_many(["t:" + r["id"] for r in rows], "plays")
         return [self._track_view(r, pts.get("t:" + r["id"], []), s) for r in rows]
 
+    # --------------------------------------------------------------- youtube
+    def _yt_view(self, r: Dict, pts, s: Dict) -> Dict:
+        views = r["views"]
+        gain, span = gain_24h(pts)
+        rate = gain * 86400 / span if gain is not None and span >= 3600 else None
+        step = yt_step(s, views, r["pinned"], r["published"])
+        nm = next_milestone(views or 0, step)
+        eta = eta_days(nm - (views or 0), rate)
+        return {
+            "id": r["id"], "title": r["title"], "song": r["song"] or r["title"], "kind": r["kind"],
+            "published": r["published"], "duration_s": r["duration_s"], "thumb": r["thumb"],
+            "views": views, "likes": r["likes"], "comments": r["comments"],
+            "comments_exact": bool(r["comments_exact"]), "upcoming": bool(r["upcoming"]),
+            "pinned": bool(r["pinned"]), "manual": r["tab"] == "manual",
+            "gain_24h": gain, "gain_span": span, "rate": rate, "step": step, "next_milestone": nm,
+            "to_next": nm - (views or 0), "next_eta_at": int(now() + eta * 86400) if eta else None,
+            "first_seen_at": pts[0][0] if pts else None,
+            "last_checked_at": r["last_checked_at"], "last_change_at": r["last_change_at"],
+        }
+
+    def youtube(self, params: Dict, body: Dict) -> Dict:
+        s = self.settings()
+        ch_id = (s.get("youtube") or {}).get("channel")
+        state = self.db.get_setting("yt_state", {}) or {}
+        info = state.get("channel") or {}
+        rows = [r for r in self.db.yt_videos() if r["active"]]
+        mvs = [r for r in rows if r["kind"]]
+        pts = self.db.points_many(["y:" + r["id"] for r in mvs], "views")
+        videos = [self._yt_view(r, pts.get("y:" + r["id"], []), s) for r in mvs]
+        tot = self.db.points("yc:%s" % ch_id, "views")
+        total = tot[-1][1] if tot else None
+        tgain, tspan = gain_24h(tot)
+        subs, sstep, tstep = info.get("subs"), int(s["yt_subs_step"]), int(s["yt_total_step"])
+        up = s.get("upcoming") or {}
+        return {
+            "channel": {
+                "id": ch_id, "title": info.get("title"), "url": info.get("url"), "handle": info.get("handle"),
+                "avatar": info.get("avatar"), "subs": subs, "subs_text": info.get("subs_text"), "subs_step": sstep,
+                "subs_next": next_milestone(subs, sstep) if subs else None,
+                "views_all": info.get("views"), "video_count": info.get("videos"),
+                "total": total, "total_gain_24h": tgain, "total_span": tspan, "total_step": tstep,
+                "total_next": next_milestone(total, tstep) if total else None,
+                "long_count": sum(1 for r in rows if r["tab"] in ("videos", "live")),
+                "mv_count": len(videos), "mv_views": sum(v["views"] or 0 for v in videos),
+                "mv_gain_24h": sum(v["gain_24h"] or 0 for v in videos),
+                "checked_at": state.get("checked_at"), "full_at": state.get("full_at"),
+                "error": self.db.get_setting("yt_error"),
+            },
+            "videos": videos,
+            "upcoming": {"title": up.get("title"), "video": next((v for v in videos if v["id"] == up.get("yt_id")), None)},
+        }
+
+    def youtube_video(self, params: Dict, body: Dict, video_id: str) -> Dict:
+        s = self.settings()
+        r = self.db.yt_video(video_id)
+        if not r or not r["kind"]:
+            raise ApiError(404, "Chưa theo dõi video này")
+        pts = {m: self.db.points("y:" + video_id, m) for m in ("views", "likes", "comments")}
+        return {"video": self._yt_view(r, pts["views"], s), "points": pts,
+                "daily": [list(d) for d in daily_gains(pts["views"])]}
+
     def _leaderboard_rows(self, s: Dict) -> List[Dict]:
         basis = self._basis(s)
         rows = [a for a in self.db.artists() if a["in_pool"]]
@@ -246,11 +311,17 @@ class App:
             elif kind == "v":
                 row = self.db.q1("SELECT name FROM viberate WHERE slug=? ORDER BY ts DESC LIMIT 1", (eid,))
                 name, color, base = (row["name"] if row else eid), None, "viberate"
+            elif kind == "y":
+                r = self.db.yt_video(eid)
+                if not r:
+                    continue
+                name, color, last_checked = r["song"] or r["title"], None, r["last_checked_at"]
+                base = metric if metric in ("views", "likes", "comments") else "views"
             else:
                 continue
             pts = self.db.points(ent, base)
             if metric == "daily":
-                data = per_day_series(pts)
+                data = [(d, g) for d, g, _ in daily_gains(pts)] if kind == "y" else per_day_series(pts)
             else:
                 data = [(t, v) for t, v, _ in pts]
                 if data and last_checked and last_checked > data[-1][0]:
@@ -567,6 +638,7 @@ class App:
                         raise ApiError(400, "Ngày phát hành không hợp lệ")
                 if norm_title(title) != norm_title(up.get("title")):
                     up["track_id"] = None
+                    up["yt_id"] = None
                 up.update(title=title, release_at=release_at)
                 v = up
             else:

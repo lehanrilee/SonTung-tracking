@@ -103,6 +103,27 @@ CREATE TABLE IF NOT EXISTS releases (
     PRIMARY KEY (artist_id, id)
 );
 
+-- Long videos of the main artist's YouTube channel (+ videos added by the owner). ``kind`` is set
+-- for music videos only (mv | visualizer | remix | version | lyric); the rest just add to the total.
+CREATE TABLE IF NOT EXISTS yt_videos (
+    id TEXT PRIMARY KEY,
+    channel_id TEXT,
+    title TEXT NOT NULL DEFAULT '',
+    song TEXT,
+    kind TEXT,
+    tab TEXT,                       -- videos | live | manual
+    published TEXT,
+    duration_s INTEGER,
+    thumb TEXT,
+    views INTEGER, likes INTEGER, comments INTEGER,
+    comments_exact INTEGER NOT NULL DEFAULT 1,
+    upcoming INTEGER NOT NULL DEFAULT 0,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    added_at INTEGER NOT NULL,
+    last_listed_at INTEGER, last_checked_at INTEGER, last_change_at INTEGER
+);
+
 CREATE INDEX IF NOT EXISTS idx_artist_tracks_track ON artist_tracks(track_id);
 CREATE INDEX IF NOT EXISTS idx_alerts_ts ON alerts(ts);
 """
@@ -117,6 +138,11 @@ ARTIST_COLUMNS = {
 TRACK_COLUMNS = {
     "name", "artists", "album_id", "album_name", "album_type", "release_date", "cover", "duration_ms",
     "aliases", "playcount", "pinned", "last_checked_at", "last_change_at",
+}
+YT_COLUMNS = {
+    "channel_id", "title", "song", "kind", "tab", "published", "duration_s", "thumb", "views", "likes",
+    "comments", "comments_exact", "upcoming", "pinned", "active", "last_listed_at", "last_checked_at",
+    "last_change_at",
 }
 
 
@@ -291,6 +317,24 @@ class DB:
                    (entity, metric, ts, int(value)))
             return last["value"], True
 
+    def record_bucketed(self, entity: str, metric: str, value: Optional[int], ts: int, bucket: int
+                        ) -> Tuple[Optional[int], bool]:
+        """Like ``record`` for numbers that change on every check (YouTube views): keeps at most one
+        point per ``bucket`` seconds — the latest one — so history stays small."""
+        if value is None:
+            return None, False
+        with self.lock:
+            rows = self.q("SELECT ts, value, kind FROM series WHERE entity=? AND metric=? ORDER BY ts DESC LIMIT 2",
+                          (entity, metric))
+            if len(rows) == 2 and rows[0]["kind"] == "change" and rows[0]["ts"] // bucket == ts // bucket \
+                    and ts > rows[0]["ts"]:
+                if rows[0]["value"] == int(value):
+                    return rows[0]["value"], False
+                self.x("UPDATE series SET ts=?, value=? WHERE entity=? AND metric=? AND ts=?",
+                       (ts, int(value), entity, metric, rows[0]["ts"]))
+                return rows[0]["value"], True
+        return self.record(entity, metric, value, ts)
+
     def points(self, entity: str, metric: str, since: int = 0) -> List[Tuple[int, int, str]]:
         rows = self.q("SELECT ts, value, kind FROM series WHERE entity=? AND metric=? AND ts>=? ORDER BY ts",
                       (entity, metric, since))
@@ -367,6 +411,27 @@ class DB:
 
     def pinned_tracks(self) -> List[Dict[str, Any]]:
         return self.q("SELECT * FROM tracks WHERE pinned=1 ORDER BY added_at DESC")
+
+    # ---------------------------------------------------------------- youtube
+    def yt_video(self, vid: str) -> Optional[Dict[str, Any]]:
+        return self.q1("SELECT * FROM yt_videos WHERE id=?", (vid,))
+
+    def yt_videos(self, music_only: bool = False) -> List[Dict[str, Any]]:
+        return self.q("SELECT * FROM yt_videos %s ORDER BY views DESC" % ("WHERE kind IS NOT NULL" if music_only else ""))
+
+    def upsert_yt_video(self, vid: str, **fields) -> bool:
+        """Returns True when the video is new."""
+        fields = {k: v for k, v in fields.items() if k in YT_COLUMNS}
+        with self.lock:
+            if self.yt_video(vid) is None:
+                cols = ["id", "added_at"] + list(fields)
+                self.x("INSERT INTO yt_videos(%s) VALUES(%s)" % (",".join(cols), ",".join("?" * len(cols))),
+                       [vid, now()] + list(fields.values()))
+                return True
+            if fields:
+                self.x("UPDATE yt_videos SET %s WHERE id=?" % ",".join("%s=?" % k for k in fields),
+                       list(fields.values()) + [vid])
+            return False
 
     def set_top_tracks(self, artist_id: str, tracks: List[Dict[str, Any]], ts: int) -> None:
         """Remember an artist's current top 10 (used for the Vpop records boards)."""

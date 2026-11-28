@@ -45,10 +45,18 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Lấy dữ liệu đã lưu (nhánh data)
+        env:
+          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
         run: |
           mkdir -p data
           if git fetch --depth=1 origin data; then
-            git show FETCH_HEAD:tracker.db > data/tracker.db
+            if git cat-file -e FETCH_HEAD:tracker.db.enc 2>/dev/null; then
+              git show FETCH_HEAD:tracker.db.enc > "$RUNNER_TEMP/tracker.db.enc"
+              # Wrong/missing key: stop here instead of starting over and overwriting the data.
+              python3 -m tracker.vault decrypt "$RUNNER_TEMP/tracker.db.enc" data/tracker.db
+            else
+              git show FETCH_HEAD:tracker.db > data/tracker.db  # older, unencrypted copy
+            fi
             ls -l data/tracker.db
           else
             echo "Chưa có nhánh data — bắt đầu đếm từ đầu"
@@ -65,14 +73,19 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
           PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: >-
           python3 -m tracker.publish --data data --out site --config config/tracking.json
           ${{ inputs.full && '--full' || '' }} ${{ inputs.test_notify && '--test-notify' || '' }}
 
-      - name: Lưu dữ liệu (nhánh data)
+      - name: Lưu dữ liệu (nhánh data, đã mã hoá)
+        env:
+          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
         run: |
-          blob=$(git hash-object -w data/tracker.db)
-          tree=$(printf '100644 blob %s\ttracker.db\n' "$blob" | git mktree)
+          # The repository is public: the database is only stored encrypted with PRIVATE_KEY.
+          python3 -m tracker.vault encrypt data/tracker.db "$RUNNER_TEMP/tracker.db.enc"
+          blob=$(git hash-object -w "$RUNNER_TEMP/tracker.db.enc")
+          tree=$(printf '100644 blob %s\ttracker.db.enc\n' "$blob" | git mktree)
           commit=$(git commit-tree "$tree" -m "Dữ liệu lúc $(date '+%H:%M %d/%m/%Y')")
           git push --force origin "$commit:refs/heads/data"
 

@@ -25,7 +25,8 @@ from .util import now
 from .web import WEB_ROOT
 
 CLOUD_REFRESH_MINUTES = 15
-PUBLIC_ALERT_KINDS = ("milestone", "target", "new_song", "release", "song_milestone")
+PUBLIC_ALERT_KINDS = ("milestone", "target", "new_song", "release", "song_milestone",
+                      "yt_milestone", "yt_subs", "yt_total", "yt_new", "yt_release")
 PRIVATE_FIELDS = ("zone", "gap", "gap_total", "gap_lead", "overtake_days", "overtake_at", "auto", "last_error")
 PRIVATE_SETTINGS = set(TEXT_SETTINGS) | {"danger_gap", "potential_gap", "rival_milestones", "notify_macos"}
 
@@ -165,6 +166,15 @@ def export_site(app: App, out: str, private_key: Optional[str] = None) -> int:
         pts = app.db.points("t:" + tid, "plays")
         dump("series/t/%s.json" % tid, _series_file("t:" + tid, t["name"], None, False, t["last_checked_at"],
                                                     {"plays": pts}, {"plays": per_day_series(pts)}))
+
+    youtube = app.youtube({}, {})
+    dump("youtube.json", youtube)
+    for v in youtube["videos"]:
+        detail = app.youtube_video({}, {}, v["id"])
+        dump("youtube/%s.json" % v["id"], detail)
+        dump("series/y/%s.json" % v["id"],
+             _series_file("y:" + v["id"], v["song"], None, False, v["last_checked_at"], detail["points"],
+                          {"views": [d[:2] for d in detail["daily"]]}))
 
     for a in app.db.artists():
         if not (a["in_pool"] or a["role"] in ("main", "rival")):

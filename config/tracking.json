@@ -10,11 +10,20 @@
     "compare_basis": "total",
     "rival_milestones": false,
     "viberate_refresh_hours": 6,
-    "pool_refresh_hours": 24
+    "pool_refresh_hours": 24,
+    "yt_milestone_step": 10000000,
+    "yt_new_step": 1000000,
+    "yt_subs_step": 1000000,
+    "yt_total_step": 100000000
   },
   "upcoming": {
     "title": "SUPERCAR",
     "release_at": "2026-12-03T20:00:00+07:00"
+  },
+  "youtube": {
+    "channel": "UClyA28-01x4z60eWQ2kiNbA",
+    "add": [],
+    "hide": []
   },
   "songs": [],
   "unpin_songs": [],

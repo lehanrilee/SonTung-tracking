@@ -18,6 +18,15 @@ DEFAULT_SETTINGS = {
     "auto_rival_top": 10,           # Top N Vpop by streams automatically become rivals
     "ml_peaks": {},                 # manual all-time ML peaks: {artist_id: {value, date, source}}
     "rival_milestones": False,
+    "youtube": {                    # the main artist's official channel; add/hide: video links or IDs
+        "channel": "UClyA28-01x4z60eWQ2kiNbA",
+        "add": [],
+        "hide": [],
+    },
+    "yt_milestone_step": 10_000_000,  # every +10M views of a music video
+    "yt_new_step": 1_000_000,       # new / pinned music videos under 10M views: every +1M
+    "yt_subs_step": 1_000_000,      # subscribers: 12M, 13M…
+    "yt_total_step": 100_000_000,   # total channel views without Shorts: every +100M
     "notify_macos": True,
     "notify_sound": True,
     "telegram_token": "",

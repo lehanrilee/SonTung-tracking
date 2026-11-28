@@ -121,6 +121,8 @@ const STATIC_FILES = [
   [/^\/api\/state$/, () => "data/state.json"],
   [/^\/api\/songs$/, () => "data/songs.json"],
   [/^\/api\/songs\/([A-Za-z0-9]{22})$/, (m) => `data/songs/${m[1]}.json`],
+  [/^\/api\/youtube$/, () => "data/youtube.json"],
+  [/^\/api\/youtube\/([A-Za-z0-9_-]{11})$/, (m) => `data/youtube/${m[1]}.json`],
   [/^\/api\/artists\/([A-Za-z0-9]{22})$/, (m) => `data/artists/${m[1]}.json`],
   [/^\/api\/leaderboard$/, () => "data/leaderboard.json"],
   [/^\/api\/records$/, () => "data/records.json"],
@@ -200,8 +202,9 @@ async function staticSeries(params) {
   const ents = (params.get("entities") || "").split(",").filter(Boolean);
   const files = await Promise.all(ents.map((e) => getJSON(`data/series/${e.replace(":", "/")}.json`).catch(() => null)));
   const series = files.filter(Boolean).map((f) => {
-    const kind = f.entity[0];
-    const base = kind === "a" ? ({ total: "total", lead: "lead", ml: "ml", followers: "followers" }[metric] || basis) : "plays";
+    const kind = f.entity.split(":")[0];
+    const base = kind === "a" ? ({ total: "total", lead: "lead", ml: "ml", followers: "followers" }[metric] || basis)
+      : kind === "y" ? (["views", "likes", "comments"].includes(metric) ? metric : "views") : "plays";
     let data;
     if (metric === "daily") data = ((f.daily || {})[base] || []).slice();
     else {
@@ -244,11 +247,12 @@ const S = {
   charts: [],
   compare: { off: new Set(), metric: "total", days: 0 },
   songs: { sort: "playcount", q: "", sel: new Set() },
+  yt: { sort: "views", q: "", sel: new Set() },
   zonesOpen: new Set(),
   bioOpen: false,
 };
 const ROUTES = {
-  "": "dashboard", "so-sanh": "compare", "bai-hat": "songs", "doi-thu": "rivals", "top-vpop": "top",
+  "": "dashboard", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "doi-thu": "rivals", "top-vpop": "top",
   "ky-luc": "records", "viberate": "viberate", "thong-bao": "alerts", "cai-dat": "settings",
 };
 
@@ -982,6 +986,199 @@ async function songCompareCharts(ids) {
   }
 }
 
+/* ============================================================= youtube */
+const YT_KIND = { mv: "MV", visualizer: "Visualizer", remix: "Remix", version: "Phiên bản", lyric: "Lyric" };
+const ytWatch = (id) => `https://www.youtube.com/watch?v=${id}`;
+// 11900000 -> "11,9 triệu" (YouTube publishes subscribers with 3 significant digits)
+function shortVi(n) {
+  if (!isNum(n)) return "—";
+  for (const [div, unit] of [[1e9, "tỷ"], [1e6, "triệu"], [1e3, "nghìn"]]) {
+    if (n >= div) return `${String(Number((n / div).toPrecision(3))).replace(".", ",")} ${unit}`;
+  }
+  return fmt(n);
+}
+const spanText = (sec) => (sec >= 5400 ? `${Math.round(sec / 3600)} giờ` : `${Math.max(1, Math.round(sec / 60))} phút`);
+// Above 1 million YouTube's pages only show "1,2 Tr"; those are filled in from YouTube's official numbers.
+const ytComments = (v) => (isNum(v.comments) ? `${v.comments_exact ? "" : "≥ "}${fmt(v.comments)}` : "—");
+function ytGain(v) {
+  if (!isNum(v.gain_24h)) return `<span class="faint" title="Đang đếm">—</span>`;
+  const note = v.gain_span < 86000 ? `<div class="faint" style="font-size:12px;white-space:nowrap">trong ${spanText(v.gain_span)}</div>` : "";
+  return `<span class="up">${signed(v.gain_24h)}</span>${note}`;
+}
+function ytMilestone(v) {
+  const done = v.step ? 1 - v.to_next / v.step : 0;
+  return `<div class="num" style="font-size:12.5px">${fmt(v.next_milestone)}</div><div class="num faint" style="font-size:12px;white-space:nowrap">(còn ${fmt(v.to_next)})</div><div class="mini-bar"><i style="width:${(done * 100).toFixed(1)}%"></i></div>`;
+}
+function ytUpcomingCard(data) {
+  const up = S.state.upcoming, v = data.upcoming.video;
+  if (!up && !v) return "";
+  const title = esc((v && v.song) || up.title);
+  if (v && !v.upcoming && isNum(v.views)) {
+    return `<div class="card card-red clickable" data-yt="${v.id}">
+      <h3 class="card-title">🚗 ${title} · YouTube <span class="faint">đăng ${isoDate(v.published)}</span></h3>
+      <div class="big-number num" style="font-size:44px">${fmt(v.views)}</div>
+      <div class="muted">lượt xem · ${isNum(v.gain_24h) ? `<span class="up">${signed(v.gain_24h)}</span> trong ${v.gain_span < 86000 ? spanText(v.gain_span) : "24 giờ"} · ` : ""}mốc kế ${fmt(v.next_milestone)}<br>(còn ${fmt(v.to_next)})</div>
+      <div class="muted" style="margin-top:6px">${fmt(v.likes)} lượt thích · ${ytComments(v)} bình luận</div>
+    </div>`;
+  }
+  const left = up && up.release_at ? up.release_at - nowSec() : null;
+  return `<div class="card card-red">
+    <h3 class="card-title">🚗 MV ${title} <span class="faint">${up && up.release_at ? fmtFull(up.release_at) : ""}</span></h3>
+    ${left > 0 ? `<div class="cd-inline num" id="cdInline"></div>` : ""}
+    <p class="muted" style="font-size:13.5px">${v ? `Premiere đã lên lịch trên kênh YouTube — <a href="${ytWatch(v.id)}" target="_blank" rel="noopener">mở trang chờ ↗</a>. ` : ""}${left > 0 || v
+      ? `Ngay khi MV ${title} lên YouTube, app tự phát hiện, ghim và đếm view mỗi ~15 phút (mốc mỗi ${fmt(S.state.settings.yt_new_step)} view cho MV mới).`
+      : `Đã tới giờ ra mắt — app đang dò MV ${title} trên kênh YouTube mỗi ~15 phút và sẽ báo ngay khi có.`}</p>
+  </div>`;
+}
+async function pageYoutube() {
+  const data = await api("/api/youtube");
+  S.ytData = data;
+  const ch = data.channel;
+  let vids = data.videos.slice();
+  const q = S.yt.q.trim().toLowerCase();
+  if (q) vids = vids.filter((v) => `${v.song} ${v.title}`.toLowerCase().includes(q));
+  const sorters = {
+    views: (a, b) => (b.views || 0) - (a.views || 0),
+    gain: (a, b) => (b.rate ?? -1) - (a.rate ?? -1) || (b.views || 0) - (a.views || 0),
+    next: (a, b) => (a.to_next ?? 1e18) - (b.to_next ?? 1e18),
+    date: (a, b) => String(b.published || "").localeCompare(String(a.published || "")),
+    likes: (a, b) => (b.likes || 0) - (a.likes || 0),
+  };
+  vids.sort(sorters[S.yt.sort] || sorters.views);
+  const subsDone = ch.subs && ch.subs_step ? 1 - (ch.subs_next - ch.subs) / ch.subs_step : 0;
+  const totalDone = ch.total && ch.total_step ? 1 - (ch.total_next - ch.total) / ch.total_step : 0;
+  const approx = data.videos.some((v) => isNum(v.comments) && !v.comments_exact);
+  const gainNote = (g, span) => (isNum(g) ? `<span class="up">${signed(g)}</span> <span class="faint">trong ${span < 86000 ? spanText(span) : "24 giờ"}</span>` : `<span class="faint">Đang đếm…</span>`);
+  return `<section class="page">
+    ${pageHead("Kênh", "YouTube.", `Kênh <a href="${esc(ch.url || "https://www.youtube.com/@Sontungmtp")}" target="_blank" rel="noopener"><b>${esc(ch.title || "Sơn Tùng M-TP Official")}</b> ↗</a> · <b>${fmt(ch.mv_count)}</b> MV · lượt xem, lượt thích, bình luận chính xác tới từng đơn vị.`, "photo-cap.jpg", "Khung hình MV", "r")}
+    ${ch.checked_at ? `<div class="grid g4">
+      <div class="card card-red kpi"><small>Subscribers</small><div class="v num">${fmt(ch.subs)}</div><div class="d faint">YouTube làm tròn: <b>${shortVi(ch.subs)}</b></div></div>
+      <div class="card kpi"><small>Tổng lượt xem (không tính Shorts)</small><div class="v num">${fmt(ch.total)}</div><div class="d">${gainNote(ch.total_gain_24h, ch.total_span)}</div></div>
+      <div class="card kpi"><small>Lượt xem ${fmt(ch.mv_count)} MV</small><div class="v num">${fmt(ch.mv_views)}</div><div class="d">${gainNote(ch.mv_gain_24h, Math.max(0, ...data.videos.map((v) => v.gain_span || 0)))}</div></div>
+      <div class="card kpi"><small>Cập nhật</small><div class="v" style="font-size:20px">${fmtDT(ch.checked_at)}</div><div class="d faint">Tự động ~15 phút/lần</div></div>
+      <div class="card kpi"><small>Mốc subscribers kế tiếp</small><div class="v num">${fmt(ch.subs_next)}</div>
+        <div class="bar bar-sm"><div class="bar-fill" style="width:${(subsDone * 100).toFixed(1)}%"></div></div>
+        <div class="d">Còn khoảng <b class="num">${isNum(ch.subs_next) ? fmt(ch.subs_next - ch.subs) : "—"}</b></div></div>
+      <div class="card kpi"><small>Mốc tổng lượt xem kế tiếp</small><div class="v num">${fmt(ch.total_next)}</div>
+        <div class="bar bar-sm"><div class="bar-fill" style="width:${(totalDone * 100).toFixed(2)}%"></div></div>
+        <div class="d">Còn <b class="num">${isNum(ch.total_next) ? fmt(ch.total_next - ch.total) : "—"}</b> lượt xem</div></div>
+      <div class="card kpi"><small>Video dài trên kênh</small><div class="v num">${fmt(ch.long_count)}</div><div class="d faint">${fmt(ch.mv_count)} MV · không tính ${isNum(ch.video_count) ? fmt(ch.video_count - ch.long_count) : "các"} Shorts</div></div>
+      <div class="card kpi"><small>Bộ đếm của kênh</small><div class="v num">${fmt(ch.views_all)}</div><div class="d faint">Gồm cả Shorts và video đã ẩn/xoá</div></div>
+    </div>` : `<div class="card"><div class="empty">Đang đọc kênh YouTube lần đầu — số liệu sẽ có sau lần cập nhật kế tiếp (~15 phút).</div></div>`}
+    <div class="section">${ytUpcomingCard(data)}</div>
+    <div class="section">
+      <div class="row toolbar">
+        <input class="input" id="ytSearch" placeholder="Tìm MV…" value="${esc(S.yt.q)}" style="max-width:280px">
+        <div class="seg" id="ytSort">${[["views", "Nhiều view"], ["gain", "Tăng mạnh"], ["next", "Sắp chạm mốc"], ["date", "Mới nhất"], ["likes", "Nhiều like"]].map(([k, v]) => `<button data-v="${k}" class="${S.yt.sort === k ? "on" : ""}">${v}</button>`).join("")}</div>
+        <span class="spacer"></span>
+        <button class="btn ghost sm" id="ytCompare" ${S.yt.sel.size ? "" : "disabled"}>So sánh ${S.yt.sel.size || ""} MV đã chọn</button>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>#</th><th>MV</th><th>Đăng ngày</th><th class="r">Lượt xem</th><th class="r">Tăng 24h</th><th class="r">Lượt thích</th><th class="r">Bình luận</th><th>Mốc kế tiếp</th><th>Nguồn</th></tr></thead>
+        <tbody>${vids.map((v, i) => ytRow(v, i)).join("") || `<tr><td colspan="10"><div class="empty">${data.videos.length ? "Không có MV khớp từ khoá." : "Đang đọc danh sách MV…"}</div></td></tr>`}</tbody>
+      </table></div>
+      ${src([["YouTube · " + (ch.title || "Sơn Tùng M-TP Official"), ch.url || "https://www.youtube.com/@Sontungmtp"], ["Đối chiếu: kworb.net", "https://kworb.net/youtube/"]])}
+      ${methodNote("Cách tính:", [
+        "Lượt xem, lượt thích, bình luận lấy trực tiếp từ trang video trên YouTube — số đầy đủ, không làm tròn.",
+        `Bình luận trên 1 triệu: trang video chỉ hiện dạng “1,2 Tr”, nên lấy số đầy đủ từ nguồn số liệu chính thức của YouTube${approx ? " (tạm hiện số trên trang video, có dấu ≥)" : ""}.`,
+        "Tổng lượt xem = cộng mọi video dài trên kênh, <b>không tính Shorts</b>. Bộ đếm của kênh còn gồm Shorts và video đã ẩn/xoá nên lớn hơn.",
+        "Subscribers: YouTube chỉ công bố 3 chữ số đầu (VD 11,9 triệu), không nơi nào có số chính xác hơn nên không đếm trực tiếp từng người được.",
+        "Chỉ tính MV: MV chính thức, Visualizer, Remix và các phiên bản (softer, piano, karaoke…). Không tính teaser, trailer, hậu trường, stage, livestream, quảng cáo, Shorts.",
+      ])}
+      <div class="card" id="ytCmpCard" style="margin-top:18px" ${S.yt.sel.size ? "" : "hidden"}>
+        <h3 class="card-title">So sánh lượt xem <span class="faint">${fmtDT(ch.checked_at)} · cột cao hơn = nhiều view hơn</span></h3>
+        <div class="chart-box"><canvas id="ytCmpBar"></canvas></div>
+        <h3 class="card-title" style="margin-top:22px">Lượt xem tăng mỗi ngày</h3>
+        <div class="chart-box" id="ytCmpDayBox"><canvas id="ytCmpDay"></canvas></div>
+        <div class="chart-empty-static" id="ytCmpEmpty" hidden></div>
+      </div>
+    </div>
+  </section>`;
+}
+function ytRow(v, i) {
+  return `<tr class="clickable" data-yt="${v.id}">
+    <td><input type="checkbox" class="yt-sel" data-id="${v.id}" ${S.yt.sel.has(v.id) ? "checked" : ""}></td>
+    <td><span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span></td>
+    <td><div class="song-cell yt-cell">${v.thumb ? `<img class="yt-thumb" src="${esc(v.thumb)}" alt="" loading="lazy">` : ""}<div><b>${esc(v.song)} <span class="tag kind">${YT_KIND[v.kind] || "MV"}</span></b><small>${esc(v.title)}</small></div></div></td>
+    <td class="num">${v.upcoming ? `<span class="tag kind">Sắp ra mắt</span>` : isoDate(v.published)}</td>
+    <td class="r num"><b>${fmt(v.views)}</b></td>
+    <td class="r num">${ytGain(v)}</td>
+    <td class="r num">${fmt(v.likes)}</td>
+    <td class="r num">${ytComments(v)}</td>
+    <td>${ytMilestone(v)}</td>
+    <td><a class="src-link" href="${ytWatch(v.id)}" target="_blank" rel="noopener">YouTube ↗</a></td>
+  </tr>`;
+}
+async function afterYoutube() {
+  const inp = $("#ytSearch");
+  if (inp) inp.oninput = debounce(() => { S.yt.q = inp.value; render(true, "#ytSearch"); }, 250);
+  $$("#ytSort button").forEach((b) => (b.onclick = () => { S.yt.sort = b.dataset.v; render(true); }));
+  $$(".yt-sel").forEach((c) => {
+    c.onclick = (e) => e.stopPropagation();
+    c.onchange = () => { c.checked ? S.yt.sel.add(c.dataset.id) : S.yt.sel.delete(c.dataset.id); render(true); };
+  });
+  const cmpBtn = $("#ytCompare");
+  if (cmpBtn) cmpBtn.onclick = () => $("#ytCmpCard").scrollIntoView({ behavior: "smooth" });
+  if (S.yt.sel.size && $("#ytCmpBar")) await ytCompareCharts([...S.yt.sel]);
+  tickCountdown();
+}
+async function ytCompareCharts(ids) {
+  const byId = new Map(S.ytData.videos.map((v) => [v.id, v]));
+  const colorOf = new Map(ids.map((id, i) => [id, SONG_COLORS[i % SONG_COLORS.length]]));
+  const picked = ids.map((id) => byId.get(id)).filter(Boolean);
+  barChart($("#ytCmpBar"), picked.filter((v) => isNum(v.views))
+    .map((v) => ({ name: v.song, value: v.views, color: colorOf.get(v.id) }))
+    .sort((a, b) => b.value - a.value), { wrap: 16 });
+  const res = await api(`/api/series?metric=daily&entities=${ids.map((i) => "y:" + i).join(",")}`);
+  if (!$("#ytCmpDay")) return;
+  const series = res.series.filter((s) => s.points.length).map((s) => ({ ...s, color: colorOf.get(s.entity.slice(2)) }));
+  if (Math.max(0, ...series.map((s) => s.points.length)) >= 2) return lineChart($("#ytCmpDay"), series);
+  // Under two days of history: compare the latest 24 hours (or what has been counted so far).
+  const rows = picked.filter((v) => isNum(v.gain_24h)).map((v) => ({ name: v.song, value: v.gain_24h, color: colorOf.get(v.id),
+    note: v.gain_span < 86000 ? ` trong ${spanText(v.gain_span)} theo dõi` : " trong 24 giờ" })).sort((a, b) => b.value - a.value);
+  if (rows.length) return barChart($("#ytCmpDay"), rows, { wrap: 16, signed: true });
+  $("#ytCmpDayBox").hidden = true;
+  const empty = $("#ytCmpEmpty");
+  empty.hidden = false;
+  empty.innerHTML = `📈 Đang đếm: sau vài lần cập nhật (mỗi ~15 phút) sẽ có số lượt xem tăng của từng MV.`;
+}
+async function openVideo(id) {
+  const d = await api(`/api/youtube/${id}`);
+  const v = d.video;
+  const pts = d.points.views || [];
+  const likePts = d.points.likes || [], comPts = d.points.comments || [];
+  const at = (arr, ts) => { let val = null; for (const p of arr) { if (p[0] <= ts) val = p[1]; else break; } return val; };
+  const hist = pts.slice().reverse().slice(0, 60);
+  openModal(`
+    <div class="song-cell yt-cell" style="gap:16px">${v.thumb ? `<img class="yt-thumb lg" src="${esc(v.thumb)}" alt="">` : ""}
+      <div><div class="eyebrow" style="margin:0">YouTube · ${YT_KIND[v.kind] || "MV"}</div><h2 class="h2" style="font-size:34px">${esc(v.song)}</h2>
+      <div class="muted">${esc(v.title)}<br>${v.upcoming ? "Sắp ra mắt" : `Đăng ${isoDate(v.published)}`}${v.duration_s ? ` · ${Math.floor(v.duration_s / 60)}:${pad(v.duration_s % 60)}` : ""}</div></div></div>
+    <div class="grid g3" style="margin-top:18px">
+      <div class="card card-red kpi"><small>Lượt xem</small><div class="v num">${fmt(v.views)}</div><div class="d">${ytGain(v)}</div></div>
+      <div class="card kpi"><small>Lượt thích</small><div class="v num">${fmt(v.likes)}</div><div class="d faint">${isNum(v.likes) && isNum(v.views) && v.views ? `${pct(v.likes / v.views, 2)} người xem bấm thích` : ""}</div></div>
+      <div class="card kpi"><small>Bình luận</small><div class="v num">${ytComments(v)}</div><div class="d faint">${v.comments_exact ? "Số chính xác" : "Tạm hiện số làm tròn trên trang video"}</div></div>
+      <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(v.next_milestone)}</div><div class="d">còn ${fmt(v.to_next)}${v.next_eta_at ? ` · ~${fmtDate(v.next_eta_at)}` : ""}</div></div>
+      <div class="card kpi"><small>View / ngày</small><div class="v num">${isNum(v.rate) ? fmt(v.rate) : "—"}</div><div class="d faint">${isNum(v.rate) && v.gain_span < 86000 ? `ước theo ${spanText(v.gain_span)} theo dõi` : "trong 24 giờ qua"}</div></div>
+      <div class="card kpi"><small>Theo dõi từ</small><div class="v" style="font-size:20px">${fmtDT(v.first_seen_at)}</div><div class="d faint">Cập nhật ${fmtDT(v.last_checked_at, true)}</div></div>
+    </div>
+    <h3 class="h3" style="margin:18px 0 8px">Lượt xem tăng mỗi ngày</h3>
+    <div class="chart-box sm" id="ytDayBox"><canvas id="ytDay"></canvas></div>
+    <div class="chart-empty-static" id="ytDayEmpty" hidden>📈 Đang đếm — sau vài lần cập nhật (mỗi ~15 phút) sẽ có số lượt xem tăng theo ngày.</div>
+    <div class="chart-box sm" id="ytTotBox" style="margin-top:12px"><canvas id="ytChart"></canvas></div>
+    <h3 class="h3" style="margin:18px 0 10px">Lịch sử ghi nhận</h3>
+    <div class="table-wrap"><table><thead><tr><th>Thời gian</th><th class="r">Lượt xem</th><th class="r">Tăng thêm</th><th class="r">Lượt thích</th><th class="r">Bình luận</th></tr></thead><tbody>
+      ${hist.map((p, i) => `<tr><td>${fmtFull(p[0])}</td><td class="r num"><b>${fmt(p[1])}</b></td><td class="r num">${i < hist.length - 1 ? `<span class="up">${signed(p[1] - hist[i + 1][1])}</span>` : pts.length > hist.length ? "" : `<span class="faint">lần đầu</span>`}</td><td class="r num">${fmt(at(likePts, p[0]))}</td><td class="r num">${fmt(at(comPts, p[0]))}</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="row" style="margin-top:14px">${csvButton("y:" + v.id, "views", "Tải CSV lượt xem")}<a class="btn ghost sm" href="${ytWatch(v.id)}" target="_blank" rel="noopener">Mở trên YouTube</a></div>`);
+  const days = (d.daily || []).slice(-30);
+  if (days.length) {
+    barChart($("#ytDay"), days.map(([ts, g, partial]) => ({ name: fmtDate(ts).slice(0, 5), value: g, main: !partial,
+      color: "#e50914", note: partial ? " (chưa trọn ngày)" : "" })));
+  } else { $("#ytDayBox").hidden = true; $("#ytDayEmpty").hidden = false; }
+  if (new Set(pts.map((p) => p[1])).size > 1) lineChart($("#ytChart"), [{ name: "Lượt xem", points: pts.map((p) => [p[0], p[1]]), color: "#e50914", main: true }]);
+  else $("#ytTotBox").hidden = true;
+}
+
 /* =============================================================== rivals */
 async function pageRivals() {
   const st = S.state;
@@ -1369,6 +1566,7 @@ function closeModal() {
 /* ======================================================= chrome & render */
 const PAGES = {
   dashboard: [pageDashboard, afterDashboard], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
+  youtube: [pageYoutube, afterYoutube],
   rivals: [pageRivals, afterRivals], top: [pageTop, afterTop], records: [pageRecords, afterRecords],
   viberate: [pageViberate, afterViberate], alerts: [pageAlerts, afterAlerts], settings: [pageSettings, afterSettings],
 };
@@ -1595,6 +1793,8 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("button, a, input, textarea, select, label")) return;
   const song = e.target.closest("[data-song]");
   if (song) return openSong(song.dataset.song);
+  const yt = e.target.closest("[data-yt]");
+  if (yt) return openVideo(yt.dataset.yt);
   const artist = e.target.closest("[data-artist]");
   if (artist) return openArtist(artist.dataset.artist);
 });

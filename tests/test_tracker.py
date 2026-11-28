@@ -193,6 +193,128 @@ class VaultTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             vault.unseal(box, vault.new_key())
 
+    def test_database_file_is_unreadable_without_the_key(self):
+        from tracker import vault
+        key = vault.new_key()
+        db = b"SQLite format 3\x00" + "NGUY HIỂM: HIEUTHUHAI".encode() * 3000
+        blob = vault.seal_bytes(db, key)
+        self.assertNotIn(b"HIEUTHUHAI", blob)
+        self.assertEqual(vault.unseal_bytes(blob, key), db)
+        with self.assertRaises(ValueError):
+            vault.unseal_bytes(blob, vault.new_key())
+        with self.assertRaises(ValueError):
+            vault.unseal_bytes(db, key)  # an old, unencrypted copy is never mistaken for encrypted data
+
+
+class YouTubeParsingTest(unittest.TestCase):
+    def test_counts_dates_and_links(self):
+        from tracker import youtube as yt
+        self.assertEqual(yt.parse_count("44.388.843 Aufrufe"), (44388843, True))
+        self.assertEqual(yt.parse_count("2963"), (2963, True))
+        self.assertEqual(yt.parse_count("1,2\xa0Mio."), (1200000, False))
+        self.assertEqual(yt.parse_count("11,9 Mio. Abonnenten"), (11900000, False))
+        self.assertEqual(yt.parse_date("Premiere am 28.05.2026"), "2026-05-28")
+        self.assertEqual(yt.parse_duration("1:05:06"), 3906)
+        self.assertEqual(yt.video_id("https://youtu.be/FN7ALfpGxiI?si=x"), "FN7ALfpGxiI")
+        self.assertEqual(yt.video_id("https://www.youtube.com/watch?v=knW7-x7Y7RE&t=5"), "knW7-x7Y7RE")
+
+    def test_only_music_videos_are_tracked(self):
+        from tracker.youtube import classify, song_keys, song_name
+        songs = song_keys(["Nắng Ấm Xa Dần", "MAKING MY WAY", "Lạc Trôi - Triple D Remix"])
+        mv = lambda title, secs=240: classify(title, secs, songs)
+        self.assertEqual(mv("SON TUNG M-TP | MAKING MY WAY | OFFICIAL VISUALIZER"), "visualizer")
+        self.assertEqual(mv("SƠN TÙNG M-TP x TYGA | COME MY WAY | OFFICIAL MUSIC VIDEO"), "mv")
+        self.assertEqual(mv("Nắng Ấm Xa Dần - Sơn Tùng M-TP"), "mv")  # old MV, recognised by the song name
+        self.assertEqual(mv("LẠC TRÔI | PIANO VERSION | SƠN TÙNG M-TP"), "version")
+        for other in ("SON TUNG M-TP | SUPERCAR | OFFICIAL TEASER", "COME MY WAY | BEHIND THE SCENES",
+                      "SƠN TÙNG M-TP | HÃY TRAO CHO ANH | MV MAKING", "Buông Đôi Tay Nhau Ra | Stage Version",
+                      "Âm Thầm Bên Em | LIVE STREAMING | BẢN CHÍNH THỨC", "Sơn Tùng M-TP Về Thăm Thái Bình"):
+            self.assertIsNone(mv(other), other)
+        self.assertIsNone(mv("M-TP | Tuyển tập các ca khúc Sơn Tùng", 9000))
+        self.assertEqual(song_name("SON TUNG M-TP | COME MY WAY (softer version) | OFFICIAL MUSIC VIDEO", songs),
+                         "Come My Way (softer version)")
+        self.assertEqual(song_name("SƠN TÙNG M-TP | HÃY TRAO CHO ANH ft. Snoop Dogg | Official MV", songs),
+                         "Hãy Trao Cho Anh ft. Snoop Dogg")
+        self.assertEqual(song_name("SON TUNG M-TP | SUPERCAR | OFFICIAL MUSIC VIDEO", songs, ["SUPERCAR"]), "SUPERCAR")
+
+    def test_official_api_errors_never_reveal_the_key(self):
+        from unittest import mock
+        from tracker import youtube as yt
+        key = "AIzaSyTESTKEY-not-real-123456789012345"
+        body = ('{"error": {"message": "API key %s in project 123456789012 is invalid", '
+                '"errors": [{"reason": "keyInvalid"}]}}' % key)
+        with mock.patch.object(yt, "_request", return_value=(400, body)):
+            with self.assertRaises(yt.YouTubeError) as ctx:
+                yt.YouTubeClient(api_key=key).api_stats(["FN7ALfpGxiI"])
+        self.assertNotIn(key, str(ctx.exception))
+        self.assertNotIn("123456789012", str(ctx.exception))
+
+
+class FakeYouTube:
+    api_key = None
+
+    def __init__(self):
+        self.subs, self.views = 11_900_000, {"mv1": 9_990_000, "bts": 500_000, "old": 300_000}
+
+    def channel(self, ch):
+        return {"id": ch, "title": "Kênh", "subs": self.subs, "subs_text": "x", "views": 1, "videos": 3}
+
+    def uploads(self, ch, tab="videos", max_pages=None):
+        if tab == "live":
+            return [{"id": "old", "title": "LIVESTREAM | HỌP BÁO", "duration_s": 5000, "thumb": None, "tab": "live"}]
+        return [{"id": "mv1", "title": "SON TUNG M-TP | SUPERCAR | OFFICIAL MUSIC VIDEO", "duration_s": 240,
+                 "thumb": None, "tab": "videos"},
+                {"id": "bts", "title": "SUPERCAR | BEHIND THE SCENES", "duration_s": 600, "thumb": None, "tab": "videos"}]
+
+    def video(self, vid):
+        return {"id": vid, "available": True, "title": vid, "channel_id": "UC", "published": None,
+                "views": self.views[vid], "likes": 7, "comments": 1_000_000 if vid == "mv1" else 3,
+                "comments_exact": vid != "mv1", "live": False, "upcoming": False}
+
+    def api_stats(self, ids):
+        return {"mv1": {"views": 1, "likes": 1, "comments": 1_000_270}}
+
+
+class YouTubeTrackingTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = DB(os.path.join(self.tmp.name, "t.db"))
+
+    def tearDown(self):
+        self.db.conn.close()
+        self.tmp.cleanup()
+
+    def test_music_videos_totals_and_milestones(self):
+        class Notes:
+            def __init__(self):
+                self.titles = []
+
+            def alert(self, kind, level, title, *a, **k):
+                self.titles.append((kind, title))
+
+            def broadcast(self, *a):
+                pass
+
+        yt, notes = FakeYouTube(), Notes()
+        yt.api_key = "k"
+        s = dict(DEFAULT_SETTINGS, upcoming={"title": "SUPERCAR"})
+        from types import SimpleNamespace
+        engine = Engine(self.db, sp=SimpleNamespace(request_count=0), notifier=notes, settings=lambda: s, yt=yt)
+        engine._check_youtube(s, False)
+        rows = {r["id"]: r for r in self.db.yt_videos()}
+        self.assertEqual(rows["mv1"]["kind"], "mv")
+        self.assertIsNone(rows["bts"]["kind"])
+        self.assertEqual(rows["mv1"]["comments"], 1_000_270)  # "1 Mio." on the page, exact from the API
+        self.assertTrue(rows["mv1"]["pinned"])                # the upcoming release gets dense history
+        self.assertEqual(self.db.points("yc:UClyA28-01x4z60eWQ2kiNbA", "views")[-1][1], 10_790_000)
+        yt.subs, yt.views["mv1"] = 12_000_000, 10_000_001
+        engine._check_youtube(s, False)
+        kinds = [k for k, _ in notes.titles]
+        self.assertIn("yt_subs", kinds)       # 12M subscribers
+        self.assertIn("yt_milestone", kinds)  # 10M views of the MV
+        self.assertIn("yt_release", kinds)
+        self.assertNotIn("yt_new", kinds)     # first look at the channel: nothing is "new"
+
 
 class FakeSpotify:
     """Catalogue whose listing depends on where the request comes from."""

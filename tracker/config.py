@@ -8,14 +8,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime
 from typing import Callable, Dict, List, Optional
 
 from .util import is_bare_id, now, parse_spotify_ref
+from .youtube import video_id
 
 SETTING_KEYS = ("milestone_step", "song_milestone_step", "new_song_step", "target", "danger_gap",
                 "potential_gap", "auto_rival_top", "compare_basis", "rival_milestones",
-                "viberate_refresh_hours", "pool_refresh_hours")
+                "viberate_refresh_hours", "pool_refresh_hours", "yt_milestone_step", "yt_new_step",
+                "yt_subs_step", "yt_total_step")
 
 
 def load(path: Optional[str]) -> Dict:
@@ -51,6 +54,23 @@ def _peaks(raw: Dict) -> Dict:
     return out
 
 
+def _youtube(raw: Dict) -> Dict:
+    """{"channel": "UC…" or a /channel/ link, "add": [video links/IDs], "hide": [video links/IDs]}."""
+    m = re.search(r"(UC[A-Za-z0-9_-]{22})", str(raw.get("channel") or ""))
+    if not m:
+        raise ValueError("youtube.channel: cần ID kênh dạng UC… (hoặc link youtube.com/channel/UC…)")
+    out = {"channel": m.group(1)}
+    for key in ("add", "hide"):
+        ids = []
+        for entry in raw.get(key) or []:
+            vid = video_id(entry)
+            if not vid:
+                raise ValueError("youtube.%s: “%s” không phải link/ID video YouTube" % (key, entry))
+            ids.append(vid)
+        out[key] = ids
+    return out
+
+
 def apply(app, cfg: Dict) -> List[str]:
     """Bring the database in line with the config; returns what changed (for the logs)."""
     db = app.db
@@ -70,6 +90,11 @@ def apply(app, cfg: Dict) -> List[str]:
         if peaks != (app.settings().get("ml_peaks") or {}):
             db.set_setting("ml_peaks", peaks)
             log.append("kỷ lục monthly listeners: %d nghệ sĩ" % len(peaks))
+    if "youtube" in cfg:
+        yt = _youtube(cfg["youtube"] or {})
+        if yt != app.settings().get("youtube"):
+            db.set_setting("youtube", yt)
+            log.append("YouTube: kênh %s, thêm %d video, ẩn %d video" % (yt["channel"], len(yt["add"]), len(yt["hide"])))
 
     # Additions run once per entry (they cost Spotify requests); failures are retried next run.
     applied = dict(db.get_setting("config_applied", {}) or {})

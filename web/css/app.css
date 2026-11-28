@@ -536,3 +536,15 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .unlock { max-width: 560px; margin: 36px auto 0; }
 .unlock code { font-size: .92em; }
 .owner-note { box-sizing: border-box; width: min(var(--wrap), calc(100% - 2 * clamp(14px, 3vw, 32px))); margin: 14px auto 0; padding: 12px 14px; border-radius: 12px; background: var(--red-soft); border: 1px solid var(--red); font-size: 13.5px; line-height: 1.55; }
+
+/* YouTube tab: 16:9 thumbnails and the kind of video (MV, Visualizer, Remix…) */
+.song-cell.yt-cell { min-width: 330px; }
+.yt-cell small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; }
+.yt-cell img.yt-thumb { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; flex: none; }
+.yt-cell img.yt-thumb.lg { width: 192px; height: 108px; }
+.tag.kind { margin-left: 6px; vertical-align: 2px; font-size: 10px; padding: 2px 6px; background: var(--card-2); color: var(--muted); border: 1px solid var(--line-2); }
+@media (max-width: 640px) {
+  .song-cell.yt-cell { min-width: 250px !important; }
+  .yt-cell img.yt-thumb { width: 72px; height: 40px; }
+  .yt-cell img.yt-thumb.lg { width: 128px; height: 72px; }
+}

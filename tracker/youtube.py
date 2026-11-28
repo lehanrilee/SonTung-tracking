@@ -1,0 +1,368 @@
+"""Public YouTube numbers for one channel, read the way youtube.com shows them (no login).
+
+* Views and likes are exact on every video page.
+* Comment counts are exact below one million: the German page prints "217.233" where the
+  English one shows "217K". From one million on, YouTube only shows "1,2 Mio." to visitors,
+  so with ``YOUTUBE_API_KEY`` those are read exactly from the official YouTube Data API.
+* Subscriber counts are only ever published rounded to three digits ("11,9 Mio.").
+"""
+from __future__ import annotations
+
+import gzip
+import json
+import random
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from decimal import Decimal
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from .util import dig, norm_title
+
+INNERTUBE = "https://www.youtube.com/youtubei/v1/"
+DATA_API = "https://www.googleapis.com/youtube/v3/videos"
+CLIENT_VERSION = "2.20261125.00.00"
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+TAB_PARAMS = {"videos": "EgZ2aWRlb3PyBgQKAjoA", "live": "EgdzdHJlYW1z8gYECgJ6AA=="}
+_VIDEO_ID_RE = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{11})")
+_BARE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+class YouTubeError(Exception):
+    pass
+
+
+def video_id(text: str) -> Optional[str]:
+    """Video ID from a YouTube link (watch, youtu.be, shorts, live, embed) or a bare ID."""
+    text = (text or "").strip()
+    m = _VIDEO_ID_RE.search(text)
+    if m:
+        return m.group(1)
+    return text if _BARE_ID_RE.match(text) else None
+
+
+# ----------------------------------------------------------------- parsing
+_DE_SUFFIX = {"tsd.": 10 ** 3, "mio.": 10 ** 6, "mrd.": 10 ** 9}
+
+
+def parse_count(text: Optional[str]) -> Tuple[Optional[int], bool]:
+    """German YouTube count -> (value, exact). "217.233" is exact; "1,2 Mio." means at least 1.200.000."""
+    t = (text or "").replace("\u00a0", " ").replace("\u202f", " ")
+    m = re.search(r"(\d[\d.]*(?:,\d+)?)\s*(Tsd\.|Mio\.|Mrd\.)?", t)
+    if not m:
+        return None, False
+    number, suffix = m.group(1), m.group(2)
+    if suffix:
+        value = Decimal(number.replace(".", "").replace(",", ".")) * _DE_SUFFIX[suffix.lower()]
+        return int(value), False
+    return int(number.split(",")[0].replace(".", "")), True
+
+
+def parse_duration(text: Optional[str]) -> Optional[int]:
+    """"4:13" -> 253, "1:05:06" -> 3906."""
+    if not text or not re.fullmatch(r"\d+(?::\d{2}){1,2}", text.strip()):
+        return None
+    secs = 0
+    for part in text.strip().split(":"):
+        secs = secs * 60 + int(part)
+    return secs
+
+
+def parse_date(text: Optional[str]) -> Optional[str]:
+    """"Premiere am 28.05.2026" / "27.11.2026" -> "2026-05-28"."""
+    m = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", text or "")
+    return "%s-%02d-%02d" % (m.group(3), int(m.group(2)), int(m.group(1))) if m else None
+
+
+def _text(obj) -> str:
+    if isinstance(obj, str):
+        return obj
+    if not isinstance(obj, dict):
+        return ""
+    if "simpleText" in obj:
+        return obj["simpleText"] or ""
+    if "content" in obj:
+        return obj["content"] or ""
+    return "".join(r.get("text", "") for r in obj.get("runs") or [])
+
+
+def _walk(obj, key):
+    """Every value stored under ``key`` anywhere inside ``obj``."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == key:
+                yield v
+            yield from _walk(v, key)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _walk(v, key)
+
+
+def _first(obj, key):
+    return next(_walk(obj, key), None)
+
+
+# ----------------------------------------------------------- which videos
+_EXCLUDE = re.compile(
+    r"teaser|trailer|teasing|behind the scenes|\bbts\b|\bmaking (?:mv|music video|of|the show)\b|\bmv making\b|"
+    r"\bstage\b|backstage|\blive\b|livestream|liveshow|perform|concert|recap|coming soon|call to action|unboxing|"
+    r"fancam|fan ?meeting|fansign|họp báo|trực tiếp|short film|movingtoon|comic|episode|preview|stay tuned|"
+    r"casting|\btvc\b|reaction|practice|vlog|highlight|countdown|tuyển tập|nhật ký|#shorts", re.I)
+_MV = re.compile(r"music video|\bm/?v\b|visuali[sz]er|official video|official audio|lyric|bản chính thức|"
+                 r"theme song|official music", re.I)
+_MARKERS = re.compile(r"official music video|official music|music video|official mv|official visuali[sz]er|"
+                      r"official video|official audio|official|360 degree mv|\bm/?v\b|visuali[sz]er|theme song|"
+                      r"bản chính thức|viral clip|lyric video", re.I)
+_CREDIT = re.compile(r"s[ơo]n t[ùu]ng m-?tp", re.I)
+_VERSION = re.compile(r"\bremix\b|\bversion\b|\bver\.", re.I)
+
+
+def song_keys(names: Iterable[str]) -> List[str]:
+    """Song names to recognise older MVs whose titles are just "Song - Artist"."""
+    keys = {norm_title(n.split(" - ")[0]) for n in names if n}
+    return sorted(k for k in keys if len(k) >= 5)
+
+
+def video_kind(title: str) -> str:
+    t = title.lower()
+    if "visuali" in t:
+        return "visualizer"
+    if re.search(r"\bremix\b", t):
+        return "remix"
+    if _VERSION.search(t):
+        return "version"
+    if "lyric" in t:
+        return "lyric"
+    return "mv"
+
+
+def classify(title: str, duration_s: Optional[int], songs: Iterable[str]) -> Optional[str]:
+    """Kind of music video ("mv", "visualizer", "remix", "version", "lyric"), or None for anything
+    else: teasers, trailers, behind the scenes, stages, livestreams, ads, Shorts…"""
+    if not title or _EXCLUDE.search(title):
+        return None
+    d = duration_s or 0
+    if _MV.search(title):
+        return video_kind(title) if not d or 60 <= d <= 20 * 60 else None
+    t = norm_title(title)
+    if 120 <= d <= 16 * 60 and any(k in t for k in songs):
+        return video_kind(title)
+    return None
+
+
+def _smart_case(text: str) -> str:
+    def word(w: str) -> str:
+        letters = [c for c in w if c.isalpha()]
+        if len(letters) < 2 or w != w.upper():
+            return w
+        i = next(i for i, c in enumerate(w) if c.isalpha())
+        return w[:i] + w[i].upper() + w[i + 1:].lower()
+    return " ".join(word(w) for w in text.split())
+
+
+def song_name(title: str, songs: Iterable[str] = (), keep_case: Iterable[str] = ()) -> str:
+    """Readable song name from a video title: "SON TUNG M-TP x TYGA | COME MY WAY | OFFICIAL MUSIC VIDEO"
+    -> "Come My Way". Names in ``keep_case`` (e.g. "SUPERCAR") keep their own spelling."""
+    parts = []
+    for p in re.split(r"\s*\|\s*|\s+-\s+", title or ""):
+        p = _MARKERS.sub("", p).strip(" -|'\"‘’“”")
+        if re.fullmatch(r"[(\[].*[)\]]", p) and p.count("(") + p.count("[") == 1:
+            p = p[1:-1].strip()  # "(Official MV Teaser)" leftovers like "(…)"
+        if p and not _CREDIT.search(p):
+            parts.append(p)
+    if not parts:
+        return title or ""
+    keys = list(songs)
+    main = next((p for p in parts if any(k in norm_title(p) for k in keys)), parts[0])
+    extra = next((p for p in parts if p is not main and _VERSION.search(p)), None)
+    if extra and not _VERSION.search(main):
+        main = "%s (%s)" % (main, extra)
+    for name in keep_case:
+        if name and norm_title(name) == norm_title(main):
+            return name
+    return _smart_case(main)
+
+
+# ------------------------------------------------------------------ client
+def _request(url: str, data: Optional[bytes] = None, headers: Optional[dict] = None,
+             timeout: float = 30) -> Tuple[int, str]:
+    h = {"User-Agent": UA, "Accept-Encoding": "gzip", "Accept-Language": "de"}
+    h.update(headers or {})
+    req = urllib.request.Request(url, data=data, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body, enc, status = r.read(), r.headers.get("Content-Encoding"), r.status
+    except urllib.error.HTTPError as e:
+        body, status = e.read(), e.code
+        enc = e.headers.get("Content-Encoding") if e.headers else None
+    if (enc or "").lower() == "gzip":
+        try:
+            body = gzip.decompress(body)
+        except OSError:
+            pass
+    return status, body.decode("utf-8", "replace")
+
+
+class YouTubeClient:
+    def __init__(self, api_key: Optional[str] = None, max_concurrency: int = 4, min_interval: float = 0.15):
+        self.api_key = api_key or None
+        self._sem = threading.BoundedSemaphore(max_concurrency)
+        self._pace_lock = threading.Lock()
+        self._next_slot = 0.0
+        self._min_interval = min_interval
+        self.request_count = 0
+
+    def _pace(self) -> None:
+        with self._pace_lock:
+            t = time.time()
+            start = max(t, self._next_slot)
+            self._next_slot = start + self._min_interval
+        if start > t:
+            time.sleep(start - t)
+
+    def call(self, endpoint: str, body: Dict, _attempt: int = 0) -> Dict:
+        payload = dict(body, context={"client": {"clientName": "WEB", "clientVersion": CLIENT_VERSION,
+                                                 "hl": "de", "gl": "VN"}})
+        with self._sem:
+            self._pace()
+            try:
+                status, text = _request(INNERTUBE + endpoint + "?prettyPrint=false", json.dumps(payload).encode(), {
+                    "Content-Type": "application/json", "Origin": "https://www.youtube.com",
+                    "X-YouTube-Client-Name": "1", "X-YouTube-Client-Version": CLIENT_VERSION})
+            except (urllib.error.URLError, OSError) as e:
+                status, text = 0, str(e)
+            self.request_count += 1
+        if status == 200:
+            try:
+                return json.loads(text)
+            except ValueError:
+                status = 0
+        if _attempt >= 3 or status in (400, 401, 403, 404):
+            raise YouTubeError("YouTube lỗi HTTP %s khi đọc %s" % (status, endpoint))
+        time.sleep(2.0 * (2 ** _attempt) + random.random())
+        return self.call(endpoint, body, _attempt + 1)
+
+    # ------------------------------------------------------------ channel
+    def channel(self, channel_id: str) -> Dict:
+        """Name, subscribers (rounded by YouTube), the channel's own view counter and video count."""
+        home = self.call("browse", {"browseId": channel_id})
+        meta = dig(home, "metadata", "channelMetadataRenderer") or {}
+        about = {}
+        token = _first(home.get("header") or {}, "continuationCommand")
+        if token and token.get("token"):
+            about = _first(self.call("browse", {"continuation": token["token"]}), "aboutChannelViewModel") or {}
+        subs_text = about.get("subscriberCountText") or ""
+        if not subs_text:
+            subs_text = next((t for t in _walk(home.get("header") or {}, "content")
+                              if isinstance(t, str) and "Abonnent" in t), "")
+        if not subs_text and not meta:
+            raise YouTubeError("Không đọc được kênh YouTube %s" % channel_id)
+        return {
+            "id": channel_id, "title": meta.get("title") or "",
+            "avatar": (dig(meta, "avatar", "thumbnails") or [{}])[0].get("url"),
+            "url": "https://www.youtube.com/channel/%s" % channel_id,
+            "handle": about.get("displayCanonicalChannelUrl"),
+            "subs": parse_count(subs_text)[0], "subs_text": subs_text,
+            "views": parse_count(about.get("viewCountText"))[0],
+            "videos": parse_count(about.get("videoCountText"))[0],
+        }
+
+    def uploads(self, channel_id: str, tab: str = "videos", max_pages: Optional[int] = None) -> List[Dict]:
+        """Videos listed on a channel tab, newest first (views here are rounded; see ``video``)."""
+        r = self.call("browse", {"browseId": channel_id, "params": TAB_PARAMS[tab]})
+        out: List[Dict] = []
+        pages = 0
+        while True:
+            token = None
+            for item in _grid_items(r):
+                if "richItemRenderer" in item:
+                    v = _lockup(dig(item, "richItemRenderer", "content", "lockupViewModel"))
+                    if v:
+                        out.append(dict(v, tab=tab))
+                elif "continuationItemRenderer" in item:
+                    token = dig(item, "continuationItemRenderer", "continuationEndpoint", "continuationCommand",
+                                "token")
+            pages += 1
+            if not token or (max_pages and pages >= max_pages):
+                return out
+            r = self.call("browse", {"continuation": token})
+
+    # -------------------------------------------------------------- video
+    def video(self, vid: str) -> Dict:
+        """Exact numbers from the watch page: views, likes, comments (see module notes)."""
+        r = self.call("next", {"videoId": vid})
+        primary = _first(r, "videoPrimaryInfoRenderer")
+        if not primary:
+            return {"id": vid, "available": False}
+        vc = dig(primary, "viewCount", "videoViewCountRenderer") or {}
+        views_text = _text(vc.get("viewCount"))
+        waiting = "wart" in views_text.lower()  # "123 Personen warten": premiere not started yet
+        views = parse_count(views_text)[0] if "aufruf" in views_text.lower() else None
+        like = _first(_first(r, "likeButtonViewModel") or {}, "accessibilityText") or ""
+        lm = re.search(r"\d[\d.]*", like)
+        comments_text = None
+        for panel in _walk(r, "engagementPanelSectionListRenderer"):
+            if panel.get("panelIdentifier") == "engagement-panel-comments-section":
+                comments_text = _text(dig(panel, "header", "engagementPanelTitleHeaderRenderer", "contextualInfo"))
+        comments, exact = parse_count(comments_text)
+        owner = dig(_first(r, "videoOwnerRenderer") or {}, "navigationEndpoint", "browseEndpoint", "browseId")
+        return {
+            "id": vid, "available": True, "title": _text(primary.get("title")),
+            "channel_id": owner, "published": parse_date(_text(primary.get("dateText"))),
+            "views": views, "likes": int(lm.group(0).replace(".", "")) if lm else None,
+            "comments": comments, "comments_exact": exact if comments is not None else False,
+            "live": bool(vc.get("isLive")), "upcoming": waiting,
+        }
+
+    def api_stats(self, ids: List[str]) -> Dict[str, Dict]:
+        """Exact statistics from the official YouTube Data API (needs YOUTUBE_API_KEY).
+        Errors never carry the key, the request or Google's message (it names the cloud project)."""
+        out: Dict[str, Dict] = {}
+        if not self.api_key:
+            return out
+        for i in range(0, len(ids), 50):
+            q = urllib.parse.urlencode({"part": "statistics", "id": ",".join(ids[i:i + 50]), "key": self.api_key})
+            try:
+                status, text = _request(DATA_API + "?" + q)
+            except (urllib.error.URLError, OSError):
+                raise YouTubeError("Nguồn số chính thức của YouTube không phản hồi")
+            if status != 200:
+                try:
+                    reason = json.loads(text)["error"]["errors"][0]["reason"]
+                except (ValueError, KeyError, IndexError, TypeError):
+                    reason = ""
+                raise YouTubeError("Nguồn số chính thức của YouTube lỗi HTTP %s%s"
+                                   % (status, " (%s)" % re.sub(r"[^A-Za-z]", "", reason) if reason else ""))
+            for item in json.loads(text).get("items") or []:
+                st = item.get("statistics") or {}
+                out[item["id"]] = {k: int(st[f]) for k, f in (("views", "viewCount"), ("likes", "likeCount"),
+                                                              ("comments", "commentCount")) if st.get(f)}
+        return out
+
+
+def _grid_items(r: Dict) -> List[Dict]:
+    for tab in dig(r, "contents", "twoColumnBrowseResultsRenderer", "tabs") or []:
+        grid = dig(tab, "tabRenderer", "content", "richGridRenderer")
+        if grid:
+            return grid.get("contents") or []
+    for action in r.get("onResponseReceivedActions") or []:
+        items = (action.get("appendContinuationItemsAction") or action.get("reloadContinuationItemsCommand")
+                 or {}).get("continuationItems")
+        if items:
+            return items
+    return []
+
+
+def _lockup(lv: Optional[Dict]) -> Optional[Dict]:
+    if not lv or not lv.get("contentId"):
+        return None
+    meta = dig(lv, "metadata", "lockupMetadataViewModel") or {}
+    badges = [b.get("text") for b in _walk(lv.get("contentImage") or {}, "thumbnailBadgeViewModel")]
+    duration = next((parse_duration(b) for b in badges if parse_duration(b)), None)
+    sources = dig(lv, "contentImage", "thumbnailViewModel", "image", "sources") or []
+    return {"id": lv["contentId"], "title": _text(meta.get("title")), "duration_s": duration,
+            "thumb": sources[0]["url"] if sources else None}
