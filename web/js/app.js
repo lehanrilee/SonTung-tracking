@@ -520,7 +520,7 @@ function pageDashboard() {
             <div><small>Followers</small><strong class="num">${fmt(m.followers)}</strong></div>
           </div>
         </div>
-        <figure class="intro-cutout"><img src="assets/tung-cutout-1.png" alt="${esc(m.name)}"></figure>
+        <figure class="intro-cutout"><img src="assets/tung-cutout-1.png" alt="${esc(m.name)}" width="517" height="689"></figure>
       </div>
     </div>
 
