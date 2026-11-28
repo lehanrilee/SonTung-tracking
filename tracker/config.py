@@ -46,7 +46,8 @@ def _peaks(raw: Dict) -> Dict:
         if date:
             datetime.fromisoformat(date)
         out[aid] = {"value": value, "date": date, "source": str(p.get("source") or "").strip() or "nhập tay",
-                    "url": str(p.get("url") or "").strip() or None}
+                    "url": str(p.get("url") or "").strip() or None,
+                    "when": str(p.get("when") or "").strip() or None}  # approximate time, e.g. "cuối 06/2026"
     return out
 
 

@@ -480,7 +480,7 @@ class App:
                 except ValueError:
                     mts = None
                 best = artist_row(a, int(m["value"]), mts, source=m.get("source") or "nhập tay",
-                                  source_url=m.get("url"), manual=True)
+                                  source_url=m.get("url"), when=m.get("when"), manual=True)
             if best:
                 peaks.append(best)
         peaks.sort(key=lambda r: -r["value"])

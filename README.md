@@ -95,7 +95,7 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 Đây cũng là cách tính của **app.artist.tools**: ngày 28/11/2026 cả hai cùng ra **965.338.200** stream cho Sơn Tùng M-TP (khớp từng đơn vị).
 
 - **"Đứng tên đầu"** = các bài mà nghệ sĩ được ghi tên **đầu tiên** trên Spotify.
-- **Peak monthly listeners** = số cao nhất trong: lịch sử 28 ngày (MusicMetricsVault), số website tự ghi nhận, và kỷ lục từ nguồn khác (`ml_peaks`, có ghi nguồn) — vì Spotify không công khai lịch sử monthly listeners.
+- **Peak monthly listeners** = số cao nhất trong: số đỉnh do [kworb.net](https://kworb.net/spotify/listeners.html) ghi nhận hằng ngày từ Spotify (từ 03/2023, lưu trong `ml_peaks`, đối chiếu Wayback Machine), lịch sử 28 ngày (MusicMetricsVault) và số website tự ghi nhận — vì Spotify không công khai lịch sử monthly listeners. Kỷ lục mới sau này được website tự ghi nhận.
 
 Website chỉ gửi rất ít yêu cầu và giãn cách đều.
 

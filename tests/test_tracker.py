@@ -170,12 +170,14 @@ class PublicSiteTest(unittest.TestCase):
         from tracker import config
         rival = "5HZtdKfC4xU0wvhEyYDWiY"
         cfg = {"settings": {"milestone_step": 5_000_000, "unknown": 1},
-               "ml_peaks": {"https://open.spotify.com/artist/%s" % self.main: {"value": "2.485.000", "date": "2024-01-31"}},
+               "ml_peaks": {"https://open.spotify.com/artist/%s" % self.main: {"value": "2.485.000", "when": "06/2026"}},
                "hide_rivals": [rival]}
         self.assertTrue(config.apply(self.app, cfg))
         s = self.app.settings()
         self.assertEqual(s["milestone_step"], 5_000_000)
         self.assertEqual(s["ml_peaks"][self.main]["value"], 2_485_000)
+        top = self.app.records({}, {})["ml_peak"][0]
+        self.assertEqual((top["artist_id"], top["value"], top["when"]), (self.main, 2_485_000, "06/2026"))
         self.assertEqual(self.app.db.artist(rival)["dismissed"], 1)
         self.assertEqual(config.apply(self.app, cfg), [])
 

@@ -961,12 +961,12 @@ async function pageRecords() {
       <div style="display:flex;gap:10px;align-items:center;min-width:0">${r.image ? `<img class="avatar" src="${esc(r.image)}" alt="" loading="lazy">` : ""}<div style="min-width:0"><div class="t">${esc(r.name)}</div><div class="s">${sub(r)}</div></div></div>
       <b class="num">${fmt(r[valueKey])}</b></div>`).join("")}</div>` : `<div class="empty">${emptyText}</div>`);
   const d = data || {};
-  const peakSub = (r) => `${r.ts ? (r.manual ? "ngày " + fmtDate(r.ts) : "đạt " + fmtDT(r.ts)) : "không rõ ngày"} · nguồn: ${r.source_url ? `<a class="src-link" href="${esc(r.source_url)}" target="_blank" rel="noopener">${esc(r.source)} ↗</a>` : esc(r.source)}`;
+  const peakSub = (r) => `${r.when ? "đạt " + esc(r.when) : r.ts ? (r.manual ? "ngày " + fmtDate(r.ts) : "đạt " + fmtDT(r.ts)) : "không rõ ngày"} · nguồn: ${r.source_url ? `<a class="src-link" href="${esc(r.source_url)}" target="_blank" rel="noopener">${esc(r.source)} ↗</a>` : esc(r.source)}`;
   const people = [S.state.main, ...S.state.rivals].filter(Boolean);
   const wait24 = "Chờ Spotify cập nhật lượt nghe (thường 1 lần/ngày) — sau đó bảng tự có số.";
   return `<section class="page">
     ${pageHead("Kỷ lục", "Vpop.", "Top 5 các chỉ số lớn nhất của Vpop trên Spotify — cập nhật liên tục, số chính xác tới từng đơn vị.", "photo-collage.jpg", "Những mảnh ghép")}
-    <p class="note">Spotify chỉ công bố số <b>hiện tại</b>. <b>Peak monthly listeners</b> = số cao nhất trong: lịch sử 28 ngày của MusicMetricsVault${d.ml_history_since ? ` (từ ${fmtDate(d.ml_history_since)})` : ""}, số app tự ghi nhận (từ ${fmtDT(d.since)}), và <b>kỷ lục ghi nhận từ nguồn khác</b> (VD artist.tools${STATIC ? ", có ghi rõ nguồn" : ", nhập ở ô bên dưới"}). <b>Stream 24h</b> tính từ các lần Spotify cập nhật kể từ khi app chạy.</p>
+    <p class="note">Spotify chỉ công bố số <b>hiện tại</b>. <b>Peak monthly listeners</b> = số cao nhất trong: số đỉnh do <b>kworb.net</b> ghi nhận hằng ngày từ Spotify (từ 03/2023, đối chiếu ảnh lưu trang Spotify trên Wayback Machine), lịch sử 28 ngày của MusicMetricsVault${d.ml_history_since ? ` (từ ${fmtDate(d.ml_history_since)})` : ""} và số app tự ghi nhận (từ ${fmtDT(d.since)})${STATIC ? "" : ", hoặc kỷ lục bạn nhập ở ô bên dưới"}. Thời điểm đạt đỉnh là ước tính theo tháng. <b>Stream 24h</b> tính từ các lần Spotify cập nhật kể từ khi app chạy.</p>
     <div class="grid g2" style="margin-top:18px">
       ${board("🎧 Top 5 Monthly Listeners hiện tại", d.ml_now, "value", (r) => `cập nhật ${fmtDT(r.ts)} · nguồn: Spotify`)}
       ${board("👑 Peak Monthly Listeners", d.ml_peak, "value", peakSub)}
@@ -985,7 +985,7 @@ async function pageRecords() {
       </div>
       <div class="row" style="margin-top:12px"><button class="btn" id="pkSave">Lưu kỷ lục</button><button class="btn ghost" id="pkClear">Xoá kỷ lục đã nhập</button><span class="faint" id="pkMsg" style="font-size:13px"></span></div>
     </div>`}
-    ${src([["Spotify (monthly listeners & playcount)", "https://open.spotify.com/"], ["MusicMetricsVault (lịch sử ML)", "https://www.musicmetricsvault.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}
+    ${src([["Spotify (monthly listeners & playcount)", "https://open.spotify.com/"], ["kworb.net (đỉnh monthly listeners)", "https://kworb.net/spotify/listeners.html"], ["MusicMetricsVault (lịch sử ML)", "https://www.musicmetricsvault.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}
   </section>`;
 }
 function afterRecords() {
