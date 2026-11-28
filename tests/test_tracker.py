@@ -194,5 +194,117 @@ class VaultTest(unittest.TestCase):
             vault.unseal(box, vault.new_key())
 
 
+class FakeSpotify:
+    """Catalogue whose listing depends on where the request comes from."""
+
+    def __init__(self, albums):
+        self.albums = albums  # album id -> tracks; a missing album fails to load
+        self.dates = {}       # album id -> release date
+        self.listing = []
+
+    def artist_releases(self, artist_id, include_appears_on=False):
+        return [{"id": i, "name": i, "type": "SINGLE", "date": self.dates.get(i, "2020-01-01"), "appears_on": False}
+                for i in self.listing]
+
+    def album_tracks(self, album_id):
+        from tracker.spotify import SpotifyError
+        if album_id not in self.albums:
+            raise SpotifyError("gone")
+        return {"id": album_id, "name": album_id, "type": "SINGLE"}, self.albums[album_id]
+
+
+class RegionCatalogTest(unittest.TestCase):
+    """Spotify lists a different catalogue per country: totals must not jump between them."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = DB(os.path.join(self.tmp.name, "t.db"))
+
+    def tearDown(self):
+        self.db.conn.close()
+        self.tmp.cleanup()
+
+    def test_release_listed_in_another_country_keeps_counting(self):
+        sp = FakeSpotify({"vn": [track("t1", "Song A", 1000, ME)], "us": [track("t2", "Song B", 500, ME)]})
+        engine = Engine(self.db, sp=sp, notifier=None, settings=lambda: dict(DEFAULT_SETTINGS))
+        self.db.upsert_artist(ME, name="me", role="pool", in_pool=1)
+        scan = lambda: engine.scan_artist(self.db.artist(ME), dict(DEFAULT_SETTINGS), "sig", store_tracks=False)
+        sp.listing = ["vn"]
+        scan()
+        sp.listing = ["us"]
+        scan()
+        self.assertEqual(self.db.artist(ME)["total"], 1500)
+        self.assertEqual([p[1] for p in self.db.points("a:" + ME, "total")], [1000, 1500])
+        del sp.albums["vn"]  # gone everywhere: dropped after three failed loads
+        for _ in range(3):
+            scan()
+        self.assertEqual(self.db.artist(ME)["total"], 500)
+        self.assertEqual([r["id"] for r in self.db.known_releases(ME)], ["us"])
+
+    def test_only_fresh_songs_are_announced_as_new(self):
+        from datetime import date
+
+        class Notes:
+            kinds = []
+
+            def alert(self, kind, *a, **k):
+                self.kinds.append(kind)
+
+        sp, notes = FakeSpotify({"a": [track("t1", "Old", 10, ME)]}), Notes()
+        s = dict(DEFAULT_SETTINGS, main_artist_id=ME, upcoming={})
+        engine = Engine(self.db, sp=sp, notifier=notes, settings=lambda: s)
+        self.db.upsert_artist(ME, name="me", role="main", in_pool=1)
+        scan = lambda: engine.scan_artist(self.db.artist(ME), s, "sig", store_tracks=True)
+        sp.listing = ["a"]
+        scan()
+        sp.albums.update(b=[track("t2", "Old song listed abroad", 5, ME)], c=[track("t3", "Brand new", 1, ME)])
+        sp.dates["c"] = date.today().isoformat()
+        sp.listing = ["a", "b", "c"]
+        scan()
+        self.assertEqual(notes.kinds, ["new_song"])
+
+    def test_old_database_restarts_totals_from_one_count(self):
+        path = os.path.join(self.tmp.name, "old.db")
+        old = DB(path)
+        old.upsert_artist(ME, name="me", role="rival", in_pool=1, total=12, signature="x")
+        old.upsert_track("t1", name="Song", album_id="alb1", album_type="SINGLE", playcount=12)
+        old.link_track(ME, "t1", "solo")
+        old.record("a:" + ME, "total", 10, 100)
+        old.record("a:" + ME, "total", 12, 200)
+        old.record("t:t1", "plays", 12, 100)
+        old.conn.execute("DROP TABLE releases")
+        old.conn.close()
+        db = DB(path)
+        self.assertEqual([r["id"] for r in db.known_releases(ME)], ["alb1"])
+        self.assertEqual(db.points("a:" + ME, "total"), [])
+        self.assertEqual(len(db.points("t:t1", "plays")), 1)
+        self.assertIsNone(db.artist(ME)["signature"])
+        db.record("a:" + ME, "total", 15, 300)
+        db.conn.close()
+        again = DB(path)
+        self.assertEqual(len(again.points("a:" + ME, "total")), 1)  # the one-off ran only once
+        again.conn.close()
+
+
+class SongDayGainTest(unittest.TestCase):
+    def setUp(self):
+        from tracker.app import App
+        self.tmp = tempfile.TemporaryDirectory()
+        self.app = App(self.tmp.name)
+
+    def tearDown(self):
+        self.app.db.conn.close()
+        self.tmp.cleanup()
+
+    def test_day_gain_is_streams_per_day_between_refreshes(self):
+        db, tid = self.app.db, "T" * 22
+        db.upsert_track(tid, name="Song", artists=[], playcount=3000)
+        view = lambda: self.app._track_view(db.track(tid), db.points("t:" + tid, "plays"), self.app.settings())
+        db.record("t:" + tid, "plays", 1000, 1_000_000)
+        self.assertIsNone(view()["day_gain"])  # no Spotify refresh seen yet
+        db.record("t:" + tid, "plays", 3000, 1_000_000 + 2 * 86400)  # a missed day: two days of streams
+        self.assertEqual(view()["day_gain"], 1000)
+
+
 if __name__ == "__main__":
     unittest.main()

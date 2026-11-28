@@ -160,16 +160,24 @@ class Engine:
         name = a["name"] or a["id"]
         # Own discography + releases they appear on, minus compilations: the same rule
         # app.artist.tools uses for "total Spotify streams".
-        releases = self.sp.artist_releases(a["id"], include_appears_on=True)
-        results, failed = self._fetch_releases(releases)
+        listed = self.sp.artist_releases(a["id"], include_appears_on=True)
+        results, failed = self._fetch_releases(listed)
         if failed:
             raise SpotifyError("Không đọc được %d/%d phát hành của %s — giữ số cũ, sẽ thử lại"
-                               % (len(failed), len(releases), name))
-        results = [(rel, tracks) for rel, tracks in results
+                               % (len(failed), len(listed), name))
+        # Spotify lists a slightly different catalogue in each country (the cloud runner is
+        # abroad), so keep counting every release ever seen for this artist: totals then never
+        # jump just because the request came from somewhere else.
+        listed_ids = {r["id"] for r in listed}
+        remembered = [r for r in self.db.known_releases(a["id"]) if r["id"] not in listed_ids]
+        extra, missed = self._fetch_releases(remembered)
+        ts = now()
+        self.db.save_releases(a["id"], listed, ts, loaded=[rel["id"] for rel, _ in extra],
+                              missed=[r["id"] for r in missed])
+        results = [(rel, tracks) for rel, tracks in results + extra
                    if not (rel.get("appears_on") and (rel.get("type") or "").upper() == "COMPILATION")]
         known = self.db.artist_track_ids(a["id"]) if store_tracks else ()
         recs, totals = build_catalog(a["id"], results, known)
-        ts = now()
         if a["total"] and totals["total"] < a["total"] * 0.99 and a["scan_state"] != "suspect":
             self.db.update_artist(a["id"], scan_state="suspect",
                                   last_error="Tổng stream giảm bất thường — sẽ kiểm tra lại ở lần sau")
@@ -213,6 +221,9 @@ class Engine:
         had_tracks = bool(self.db.artist_track_ids(a["id"]))
         up = dict(s.get("upcoming") or {})
         up_title = norm_title(up.get("title"))
+        # Only fresh releases are news: an old song can also show up for the first time when
+        # Spotify lists it in another country.
+        fresh = (date.today() - timedelta(days=30)).isoformat()
         for r in recs:
             existing = self.db.track(r["id"])
             self.db.upsert_track(
@@ -225,7 +236,7 @@ class Engine:
                 self.db.upsert_track(r["id"], last_change_at=ts)
             if not is_main:
                 continue
-            if existing is None and had_tracks:
+            if existing is None and had_tracks and (r["release_date"] or "") >= fresh:
                 self.notifier.alert("new_song", "info", "🎵 Bài mới của %s: %s" % (a["name"], r["name"]),
                                     "Đã tự động thêm vào danh sách theo dõi (%s)" % fmt_time(),
                                     dedupe="new:t:%s" % r["id"], artist_id=a["id"], track_id=r["id"])

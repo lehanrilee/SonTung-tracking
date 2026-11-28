@@ -90,6 +90,19 @@ CREATE TABLE IF NOT EXISTS top_tracks (
     PRIMARY KEY (artist_id, track_id)
 );
 
+-- Every release ever listed for an artist, in any country. Spotify shows a slightly different
+-- catalogue per country, so totals count the union of everything seen (see Engine.scan_artist).
+CREATE TABLE IF NOT EXISTS releases (
+    artist_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT, type TEXT, date TEXT, cover TEXT,
+    appears_on INTEGER NOT NULL DEFAULT 0,
+    first_seen_at INTEGER NOT NULL,
+    last_listed_at INTEGER,
+    misses INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (artist_id, id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_artist_tracks_track ON artist_tracks(track_id);
 CREATE INDEX IF NOT EXISTS idx_alerts_ts ON alerts(ts);
 """
@@ -114,6 +127,7 @@ class DB:
         self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=30)
         self.conn.row_factory = sqlite3.Row
         with self.lock:
+            tables = {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             self.conn.executescript(SCHEMA)
             cols = {r[1] for r in self.conn.execute("PRAGMA table_info(artists)").fetchall()}
             if "bio" not in cols:
@@ -122,6 +136,25 @@ class DB:
                 self.conn.execute("ALTER TABLE artists ADD COLUMN auto INTEGER NOT NULL DEFAULT 0")
             if "dismissed" not in cols:
                 self.conn.execute("ALTER TABLE artists ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0")
+            if "artists" in tables and "releases" not in tables:
+                self._start_union_catalogue()
+
+    def _start_union_catalogue(self) -> None:
+        """One-off for databases from before the ``releases`` table.
+
+        Their totals mix catalogues listed in different countries (local machine vs. cloud
+        runner), which shows up as fake jumps. Remember the release of every stored song, then
+        drop the total/lead history and force a recount so each artist restarts from one
+        consistent union count. Song playcounts are per recording and stay untouched.
+        """
+        with self.tx():
+            self.conn.execute(
+                "INSERT OR IGNORE INTO releases(artist_id, id, name, type, date, cover, appears_on, first_seen_at) "
+                "SELECT at.artist_id, t.album_id, t.album_name, t.album_type, t.release_date, t.cover, 0, ? "
+                "FROM artist_tracks at JOIN tracks t ON t.id = at.track_id WHERE t.album_id IS NOT NULL",
+                (now(),))
+            self.conn.execute("DELETE FROM series WHERE metric IN ('total', 'lead')")
+            self.conn.execute("UPDATE artists SET signature=NULL")
 
     # ------------------------------------------------------------- primitives
     def q(self, sql: str, args: Sequence = ()) -> List[Dict[str, Any]]:
@@ -205,6 +238,33 @@ class DB:
         with self.tx():
             self.conn.execute("DELETE FROM artists WHERE id=?", (artist_id,))
             self.conn.execute("DELETE FROM artist_tracks WHERE artist_id=?", (artist_id,))
+            self.conn.execute("DELETE FROM releases WHERE artist_id=?", (artist_id,))
+
+    # --------------------------------------------------------------- releases
+    def known_releases(self, artist_id: str) -> List[Dict[str, Any]]:
+        rows = self.q("SELECT id, name, type, date, cover, appears_on FROM releases WHERE artist_id=?", (artist_id,))
+        for r in rows:
+            r["appears_on"] = bool(r["appears_on"])
+        return rows
+
+    def save_releases(self, artist_id: str, listed: Iterable[Dict[str, Any]], ts: int,
+                      loaded: Iterable[str] = (), missed: Iterable[str] = ()) -> None:
+        """``listed``: releases Spotify lists right now. ``loaded``/``missed``: remembered releases
+        that are not listed here and did / did not load. Three misses in a row = gone for good."""
+        with self.tx():
+            for r in listed:
+                self.conn.execute(
+                    "INSERT INTO releases(artist_id, id, name, type, date, cover, appears_on, first_seen_at, "
+                    "last_listed_at, misses) VALUES(?,?,?,?,?,?,?,?,?,0) ON CONFLICT(artist_id, id) DO UPDATE SET "
+                    "name=excluded.name, type=excluded.type, date=excluded.date, cover=excluded.cover, "
+                    "appears_on=excluded.appears_on, last_listed_at=excluded.last_listed_at, misses=0",
+                    (artist_id, r["id"], r.get("name"), r.get("type"), r.get("date"), r.get("cover"),
+                     1 if r.get("appears_on") else 0, ts, ts))
+            for rid in loaded:
+                self.conn.execute("UPDATE releases SET misses=0 WHERE artist_id=? AND id=?", (artist_id, rid))
+            for rid in missed:
+                self.conn.execute("UPDATE releases SET misses=misses+1 WHERE artist_id=? AND id=?", (artist_id, rid))
+            self.conn.execute("DELETE FROM releases WHERE artist_id=? AND misses>=3", (artist_id,))
 
     # ----------------------------------------------------------------- series
     def last_point(self, entity: str, metric: str) -> Optional[Dict[str, Any]]:

@@ -92,7 +92,11 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 - **không** tính album tổng hợp "Various Artists";
 - bài trùng ở nhiều phát hành chỉ tính 1 lần.
 
-Đây cũng là cách tính của **app.artist.tools**: ngày 28/11/2026 cả hai cùng ra **965.338.200** stream cho Sơn Tùng M-TP (khớp từng đơn vị).
+Spotify liệt kê danh sách phát hành hơi khác nhau theo quốc gia (máy cập nhật trên GitHub đặt ở nước ngoài), nên website **ghi nhớ mọi phát hành từng thấy** và luôn cộng đủ — tổng stream không nhảy lên/xuống theo nơi gửi yêu cầu.
+
+Đây cũng là cách tính của **app.artist.tools**: ngày 28/11/2026 cả hai cùng ra **965.338.200** stream cho Sơn Tùng M-TP (khớp từng đơn vị; đếm từ Việt Nam hay từ Mỹ đều ra đúng số này).
+
+- **"Tăng 1 ngày"** (mục *Tăng mạnh*) = số stream một bài tăng giữa 2 lần Spotify cập nhật liền nhau (~1 lần/ngày), quy về 1 ngày. Cần ít nhất 1 lần Spotify cập nhật sau khi bắt đầu theo dõi mới có số.
 
 - **"Đứng tên đầu"** = các bài mà nghệ sĩ được ghi tên **đầu tiên** trên Spotify.
 - **Peak monthly listeners** = số cao nhất trong: số đỉnh do [kworb.net](https://kworb.net/spotify/listeners.html) ghi nhận hằng ngày từ Spotify (từ 03/2023, lưu trong `ml_peaks`, đối chiếu Wayback Machine), lịch sử 28 ngày (MusicMetricsVault) và số website tự ghi nhận — vì Spotify không công khai lịch sử monthly listeners. Kỷ lục mới sau này được website tự ghi nhận.
@@ -129,4 +133,4 @@ Dữ liệu được lấy từ các trang công khai. Website **không** liên 
 
 ---
 
-© 2026 SƠN TÙNG M-TP's DATA TRACKING. All rights reserved. · Credit: **@rilee_lhyqt** (Lê Hân)
+© 2026 SƠN TÙNG M-TP's DATA TRACKING. All rights reserved. · by **@rilee_lhyqt** (Lê Hân)

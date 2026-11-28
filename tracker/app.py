@@ -125,6 +125,8 @@ class App:
     def _track_view(self, r: Dict, pts, s: Dict) -> Dict:
         pc = r.get("playcount")
         lc = last_change(pts)
+        # Streams gained between the two latest Spotify refreshes, normalised to one day.
+        daily = per_day_series(pts)
         week_ago = now() - 7 * 86400
         v7 = value_at(pts, week_ago) if pts and pts[0][0] <= week_ago else None
         step = self._song_step(s, pc, bool(r.get("pinned")), r.get("release_date"))
@@ -136,6 +138,7 @@ class App:
             "playcount": pc, "pinned": bool(r.get("pinned")), "role": r.get("role"),
             "aliases": json.loads(r.get("aliases") or "[]"),
             "last_delta": lc[0] if lc else None, "last_delta_at": lc[1] if lc else None,
+            "day_gain": daily[-1][1] if daily else None, "day_gain_at": daily[-1][0] if daily else None,
             "delta_7d": (pc - v7) if pc is not None and v7 is not None else None,
             "rate": daily_rate(pts), "step": step, "next_milestone": nm, "to_next": nm - (pc or 0),
             "first_seen_at": pts[0][0] if pts else None,
