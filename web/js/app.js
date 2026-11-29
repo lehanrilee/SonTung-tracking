@@ -591,7 +591,7 @@ function pageDashboard() {
     ["Người theo dõi", `<b class="num">${fmt(m.followers)}</b>`],
     [`Tới mốc ${fmt(m.target)}`, `còn <b class="num">${fmt(m.to_target)}</b> · đã đạt <b>${pct(m.progress)}</b>`],
     ["Tăng mỗi ngày", isNum(m.rate)
-      ? `≈ <b class="num">${fmt(m.rate)}</b> stream/ngày · dự kiến chạm ${fmt(m.target)} ~<b>${fmtDate(m.eta_at)}</b>`
+      ? `≈ <b class="num">${fmt(m.rate)}</b> stream/ngày<br>Dự kiến chạm ${fmt(m.target)} ~<b>${fmtDate(m.eta_at)}</b>`
       : `<span class="faint">số stream Tùng tăng thêm mỗi ngày — sẽ có sau lần Spotify cập nhật lượt nghe kế tiếp (~1 lần/ngày)</span>`],
   ] : [];
   const summary = counted
