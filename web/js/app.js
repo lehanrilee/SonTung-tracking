@@ -1411,7 +1411,7 @@ function afterRecords() {
 async function pageViberate() {
   const v = await api("/api/viberate");
   return `<section class="page">
-    ${pageHead("Viberate", "Top 10.", `Top Artists From Vietnam · chỉ số <b>Viberate Popularity</b> (số chính xác) · lấy lúc <b>${fmtDT(v.fetched_at)}</b>.`, "photo-red.jpg", "Đỏ rực")}
+    ${pageHead("Viberate", "Top 10.", `Top Artist from Vietnam - chỉ số <b>Viberate Popularity</b><br>Cập nhật mới nhất lúc <b>${fmtDT(v.fetched_at)}</b>`, "photo-red.jpg", "Đỏ rực")}
     <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th><th>Thể loại</th><th class="r">Viberate Popularity</th><th class="r">Thay đổi</th><th class="r">Cách #1</th></tr></thead>
     <tbody>${v.rows.map((r) => `<tr ${r.is_main ? 'style="background:var(--red-soft)"' : ""}>
       <td><span class="rank ${r.rank <= 3 ? "top" : ""}">${r.rank}</span></td>
