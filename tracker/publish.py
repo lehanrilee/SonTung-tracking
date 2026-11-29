@@ -156,7 +156,8 @@ def export_site(app: App, out: str, private_key: Optional[str] = None) -> int:
     dump("alerts.json", {"alerts": alerts, "unseen": 0})
 
     track_ids = {t["id"] for t in songs["songs"] + songs["pinned"]}
-    track_ids |= {r["track_id"] for key in ("songs_total", "songs_24h", "songs_24h_record") for r in records[key]}
+    track_ids |= {r["track_id"] for key in ("songs_total", "songs_24h", "songs_peak24") for r in records[key]
+                  if r.get("track_id")}
     if state.get("upcoming") and state["upcoming"].get("track"):
         track_ids.add(state["upcoming"]["track"]["id"])
     for tid in sorted(track_ids):

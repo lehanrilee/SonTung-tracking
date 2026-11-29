@@ -12,7 +12,7 @@ Mọi con số đều **chính xác tới từng đơn vị** (không làm tròn
 - **So sánh**: biểu đồ tổng stream, monthly listeners, followers của Sơn Tùng M-TP và Top 10 Vpop (theo số mới nhất), diễn biến theo thời gian.
 - **Bài hát**: mọi bài của Tùng trên Spotify, lượt tăng, mốc kế tiếp; tự phát hiện bài mới; đếm ngược tới **SUPERCAR** (20:00 03/12/2026).
 - **YouTube**: kênh *Sơn Tùng M-TP Official* — subscribers YouTube công bố và mốc kế tiếp, bộ đếm subscribers trực tiếp (ước tính của Livecounts.io), tổng lượt xem (không tính Shorts) kèm mốc kế tiếp, từng MV với lượt xem, lượt thích, bình luận (số đầy đủ), tăng trong 24h, mốc kế tiếp; tự phát hiện MV mới (SUPERCAR được ghim và đếm mỗi ~15 phút).
-- **Top Vpop**, **Kỷ lục** (monthly listeners hiện tại/peak, bài hát và nghệ sĩ nhiều stream nhất, stream 24h), **Viberate Top 10**.
+- **Top Vpop**, **Kỷ lục** (monthly listeners hiện tại/peak, bài hát và nghệ sĩ nhiều stream nhất, stream 24h qua, Peak 24h stream kèm ngày đạt đỉnh), **Viberate Top 10**.
 - **Thông báo**: chỉ các mốc của **Sơn Tùng M-TP** (mỗi +10.000.000 tổng stream, mốc từng bài, bài mới lên Spotify, mốc 1 tỷ; YouTube: mỗi +10.000.000 view một MV, mốc subscribers, mỗi +100.000.000 tổng view, MV mới).
 - Giao diện đen–đỏ, Dark/Light, dùng tốt trên điện thoại (thêm vào màn hình chính như một app), tải CSV lịch sử.
 
@@ -96,6 +96,7 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 | Viberate Popularity (Top 10 Việt Nam) | [Viberate](https://www.viberate.com/music-charts/top-artists-from-vietnam/) | 6 giờ/lần |
 | YouTube: lượt xem, lượt thích, bình luận từng MV; subscribers | **YouTube** (trang video công khai; bình luận trên 1 triệu từ YouTube Data API) | ~15 phút/lần; cả kênh 3 giờ/lần |
 | Subscribers trực tiếp (**ước tính**) | [Livecounts.io](https://livecounts.io/youtube-live-subscriber-counter/UClyA28-01x4z60eWQ2kiNbA) (khung nhúng chính thức, chạy trong trình duyệt người xem) | ~5 giây/lần |
+| Peak 24h stream (stream cao nhất 1 ngày tại Việt Nam) | [kworb.net](https://kworb.net/spotify/country/vn_daily_totals.html) (bản sao bảng xếp hạng Spotify Top 200 Việt Nam hằng ngày); ngày đạt đỉnh của các kỷ lục cũ tra trên [Spotify Charts](https://charts.spotify.com/charts/view/regional-vn-daily/latest) | 3 giờ/lần (bảng xếp hạng ra 1 lần/ngày) |
 
 **YouTube**:
 - lượt xem, lượt thích, bình luận là **số đầy đủ** đọc từ trang video (tiếng Đức, vì YouTube tiếng Anh/Việt rút gọn bình luận thành "217K");
@@ -116,6 +117,7 @@ Spotify liệt kê danh sách phát hành hơi khác nhau theo quốc gia (máy 
 
 - **"Đứng tên đầu"** = các bài mà nghệ sĩ được ghi tên **đầu tiên** trên Spotify.
 - **Peak monthly listeners** = số cao nhất trong: số đỉnh do [kworb.net](https://kworb.net/spotify/listeners.html) ghi nhận hằng ngày từ Spotify (từ 03/2023, lưu trong `ml_peaks`, đối chiếu Wayback Machine), lịch sử 28 ngày (MusicMetricsVault) và số website tự ghi nhận — vì Spotify không công khai lịch sử monthly listeners. Kỷ lục mới sau này được website tự ghi nhận.
+- **Peak 24h stream** = số stream cao nhất mà một bài từng đạt **trong 1 ngày tại Việt Nam**, theo bảng xếp hạng Spotify Top 200 Việt Nam hằng ngày (cột *PkStreams* của kworb.net, từ 03/2018). Chỉ tính bài **Vpop**: nghệ sĩ đứng tên đầu nằm trong danh sách theo dõi của website, hoặc có thành phố nghe nhiều nhất trên Spotify ở Việt Nam. **Ngày đạt đỉnh**: kỷ lục lập trước khi website theo dõi được tra một lần trên Spotify Charts (lưu trong `VN_PEAK_DATES`, `tracker/seeds.py`; VD *Đừng Làm Trái Tim Anh Đau* đạt 689.902 ngày 10/06/2024); kỷ lục mới (VD SUPERCAR) được ghi đúng ngày từ bảng 30 ngày gần nhất của kworb.
 
 Website chỉ gửi rất ít yêu cầu và giãn cách đều.
 
@@ -126,6 +128,7 @@ config/tracking.json   cấu hình của chủ web
 tracker/               backend (Python thuần)
   spotify.py           đọc dữ liệu Spotify
   youtube.py           đọc dữ liệu YouTube, nhận diện MV
+  kworb.py             bảng xếp hạng Spotify Việt Nam (Peak 24h stream)
   catalog.py           gộp bài trùng, tính tổng stream
   engine.py            vòng cập nhật, mốc, thông báo
   publish.py           cập nhật 1 lần + dựng website tĩnh (bản public)

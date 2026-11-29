@@ -16,10 +16,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import mmv, viberate
+from . import kworb, mmv, viberate
 from .analytics import ZONE_LABEL, ZONE_RANK, classify_gap, crossed_milestones
 from .catalog import build_catalog
-from .seeds import RIVAL_COLORS
+from .seeds import RIVAL_COLORS, VN_PEAK_DATES
 from .spotify import SpotifyClient, SpotifyError, overview_signature
 from .util import norm_title, now
 from .youtube import YouTubeError, classify, song_keys, song_name, video_id
@@ -28,6 +28,8 @@ POOL_CHECK_SECONDS = 3600          # leaderboard-only artists: overview at most 
 POOL_BUDGET_SECONDS = 150          # max pool work per cycle (keeps request rate gentle)
 YT_FULL_SECONDS = 3 * 3600         # whole channel (exact views of every long video) every 3 hours
 YT_NEW_DAYS = 120                  # newer MVs under 10M views get +1M milestones
+PEAKS_SECONDS = 3 * 3600           # Spotify's Vietnam daily chart (via kworb) changes once a day
+PEAKS_KEEP = 5                     # Vpop songs on the Peak 24h stream board
 
 
 def fmt_num(n: Optional[int]) -> str:
@@ -124,6 +126,7 @@ class Engine:
                 errors.append(str(e))
                 self.db.set_setting("yt_error", str(e))
             self._check_viberate(s, force)
+            self._check_peaks(force)
             self._check_mmv(s)
             self._check_pool(s, force)
             self.evaluate(s)
@@ -551,6 +554,68 @@ class Engine:
             self.db.record("v:%s" % r["slug"], "viberate", r["popularity"], ts)
         self.db.save_viberate(ts, chart["rows"])
         self.db.set_setting("viberate_updated_at", chart.get("updated_at"))
+
+    # ------------------------------------------------------- peak 24h stream
+    def _check_peaks(self, force: bool) -> None:
+        """Peak 24h stream: the most streams each Vpop song ever got in Vietnam in one day (Spotify's daily
+        Top 200, via kworb), with the day it happened."""
+        state = self.db.get_setting("vn_peaks", {}) or {}
+        if not force and now() - int(state.get("checked_at") or 0) < PEAKS_SECONDS:
+            return
+        self._status(message="Đang lấy kỷ lục stream 1 ngày tại Việt Nam…")
+        try:
+            chart_to, rows = kworb.fetch_totals()
+        except Exception as e:  # optional source: never break tracking
+            self.status["last_error"] = "kworb: %s" % e
+            self.db.set_setting("vn_peaks", dict(state, checked_at=now() - PEAKS_SECONDS + 1800))  # retry in 30 min
+            return
+        # Vpop = the song's lead artist is tracked here or is most listened to in a Vietnamese city.
+        vpop = {a["id"] for a in self.db.artists() if a["in_pool"] or a["role"] in ("main", "rival")}
+        country = dict(self.db.get_setting("artist_country", {}) or {})
+        picked = []
+        for r in sorted(rows, key=lambda r: -r["peak"]):
+            lead = r["artists"][0]["id"] if r["artists"] else None
+            if lead and lead not in vpop and lead not in country:
+                try:
+                    cities = self.sp.artist_overview(lead)["top_cities"]
+                except SpotifyError:
+                    continue
+                country[lead] = cities[0]["country"] if cities else None
+            if lead and (lead in vpop or country.get(lead) == "VN"):
+                picked.append(r)
+                if len(picked) >= PEAKS_KEEP:
+                    break
+        self.db.set_setting("artist_country", country)
+        before = {r["track_id"]: r for r in state.get("rows") or []}
+        out = []
+        for r in picked:
+            old = before.get(r["track_id"]) or {}
+            row = dict(r, date=old.get("date") if old.get("peak") == r["peak"] else None,
+                       **{k: old.get(k) for k in ("cover", "release", "artist_names")})
+            if not row["date"]:
+                row["date"] = self._peak_day(r)
+            if not row["cover"]:
+                try:
+                    t = self.sp.track(r["track_id"])
+                    row.update(cover=t["album"]["cover"], release=t["album"]["date"],
+                               artist_names=", ".join(a["name"] for a in t["artists"]))
+                except SpotifyError:
+                    pass
+            out.append(row)
+        self.db.set_setting("vn_peaks", {"checked_at": now(), "chart_to": chart_to, "rows": out})
+
+    @staticmethod
+    def _peak_day(r: Dict) -> Optional[str]:
+        """Day of a song's Peak 24h: from Spotify Charts for records set before tracking began, otherwise the
+        day in kworb's last ~30 days with exactly that many streams."""
+        known = VN_PEAK_DATES.get(r["track_id"])
+        if known and known[1] == r["peak"]:
+            return known[0]
+        try:
+            return next((day for day, streams in reversed(kworb.fetch_track_daily(r["track_id"]))
+                         if streams == r["peak"]), None)
+        except Exception:
+            return None
 
     # ------------------------------------------------------------------ zones
     def _auto_rivals(self, s: Dict, basis: str, main: Dict) -> None:

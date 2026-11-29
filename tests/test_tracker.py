@@ -408,6 +408,83 @@ class RegionCatalogTest(unittest.TestCase):
         again.conn.close()
 
 
+class PeakStreamTest(unittest.TestCase):
+    """Peak 24h stream: highest one-day streams in Vietnam per Vpop song, dated."""
+
+    TOTALS = """<p>Covers charts from 2018/03/14 to 2026/11/27. Totals do not include time spent outside the daily chart.</p>
+<table><tbody>
+<tr> <td class="text mp"><div><a href="../artist/KPOPKPOPKPOPKPOPKPOP00.html">Idol</a> - <a href="../track/KSONGKSONGKSONGKSONG00.html">Hit</a></div></td> <td>99</td> <td>9</td> <td>1</td><td class="np mini text">(x5)</td> <td>1,245,518</td> <td>9,999,999</td></tr>
+<tr> <td class="text mp"><div><a href="../artist/%s.html">S&#417;n T&#249;ng</a> - <a href="../track/OLDOLDOLDOLDOLDOLDOLD0.html">Old record</a></div></td> <td>903</td> <td>50</td> <td>1</td><td class="np mini text">(x9)</td> <td>689,902</td> <td>64,625,806</td></tr>
+<tr> <td class="text mp"><div><a href="../artist/VNVNVNVNVNVNVNVNVNVN00.html">Hngle</a> - <a href="../track/NEWNEWNEWNEWNEWNEWNEW0.html">T&#236;m Em</a></div></td> <td>162</td> <td>80</td> <td>1</td><td class="np mini text">(x82)</td> <td>%s</td> <td>30,668,456</td></tr>
+</tbody></table>"""
+    DAILY = """<div class="daily">
+<table><tr><th>Date</th>
+<th>VN</th>
+</tr>
+<tr class="s tot"><td>Total</td><td>30,668,456</td></tr>
+<tr><td>2026/11/26</td><td><span class="p">2</span><span class="b"> (</span><span class="s">391,108</span><span class="b">)</span></td></tr>
+<tr><td>2026/11/27</td><td><span class="p">1</span><span class="b"> (</span><span class="s">400,001</span><span class="b">)</span></td></tr>
+</table>
+</div>"""
+
+    class Sp:
+        request_count = 0
+
+        def __init__(self):
+            self.looked_up = []
+
+        def artist_overview(self, artist_id):
+            self.looked_up.append(artist_id)
+            return {"top_cities": [{"city": "Ho Chi Minh City" if artist_id.startswith("VN") else "Seoul",
+                                    "country": "VN" if artist_id.startswith("VN") else "KR"}]}
+
+        def track(self, track_id):
+            return {"artists": [{"id": "x", "name": "Hngle"}, {"id": "y", "name": "Bảo Anh"}],
+                    "album": {"cover": "c.jpg", "date": "2026-06-18"}}
+
+    class Notes:
+        def broadcast(self, *a):
+            pass
+
+    def setUp(self):
+        from tracker.app import App
+        self.tmp = tempfile.TemporaryDirectory()
+        self.app = App(self.tmp.name)
+        self.db = self.app.db
+        self.db.upsert_artist(ME, name="Sơn Tùng", role="main", in_pool=1)
+        self.sp = self.Sp()
+        self.engine = Engine(self.db, sp=self.sp, notifier=self.Notes(), settings=lambda: dict(DEFAULT_SETTINGS))
+
+    def tearDown(self):
+        self.db.conn.close()
+        self.tmp.cleanup()
+
+    def check(self, peak):
+        from unittest import mock
+        from tracker import kworb
+        page = self.TOTALS % (ME, "{:,}".format(peak))
+        with mock.patch.object(kworb, "_get", side_effect=lambda url: page if "totals" in url else self.DAILY), \
+                mock.patch.dict("tracker.engine.VN_PEAK_DATES", {"OLDOLDOLDOLDOLDOLDOLD0": ("2024-06-10", 689902)}):
+            self.engine._check_peaks(force=True)
+        return {r["track_id"]: r for r in self.db.get_setting("vn_peaks")["rows"]}
+
+    def test_vpop_songs_with_the_day_of_their_peak(self):
+        rows = self.check(391108)
+        self.assertEqual(list(rows), ["OLDOLDOLDOLDOLDOLDOLD0", "NEWNEWNEWNEWNEWNEWNEW0"])  # the K-pop hit is left out
+        self.assertEqual(rows["OLDOLDOLDOLDOLDOLDOLD0"]["date"], "2024-06-10")  # set before tracking: Spotify Charts
+        self.assertEqual(rows["NEWNEWNEWNEWNEWNEWNEW0"]["date"], "2026-11-26")  # day with exactly that many streams
+        self.assertEqual(rows["NEWNEWNEWNEWNEWNEWNEW0"]["artist_names"], "Hngle, Bảo Anh")
+        self.assertEqual(self.sp.looked_up, ["KPOPKPOPKPOPKPOPKPOP00", "VNVNVNVNVNVNVNVNVNVN00"])
+        self.check(391108)
+        self.assertEqual(len(self.sp.looked_up), 2)  # an artist's country is looked up once
+        self.assertEqual(self.check(400001)["NEWNEWNEWNEWNEWNEWNEW0"]["date"], "2026-11-27")  # new record, new day
+        self.db.upsert_track("OLDOLDOLDOLDOLDOLDOLD0", name="Old record", artists=[], playcount=1)
+        board = self.app.records({}, {})["songs_peak24"]
+        self.assertEqual([(r["value"], r["date"]) for r in board], [(689902, "2024-06-10"), (400001, "2026-11-27")])
+        self.assertEqual(board[0]["track_id"], "OLDOLDOLDOLDOLDOLDOLD0")  # tracked here: opens the song details
+        self.assertNotIn("track_id", board[1])
+
+
 class SongDayGainTest(unittest.TestCase):
     def setUp(self):
         from tracker.app import App

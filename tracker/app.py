@@ -11,7 +11,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
-from . import mmv
+from . import kworb, mmv
 from .analytics import (classify_gap, daily_gains, daily_rate, eta_days, gain_24h, last_change, next_milestone,
                         overtake_days, per_day_series, value_at)
 from .db import DB
@@ -537,7 +537,7 @@ class App:
         ml_now = sorted([a for a in people if a["monthly_listeners"]], key=lambda a: -a["monthly_listeners"])[:5]
         ml_pts = self.db.points_many(["a:" + a["id"] for a in people], "ml")
         manual = s.get("ml_peaks") or {}
-        peaks = []
+        peaks_ml = []
         for ent, pts in ml_pts.items():
             a = by_id[ent[2:]]
             best = None
@@ -556,8 +556,8 @@ class App:
                 best = artist_row(a, int(m["value"]), mts, source=m.get("source") or "nhập tay",
                                   source_url=m.get("url"), when=m.get("when"), manual=True)
             if best:
-                peaks.append(best)
-        peaks.sort(key=lambda r: -r["value"])
+                peaks_ml.append(best)
+        peaks_ml.sort(key=lambda r: -r["value"])
         totals = sorted([a for a in people if a[basis]], key=lambda a: -a[basis])[:5]
 
         tracks = self.db.record_tracks()
@@ -573,25 +573,46 @@ class App:
                           "value": t["playcount"], "ts": t["last_checked_at"],
                           "daily": per_day_series(plays.get("t:" + t["id"], []))})
         recent_cut = now() - 36 * 3600
-        last24, record24 = [], []
+        last24 = []
         for sg in songs:
-            if sg["daily"]:
+            if sg["daily"] and sg["daily"][-1][0] >= recent_cut:
                 t_last, v_last = sg["daily"][-1]
-                if t_last >= recent_cut:
-                    last24.append(dict(sg, value=v_last, ts=t_last))
-                t_best, v_best = max(sg["daily"], key=lambda p: (p[1], -p[0]))
-                record24.append(dict(sg, value=v_best, ts=t_best))
+                last24.append(dict(sg, value=v_last, ts=t_last))
         strip = lambda rows: [{k: v for k, v in r.items() if k != "daily"} for r in rows]
         mmv_since = self.db.q1("SELECT MIN(ts) AS ts FROM series WHERE metric='ml' AND kind='backfill'")
+        peaks = self.db.get_setting("vn_peaks", {}) or {}
+        # kworb may list another release of a song tracked here: match on lead artist + title as well
+        by_title = {}
+        for t in tracks:
+            for a in json.loads(t["artists"] or "[]"):
+                key = (a["id"], norm_title(t["name"]))
+                cur = by_title.get(key)
+                if cur is None or (t["playcount"] or 0) > (cur["playcount"] or 0):
+                    by_title[key] = t
+
+        def tracked_id(r):
+            if self.db.track(r["track_id"]):
+                return r["track_id"]
+            t = by_title.get((r["artists"][0]["id"] if r["artists"] else None, norm_title(r["title"])))
+            return t["id"] if t else None
+
+        peak24 = []
+        for r in peaks.get("rows") or []:
+            tid = tracked_id(r)
+            peak24.append(dict({"name": r["title"], "image": r.get("cover"), "value": r["peak"], "date": r.get("date"),
+                                "artist_names": r.get("artist_names") or ", ".join(a["name"] for a in r["artists"]),
+                                "release": r.get("release"), "source_url": kworb.TRACK_URL % r["track_id"]},
+                               **({"track_id": tid} if tid else {})))  # only songs tracked here open details
         return {
             "since": self.db.first_ts(),
             "ml_history_since": mmv_since["ts"] if mmv_since else None,
             "ml_now": [artist_row(a, a["monthly_listeners"], a["last_checked_at"]) for a in ml_now],
-            "ml_peak": peaks[:5],
+            "ml_peak": peaks_ml[:5],
             "artists_total": [artist_row(a, a[basis], a["last_scan_at"], track_count=a["track_count"]) for a in totals],
             "songs_total": strip(songs[:5]),
             "songs_24h": strip(sorted(last24, key=lambda r: -r["value"])[:5]),
-            "songs_24h_record": strip(sorted(record24, key=lambda r: -r["value"])[:5]),
+            "songs_peak24": peak24,
+            "peak24_chart_to": peaks.get("chart_to"),
         }
 
     def viberate(self, params: Dict, body: Dict) -> Dict:

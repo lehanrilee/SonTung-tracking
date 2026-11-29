@@ -1350,14 +1350,14 @@ async function pageRecords() {
   const wait24 = "Chờ Spotify cập nhật lượt nghe (thường 1 lần/ngày) — sau đó bảng tự có số.";
   return `<section class="page">
     ${pageHead("Kỷ lục", "Vpop.", "Top 5 các chỉ số lớn nhất của Vpop trên Spotify — cập nhật liên tục, số chính xác tới từng đơn vị.", "photo-collage.jpg", "Những mảnh ghép")}
-    <p class="note">Spotify chỉ công bố số <b>hiện tại</b>. <b>Peak monthly listeners</b> = số cao nhất trong: số đỉnh do <b>kworb.net</b> ghi nhận hằng ngày từ Spotify (từ 03/2023, đối chiếu ảnh lưu trang Spotify trên Wayback Machine), lịch sử 28 ngày của MusicMetricsVault${d.ml_history_since ? ` (từ ${fmtDate(d.ml_history_since)})` : ""} và số app tự ghi nhận (từ ${fmtDT(d.since)})${STATIC ? "" : ", hoặc kỷ lục bạn nhập ở ô bên dưới"}. Thời điểm đạt đỉnh là ước tính theo tháng. <b>Stream 24h</b> tính từ các lần Spotify cập nhật kể từ khi app chạy.</p>
+    <p class="note">Spotify chỉ công bố số <b>hiện tại</b>. <b>Peak monthly listeners</b> = số cao nhất trong: số đỉnh do <b>kworb.net</b> ghi nhận hằng ngày từ Spotify (từ 03/2023, đối chiếu ảnh lưu trang Spotify trên Wayback Machine), lịch sử 28 ngày của MusicMetricsVault${d.ml_history_since ? ` (từ ${fmtDate(d.ml_history_since)})` : ""} và số app tự ghi nhận (từ ${fmtDT(d.since)})${STATIC ? "" : ", hoặc kỷ lục bạn nhập ở ô bên dưới"}. Thời điểm đạt đỉnh là ước tính theo tháng. <b>Stream 24h qua</b> tính từ các lần Spotify cập nhật kể từ khi app chạy. <b>Peak 24h stream</b> = số stream cao nhất mà mỗi bài Vpop từng đạt trong 1 ngày tại Việt Nam, theo bảng xếp hạng Spotify Top 200 Việt Nam hằng ngày${d.peak24_chart_to ? ` (tới ngày ${isoDate(d.peak24_chart_to)})` : ""}, kèm ngày đạt đỉnh.</p>
     <div class="grid g2" style="margin-top:18px">
       ${board("🎧 Top 5 Monthly Listeners hiện tại", d.ml_now, "value", (r) => [`${lbl("cập nhật")}${fmtDT(r.ts)}`, srcLine("Spotify", spotifyArtist(r.artist_id))])}
       ${board("👑 Peak Monthly Listeners", d.ml_peak, "value", peakSub)}
       ${board("🔥 Nghệ sĩ nhiều stream nhất", d.artists_total, "value", (r) => [`${fmt(r.track_count)} bài trên Spotify`, `${lbl("đếm lúc")}${fmtDT(r.ts)}`])}
       ${board("💿 Bài hát nhiều stream nhất Spotify", d.songs_total, "value", (r) => [esc(r.artist_names || ""), `${lbl("cập nhật")}${fmtDT(r.ts)}`])}
       ${board("⚡ Stream cao nhất trong 24h qua", d.songs_24h, "value", (r) => [esc(r.artist_names || ""), `${lbl("cập nhật")}${fmtDT(r.ts)}`], wait24)}
-      ${board("🏆 Kỷ lục stream 1 ngày (24h)", d.songs_24h_record, "value", (r) => [esc(r.artist_names || ""), `ngày ${fmtDate(r.ts)}`], wait24)}
+      ${board("🏆 Peak 24h stream", d.songs_peak24, "value", (r) => [esc(r.artist_names || ""), r.date ? `${lbl("đạt đỉnh")}ngày ${isoDate(r.date)}` : `<span class="faint">chưa rõ ngày đạt đỉnh</span>`], "Đang lấy kỷ lục từ bảng xếp hạng Spotify Việt Nam…")}
     </div>
     ${STATIC ? "" : `<div class="card" style="margin-top:18px">
       <h3 class="card-title">Nhập kỷ lục monthly listeners từ nguồn khác</h3>
@@ -1369,7 +1369,7 @@ async function pageRecords() {
       </div>
       <div class="row" style="margin-top:12px"><button class="btn" id="pkSave">Lưu kỷ lục</button><button class="btn ghost" id="pkClear">Xoá kỷ lục đã nhập</button><span class="faint" id="pkMsg" style="font-size:13px"></span></div>
     </div>`}
-    ${src([["Spotify (monthly listeners & playcount)", "https://open.spotify.com/"], ["kworb.net (đỉnh monthly listeners)", "https://kworb.net/spotify/listeners.html"], ["MusicMetricsVault (lịch sử ML)", "https://www.musicmetricsvault.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}
+    ${src([["Spotify (monthly listeners & playcount)", "https://open.spotify.com/"], ["kworb.net (đỉnh monthly listeners)", "https://kworb.net/spotify/listeners.html"], ["MusicMetricsVault (lịch sử ML)", "https://www.musicmetricsvault.com/"], ["Spotify Charts Việt Nam (Peak 24h)", "https://charts.spotify.com/charts/view/regional-vn-daily/latest"], ["kworb.net (Peak 24h)", "https://kworb.net/spotify/country/vn_daily_totals.html"], ["Đối chiếu: app.artist.tools", artistTools()]])}
   </section>`;
 }
 function afterRecords() {

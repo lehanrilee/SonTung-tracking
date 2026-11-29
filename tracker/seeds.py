@@ -106,6 +106,19 @@ VPOP_POOL = DEFAULT_RIVALS + [
 ]
 SEED_VERSION = 4
 
+# "Peak 24h stream" days of records set before the app read Spotify's Vietnam daily chart, looked up once on
+# Spotify Charts (Top Songs Vietnam, daily); used only while kworb still reports exactly that peak.
+VN_PEAK_DATES = {
+    "31VNCmwspR7nVJ6kruUuJt": ("2024-06-10", 689902),  # Sơn Tùng M-TP - Đừng Làm Trái Tim Anh Đau
+    "6HGOxrNik4iPurqStawTFQ": ("2023-05-05", 455604),  # Sơn Tùng M-TP - MAKING MY WAY
+    "3OVMe3H6iAxbLF8iD2UYrw": ("2024-03-08", 432060),  # Sơn Tùng M-TP - Chúng Ta Của Tương Lai
+    "6ELX356o21U28T73ZxruUj": ("2026-07-03", 391108),  # Hngle - Tìm Em
+    "7326q9PcJDcKuAFcrSkN0t": ("2026-05-29", 387744),  # Sơn Tùng M-TP - Come My Way
+    "4qYfRfSxsmhJ1WMaywtLyI": ("2023-11-02", 355680),  # Wren Evans - Từng Quen
+    "0oSc7X1uRQGuEqNRtXEeQL": ("2025-02-09", 347143),  # ERIK - Dù Cho Tận Thế
+    "3CmacJj7VC4W6daC8BWd0h": ("2024-12-22", 334762),  # Dương Domic - Mất Kết Nối
+}
+
 RIVAL_COLORS = ["#f5f5f5", "#ffb020", "#3ec7ff", "#a78bfa", "#34d399", "#f472b6", "#facc15", "#60a5fa",
                 "#fb923c", "#2dd4bf", "#c084fc", "#94a3b8"]
 MAIN_COLOR = "#ff1f3d"
