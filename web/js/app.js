@@ -1034,7 +1034,7 @@ function ytUpcomingCard(data) {
     <h3 class="card-title">🚗 MV ${title} <span class="faint">${up && up.release_at ? fmtFull(up.release_at) : ""}</span></h3>
     ${left > 0 ? `<div class="cd-inline num" id="cdInline"></div>` : ""}
     <p class="muted" style="font-size:13.5px">${v ? `Premiere đã lên lịch trên kênh YouTube — <a href="${ytWatch(v.id)}" target="_blank" rel="noopener">mở trang chờ ↗</a>. ` : ""}${left > 0 || v
-      ? `Ngay khi MV ${title} lên YouTube, app tự phát hiện, ghim và đếm view mỗi ~15 phút (mốc mỗi ${fmt(S.state.settings.yt_new_step)} view cho MV mới).`
+      ? `Sẽ update thêm MV "${title}" ngay sau khi MV ra mắt`
       : `Đã tới giờ ra mắt — app đang dò MV ${title} trên kênh YouTube mỗi ~15 phút và sẽ báo ngay khi có.`}</p>
   </div>`;
 }
