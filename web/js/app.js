@@ -744,7 +744,7 @@ async function pageCompare() {
   const on = (id) => !S.compare.off.has(id);
   const metricName = { total: "Tổng stream", ml: "Monthly listeners", followers: "Followers", daily: "Stream / ngày" };
   return `<section class="page">
-    ${pageHead("So sánh", "trực quan.", `${esc(st.main.name)} và Top ${st.settings.auto_rival_top} Vpop (tự cập nhật theo số mới nhất) — mọi điểm dữ liệu đều có ngày giờ và con số chính xác.`, "photo-night.jpg", "Ngước nhìn những vì sao", "r")}
+    ${pageHead("So sánh", "trực quan.", `So sánh trực quan chỉ số giữa ${esc(st.main.name)} và các nghệ sĩ Vpop khác.`, "photo-night.jpg", "Ngước nhìn những vì sao", "r")}
     <div class="card">
       <div class="row" style="margin-bottom:14px">
         <div class="seg" id="metricSeg">${Object.entries(metricName).map(([k, v]) => `<button data-v="${k}" class="${S.compare.metric === k ? "on" : ""}">${v}</button>`).join("")}</div>
