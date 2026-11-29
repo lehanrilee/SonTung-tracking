@@ -674,7 +674,7 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 /* full-width dark stage (also in the light theme, fading in and out of the page) */
 .ns-stage { position: relative; margin: 0 calc(50% - 50vw); color: #f5f5f6; background: #050505; overflow: hidden; }
 [data-theme="light"] .ns-stage { background: linear-gradient(to bottom, var(--bg), #050505 90px, #050505 calc(100% - 90px), var(--bg)); }
-.ns-wait { display: flex; align-items: flex-start; min-height: clamp(520px, 60vw, 780px); }
+.ns-wait { display: flex; align-items: center; min-height: clamp(520px, 60vw, 780px); }
 .ns-wait-photo { position: absolute; top: 0; right: max(0px, calc(50vw - 660px)); width: min(64%, 780px); height: 100%; }
 .ns-wait-img {
   display: block; width: 100%; height: 100%;
@@ -684,21 +684,25 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   mask-image: linear-gradient(to right, transparent, #000 36%), linear-gradient(to left, transparent, #000 10%), linear-gradient(to bottom, transparent, #000 12%, #000 74%, transparent);
   mask-composite: intersect;
 }
-.ns-wait-text { position: relative; z-index: 1; width: 100%; max-width: var(--wrap); margin: 0 auto; padding: clamp(48px, 9vw, 120px) clamp(16px, 3vw, 32px) 80px; }
+/* the tagline now sits on the photo (.ns-shrug.desk): its old line under the headline (34px margin + 1.55 line height)
+   stays reserved, so the centred headline keeps its place */
+.ns-wait-text { position: relative; z-index: 1; width: 100%; max-width: var(--wrap); margin: 0 auto; padding: 80px clamp(16px, 3vw, 32px) calc(114px + 1.55 * clamp(17px, 2vw, 26px)); }
 .ns-wait .eyebrow { color: var(--red-2); }
 .ns-wait-title { max-width: 56%; color: #fff; text-shadow: 0 4px 30px rgba(0, 0, 0, .6); }
 .ns-wait-title .line + .line { margin-top: .22em; }
-.ns-shrug { margin: 0; font-family: var(--f-sub); font-size: clamp(17px, 2vw, 26px); line-height: 1.5; letter-spacing: .03em; color: #e4e4e8; text-shadow: 0 2px 18px rgba(0, 0, 0, .8); }
+.ns-shrug { display: flex; flex-direction: column; align-items: center; width: fit-content; margin: 0; font-family: var(--f-sub); font-size: clamp(17px, 2vw, 26px); line-height: 1.5; letter-spacing: .03em; color: #e4e4e8; text-shadow: 0 2px 18px rgba(0, 0, 0, .8); }
 .ns-shrug .hl { margin: .2em 0 0; padding: .06em .3em .02em; text-shadow: none; }
+.ns-shrug > * { text-align: center; }
 /* right edge just left of Tùng's arm, a little below his shoulder (the photo keeps its proportions at every width) */
-.ns-shrug.desk { position: absolute; right: 91%; top: 61%; z-index: 1; text-align: right; white-space: nowrap; }
+.ns-shrug.desk { position: absolute; right: 91%; top: 61%; z-index: 2; white-space: nowrap; }
 .ns-shrug.mob { display: none; margin-top: 30px; }
 .ns-stream {
-  display: block; width: fit-content; margin: 18px 0 0 auto; padding: .14em .42em .08em; background: var(--red); color: #fff;
+  display: block; width: fit-content; margin: 18px 0 0; padding: .14em .42em .08em; background: var(--red); color: #fff; text-decoration: none;
   font-family: var(--f-head); font-size: clamp(26px, 3.6vw, 54px); line-height: 1.1; letter-spacing: .02em; text-shadow: none; white-space: nowrap;
-  box-shadow: 0 10px 34px rgba(229, 9, 20, .45);
+  box-shadow: 0 10px 34px rgba(229, 9, 20, .45); transition: transform .2s ease, background .2s ease, box-shadow .2s ease;
 }
-.ns-shrug.mob .ns-stream { margin-left: 0; font-size: min(34px, 8vw); }
+.ns-stream:hover, .ns-stream:focus-visible { background: var(--red-2); transform: translateY(-2px) scale(1.03); box-shadow: 0 14px 40px rgba(229, 9, 20, .6); }
+.ns-shrug.mob .ns-stream { font-size: min(34px, 8vw); }
 .ns-end { margin-top: 56px; margin-bottom: -40px; }
 .ns-end img {
   width: 100%; height: clamp(280px, 46vw, 660px); object-fit: cover; object-position: 50% 42%;
@@ -709,7 +713,7 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   .ns-wait { display: block; min-height: 0; }
   .ns-wait-photo { position: relative; right: auto; width: 100%; height: auto; }
   .ns-shrug.desk { display: none; }
-  .ns-shrug.mob { display: block; }
+  .ns-shrug.mob { display: flex; }
   .ns-wait-img {
     height: auto; aspect-ratio: 4 / 4.3; object-position: 50% 10%;
     -webkit-mask-image: linear-gradient(to bottom, transparent, #000 8%, #000 56%, transparent 97%); -webkit-mask-composite: source-over;

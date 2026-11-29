@@ -478,17 +478,7 @@ function pageHead(word, hl, tagline, photo, caption, rotate = "") {
     <figure class="frame ${rotate}"><img src="assets/${photo}" alt="${esc(caption)}" loading="lazy"></figure>
   </div>`;
 }
-// No-release hero (New Songs): no text on top of Tùng. Beside his head the dark space reaches ~31% into the photo;
-// from his shoulders down only ~10% (the tagline ends there, see .ns-shrug.desk). Below 900px the photo is stacked.
-function fitWaitHero() {
-  const photo = $(".ns-wait-photo"), title = $(".ns-wait-title");
-  if (!photo || !title) return;
-  if (matchMedia("(max-width: 900px)").matches) { title.style.maxWidth = ""; return; }
-  const p = photo.getBoundingClientRect(), t = title.getBoundingClientRect();
-  title.style.maxWidth = Math.max(220, Math.floor(p.left + p.width * 0.31 - t.left - 16)) + "px";
-}
 function fitHeadings() {
-  fitWaitHero();
   fitBrand();
   fitNumbers();
   $$("[data-fit]").forEach((el) => {
@@ -1279,7 +1269,10 @@ function nsRace(d, arrived = false) {
 }
 function nsWait() {
   // Desktop: the shrug sits next to Tùng's arm, just below his shoulder (placed on the photo); phones: under the title.
-  const shrug = (cls) => `<p class="ns-shrug ${cls}"${cls === "mob" ? "" : ' aria-hidden="true"'}>CÒN CHỪNG NÀO CÓ THÌ ..<br><span class="hl">HÊN XUI 🙃</span><span class="ns-stream">STREAM ĐÊ !!</span></p>`;
+  // The lines are centred on each other; "STREAM ĐÊ !!" opens Tùng's Spotify.
+  const spotify = spotifyArtist((S.state && S.state.main && S.state.main.id) || "5dfZ5uSmzR7VQK0udbAVpf");
+  const shrug = (cls) => `<div class="ns-shrug ${cls}"><span>CÒN CHỪNG NÀO CÓ THÌ ..</span><span class="hl">HÊN XUI 🙃</span>
+    <a class="ns-stream" href="${spotify}" target="_blank" rel="noopener" title="Nghe Sơn Tùng M-TP trên Spotify">STREAM ĐÊ !!</a></div>`;
   return `<div class="ns-stage ns-wait">
     <div class="ns-wait-photo"><img class="ns-wait-img" src="assets/newsong-wait.jpg" alt="Sơn Tùng M-TP">${shrug("desk")}</div>
     <div class="ns-wait-text">
