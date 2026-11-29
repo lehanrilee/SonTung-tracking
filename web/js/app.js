@@ -555,9 +555,15 @@ function card(title, body, extra = "") {
 }
 
 /* ============================================================ dashboard */
-function methodNote(title, items) {
-  return `<div class="method">${title ? `<div>${title}</div>` : ""}<ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></div>`;
+// Explanations are always "-" bullet points, one idea per point (the owner never wants one long paragraph);
+// an item [text, [sub-points]] nests.
+function bulletList(items) {
+  return `<ul>${items.filter(Boolean).map((i) => (Array.isArray(i) ? `<li>${i[0]}${bulletList(i[1])}</li>` : `<li>${i}</li>`)).join("")}</ul>`;
 }
+function methodNote(title, items) {
+  return `<div class="method">${title ? `<div>${title}</div>` : ""}${bulletList(items)}</div>`;
+}
+const noteBox = (items) => `<div class="note">${bulletList(items)}</div>`;
 function trackingSince(rows) {
   const ts = rows.map((r) => r.first_seen_at).filter(isNum);
   return ts.length ? Math.min(...ts) : null;
@@ -1350,7 +1356,18 @@ async function pageRecords() {
   const wait24 = "Chờ Spotify cập nhật lượt nghe (thường 1 lần/ngày) — sau đó bảng tự có số.";
   return `<section class="page">
     ${pageHead("Kỷ lục", "Vpop.", "Top 5 các chỉ số lớn nhất của Vpop trên Spotify — cập nhật liên tục, số chính xác tới từng đơn vị.", "photo-collage.jpg", "Những mảnh ghép")}
-    <p class="note">Spotify chỉ công bố số <b>hiện tại</b>. <b>Peak monthly listeners</b> = số cao nhất trong: số đỉnh do <b>kworb.net</b> ghi nhận hằng ngày từ Spotify (từ 03/2023, đối chiếu ảnh lưu trang Spotify trên Wayback Machine), lịch sử 28 ngày của MusicMetricsVault${d.ml_history_since ? ` (từ ${fmtDate(d.ml_history_since)})` : ""} và số app tự ghi nhận (từ ${fmtDT(d.since)})${STATIC ? "" : ", hoặc kỷ lục bạn nhập ở ô bên dưới"}. Thời điểm đạt đỉnh là ước tính theo tháng. <b>Stream 24h qua</b> tính từ các lần Spotify cập nhật kể từ khi app chạy. <b>Peak 24h stream</b> = số stream cao nhất mà mỗi bài Vpop từng đạt trong 1 ngày tại Việt Nam, theo bảng xếp hạng Spotify Top 200 Việt Nam hằng ngày${d.peak24_chart_to ? ` (tới ngày ${isoDate(d.peak24_chart_to)})` : ""}, kèm ngày đạt đỉnh.</p>
+    ${noteBox([
+      "Spotify chỉ công bố số <b>hiện tại</b>.",
+      ["<b>Peak monthly listeners</b> = số cao nhất trong:", [
+        "số đỉnh do <b>kworb.net</b> ghi nhận hằng ngày từ Spotify (từ 03/2023, đối chiếu ảnh lưu trang Spotify trên Wayback Machine)",
+        `lịch sử 28 ngày của MusicMetricsVault${d.ml_history_since ? ` (từ ${fmtDate(d.ml_history_since)})` : ""}`,
+        `số app tự ghi nhận (từ ${fmtDT(d.since)})`,
+        STATIC ? "" : "kỷ lục bạn nhập ở ô bên dưới",
+      ]],
+      "Thời điểm đạt peak monthly listeners là ước tính theo tháng.",
+      "<b>Stream 24h qua</b> tính từ các lần Spotify cập nhật kể từ khi app chạy.",
+      `<b>Peak 24h stream</b> = số stream cao nhất mà mỗi bài Vpop từng đạt trong 1 ngày tại Việt Nam, theo bảng xếp hạng Spotify Top 200 Việt Nam hằng ngày${d.peak24_chart_to ? ` (tới ngày ${isoDate(d.peak24_chart_to)})` : ""}, kèm ngày đạt đỉnh.`,
+    ])}
     <div class="grid g2" style="margin-top:18px">
       ${board("🎧 Top 5 Monthly Listeners hiện tại", d.ml_now, "value", (r) => [`${lbl("cập nhật")}${fmtDT(r.ts)}`, srcLine("Spotify", spotifyArtist(r.artist_id))])}
       ${board("👑 Peak Monthly Listeners", d.ml_peak, "value", peakSub)}
