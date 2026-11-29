@@ -104,20 +104,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
 
-      # GitHub's cron can be late (hours for a new workflow). While no scheduled run has
-      # happened for 45 minutes, each run books the next one ~15 minutes after it started.
-      # Stops by itself as soon as the cron works. Duplicate chains collapse because the
-      # concurrency group keeps only one pending run.
-      - name: Dự phòng khi lịch 15 phút của GitHub chưa chạy
-        if: ${{ !cancelled() && github.event_name != 'schedule' }}
+      # GitHub's cron fires irregularly (sometimes not for hours), so every run, scheduled or not,
+      # books the next one ~15 minutes after it started. Chains never pile up: the concurrency
+      # group keeps only one pending run, and a newer pending run replaces the older one.
+      - name: Hẹn lần cập nhật kế tiếp (~15 phút)
+        if: ${{ !cancelled() }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update.yml --event schedule --limit 1 --json createdAt --jq '.[0].createdAt // empty')
-          if [ -n "$last" ] && [ $(( $(date +%s) - $(date -d "$last" +%s) )) -lt 2700 ]; then
-            echo "Lịch của GitHub đang chạy — không cần dự phòng"; exit 0
-          fi
           started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
           wait=$(( 900 - ($(date +%s) - $(date -d "$started" +%s)) ))
           if [ "$wait" -gt 0 ]; then echo "Chờ $wait giây"; sleep "$wait"; fi
