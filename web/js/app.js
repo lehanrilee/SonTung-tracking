@@ -934,7 +934,7 @@ function upcomingCard(up) {
     ${t ? `<div class="big-number num" style="font-size:44px">${fmt(t.playcount)}</div>
       <div class="muted">stream · mốc kế ${fmt(t.next_milestone)}<br>(còn ${fmt(t.to_next)}) · ${isNum(t.last_delta) ? `tăng ${signed(t.last_delta)} lần gần nhất` : "chờ Spotify cập nhật"}</div>`
       : up.released ? `<p class="lead" style="margin-top:0">Đã tới giờ phát hành — app đang dò bài <b>${esc(up.title)}</b> trên Spotify mỗi ${S.state.settings.refresh_minutes} phút và sẽ báo ngay khi có.</p>`
-      : `<div class="cd-inline num" id="cdInline"></div><p class="muted" style="font-size:13.5px">Ngay khi <b>${esc(up.title)}</b> lên Spotify, app tự phát hiện, ghim và đếm stream (mốc mỗi ${fmt(S.state.settings.new_song_step)} cho bài mới).</p>`}
+      : `<div class="cd-inline num" id="cdInline"></div><p class="muted" style="font-size:13.5px">Sẽ update thêm MV "${esc(up.title)}" ngay sau khi MV ra mắt</p>`}
   </div>`;
 }
 async function afterSongs() {
