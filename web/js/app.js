@@ -1436,9 +1436,7 @@ async function pageAlerts() {
   const data = await api("/api/alerts?limit=300");
   const perm = "Notification" in window ? Notification.permission : "unsupported";
   return `<section class="page">
-    ${pageHead("Thông", "báo.", NEUTRAL
-      ? "Mốc stream của Sơn Tùng M-TP (mỗi +10.000.000), bài mới lên Spotify, hành trình 1 tỷ… — tất cả được ghi lại kèm ngày giờ."
-      : "Mốc stream (mỗi +10.000.000), đối thủ vào vùng nguy hiểm, bài mới lên Spotify… — tất cả được ghi lại kèm ngày giờ.", "photo-bed.jpg", "Chờ tin vui", "r")}
+    ${pageHead("Thông", "báo.", "Thông báo các cột mốc quan trọng.", "photo-bed.jpg", "Chờ tin vui", "r")}
     <div class="row" style="margin-bottom:16px">
       <button class="btn" id="permBtn" ${perm === "granted" || perm === "unsupported" ? "disabled" : ""}>${perm === "granted" ? "✓ Đã bật thông báo trình duyệt" : "Bật thông báo trình duyệt"}</button>
       ${STATIC ? "" : `<button class="btn ghost" id="testBtn">Gửi thông báo thử</button>`}
