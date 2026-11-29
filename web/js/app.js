@@ -478,7 +478,17 @@ function pageHead(word, hl, tagline, photo, caption, rotate = "") {
     <figure class="frame ${rotate}"><img src="assets/${photo}" alt="${esc(caption)}" loading="lazy"></figure>
   </div>`;
 }
+// No-release hero (New Songs): no text on top of Tùng. Beside his head the dark space reaches ~31% into the photo;
+// from his shoulders down only ~10% (the tagline ends there, see .ns-shrug.desk). Below 900px the photo is stacked.
+function fitWaitHero() {
+  const photo = $(".ns-wait-photo"), title = $(".ns-wait-title");
+  if (!photo || !title) return;
+  if (matchMedia("(max-width: 900px)").matches) { title.style.maxWidth = ""; return; }
+  const p = photo.getBoundingClientRect(), t = title.getBoundingClientRect();
+  title.style.maxWidth = Math.max(220, Math.floor(p.left + p.width * 0.31 - t.left - 16)) + "px";
+}
 function fitHeadings() {
+  fitWaitHero();
   fitBrand();
   fitNumbers();
   $$("[data-fit]").forEach((el) => {
