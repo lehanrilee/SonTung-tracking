@@ -1298,7 +1298,7 @@ async function pageTop() {
   const rows = data.rows;
   const top = rows.filter((r) => isNum(r.value)).slice(0, 5);
   return `<section class="page">
-    ${pageHead("Top 5", "Vpop.", `Nghệ sĩ Vpop có tổng stream Spotify cao nhất · đã đếm <b>${data.counted}</b>/${rows.length} nghệ sĩ trong danh sách.`, "photo-stadium.jpg", "Khán đài chờ đợi")}
+    ${pageHead("Top 5", "Vpop.", "Nghệ sĩ Vpop có tổng stream Spotify cao nhất.", "photo-stadium.jpg", "Khán đài chờ đợi")}
     <div class="podium">${top.map((r, i) => `<div class="pod ${i === 0 ? "first" : ""} clickable" data-artist="${r.id}"><div class="place">${i + 1}</div>${r.image ? `<img src="${esc(r.image)}" alt="">` : ""}<b>${esc(r.name)}</b><div class="v num">${fmt(r.value)}</div><div class="faint" style="font-size:12px">stream</div></div>`).join("") || `<div class="empty">Đang đếm…</div>`}</div>
     <div class="section">
       <div class="row" style="margin-bottom:12px"><h3 class="h3">Bảng đầy đủ</h3><span class="spacer"></span>
@@ -1355,7 +1355,7 @@ async function pageRecords() {
   const people = [S.state.main, ...S.state.rivals].filter(Boolean);
   const wait24 = "Chờ Spotify cập nhật lượt nghe (thường 1 lần/ngày) — sau đó bảng tự có số.";
   return `<section class="page">
-    ${pageHead("Kỷ lục", "Vpop.", "Top 5 các chỉ số lớn nhất của Vpop trên Spotify — cập nhật liên tục, số chính xác tới từng đơn vị.", "photo-collage.jpg", "Những mảnh ghép")}
+    ${pageHead("Kỷ lục", "Vpop.", "Top 5 các chỉ số lớn nhất của Vpop trên Spotify.", "photo-collage.jpg", "Những mảnh ghép")}
     ${noteBox([
       "Spotify chỉ công bố số <b>hiện tại</b>.",
       ["<b>Peak monthly listeners</b> = số cao nhất trong:", [
