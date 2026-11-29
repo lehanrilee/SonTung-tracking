@@ -12,10 +12,10 @@ from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
 from . import kworb, mmv
-from .analytics import (classify_gap, daily_gains, daily_rate, eta_days, gain_24h, last_change, next_milestone,
-                        overtake_days, per_day_series, value_at)
+from .analytics import (classify_gap, daily_gains, daily_rate, eta_days, gain_24h, interpolate, last_change,
+                        milestone_times, next_milestone, overtake_days, per_day_series, value_at)
 from .db import DB
-from .engine import Engine, fmt_time, yt_step
+from .engine import NEW_SONG_DAYS, WATCH_SECONDS, Engine, fmt_time, release_ts, yt_step
 from .notifier import Notifier
 from .seeds import (DEFAULT_RIVALS, DEFAULT_SETTINGS, MAIN_ARTIST, MAIN_COLOR, RIVAL_COLORS, SEED_VERSION,
                     VPOP_POOL)
@@ -214,6 +214,64 @@ class App:
         pts = {m: self.db.points("y:" + video_id, m) for m in ("views", "likes", "comments")}
         return {"video": self._yt_view(r, pts["views"], s), "points": pts,
                 "daily": [list(d) for d in daily_gains(pts["views"])]}
+
+    YT_MARKS = (100_000, 500_000, 1_000_000, 2_000_000, 3_000_000, 5_000_000, 10_000_000, 20_000_000,
+                30_000_000, 50_000_000, 100_000_000, 200_000_000)
+    SP_MARKS = (1_000_000, 5_000_000, 10_000_000, 20_000_000, 50_000_000, 100_000_000, 200_000_000)
+
+    def new_song(self, params: Dict, body: Dict) -> Dict:
+        """New Songs tab: the one upcoming release (config ``upcoming``) — a countdown, then its YouTube
+        and Spotify numbers for its first 30 days."""
+        s = self.settings()
+        up = s.get("upcoming") or {}
+        rel, t = release_ts(up), now()
+        state = "none"
+        if up.get("title") and rel:
+            state = "countdown" if t < rel else "live" if t <= rel + NEW_SONG_DAYS * 86400 else "none"
+        out = {"state": state, "title": up.get("title"), "release_at": rel, "logo": up.get("logo"),
+               "watch_until": rel + WATCH_SECONDS if rel else None}
+        if state == "none":
+            return out
+        kworb_data = self.db.get_setting("new_song_data", {}) or {}
+
+        def snap(key: str, ref: Optional[str]) -> Dict:
+            d = kworb_data.get(key) or {}
+            return d if ref and d.get("ref") == ref else {}
+
+        vid = up.get("yt_id")
+        row = self.db.yt_video(vid) if vid else None
+        if row:
+            pts = self.db.points("y:" + vid, "views")
+            hour_ago = pts[-1][0] - 3600 if pts else 0
+            ago = interpolate(pts, hour_ago) if pts and pts[0][0] <= hour_ago else None
+            day_end = rel + 86400
+            first24h = None
+            if pts and pts[0][0] <= day_end <= pts[-1][0]:
+                i = next(k for k, p in enumerate(pts) if p[0] >= day_end)
+                first24h = {"views": int(round(interpolate(pts, day_end))),
+                            "within": 0 if pts[i][0] == day_end else pts[i][0] - pts[i - 1][0]}
+            trending, stats, chart = snap("yt_trending", vid), snap("yt_stats", vid), snap("yt_chart", vid)
+            out["youtube"] = {
+                "video": self._yt_view(row, pts, s),
+                "points": [[p[0], p[1]] for p in pts if p[0] >= rel - 3600],
+                "marks": list(self.YT_MARKS), "milestones": milestone_times(pts, rel, self.YT_MARKS),
+                "gain_1h": int(pts[-1][1] - ago) if ago is not None else None,
+                "first24h": first24h,
+                "trending": trending.get("data"), "trending_at": trending.get("checked_at"),
+                "stats": stats.get("data"), "stats_at": stats.get("checked_at"),
+                "chart": chart.get("data"), "chart_at": chart.get("checked_at"),
+            }
+        tid = up.get("track_id")
+        track = self.db.track(tid) if tid else None
+        if track:
+            plays = self.db.points("t:" + tid, "plays")
+            charts = snap("sp_charts", tid)
+            out["spotify"] = {
+                "track": self._track_view(track, plays, s),
+                "marks": list(self.SP_MARKS), "milestones": milestone_times(plays, rel, self.SP_MARKS),
+                "charts": charts.get("data"), "charts_at": charts.get("checked_at"),
+            }
+        return out
 
     def _leaderboard_rows(self, s: Dict) -> List[Dict]:
         basis = self._basis(s)
@@ -660,7 +718,8 @@ class App:
                 if norm_title(title) != norm_title(up.get("title")):
                     up["track_id"] = None
                     up["yt_id"] = None
-                up.update(title=title, release_at=release_at)
+                up.update(title=title, release_at=release_at,
+                          logo=re.sub(r"[^a-z0-9-]", "", str((value or {}).get("logo") or "").lower()) or None)
                 v = up
             else:
                 continue

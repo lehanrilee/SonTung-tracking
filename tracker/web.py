@@ -38,6 +38,7 @@ def _routes() -> List[Route]:
         ("DELETE", r"/api/songs/(?P<track_id>[A-Za-z0-9]{22})", "unpin_song"),
         ("GET", r"/api/youtube", "youtube"),
         ("GET", r"/api/youtube/(?P<video_id>[A-Za-z0-9_-]{11})", "youtube_video"),
+        ("GET", r"/api/newsong", "new_song"),
         ("GET", r"/api/artists", "artists"),
         ("POST", r"/api/artists", "add_artists"),
         ("GET", r"/api/artists/(?P<artist_id>[A-Za-z0-9]{22})", "artist_detail"),

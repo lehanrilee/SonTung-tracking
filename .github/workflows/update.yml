@@ -115,5 +115,8 @@ jobs:
         run: |
           started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
           wait=$(( 900 - ($(date +%s) - $(date -d "$started" +%s)) ))
+          # Release window (WATCH_RELEASE set by the publish step): the next run starts right away so the
+          # new MV's views keep being counted every minute.
+          if [ "${WATCH_RELEASE:-0}" = "1" ]; then wait=0; fi
           if [ "$wait" -gt 0 ]; then echo "Chờ $wait giây"; sleep "$wait"; fi
           gh workflow run update.yml -R "$GITHUB_REPOSITORY" --ref main

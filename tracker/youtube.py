@@ -291,6 +291,19 @@ class YouTubeClient:
                 return out
             r = self.call("browse", {"continuation": token})
 
+    # ----------------------------------------------------------- playlist
+    def playlist_ids(self, playlist_id: str) -> List[str]:
+        """Video ids of a playlist in its order — the first page (100 videos), enough for YouTube's
+        weekly charts such as the global Top 100 music videos."""
+        r = self.call("browse", {"browseId": "VL" + playlist_id})
+        out: List[str] = []
+        for lv in _walk(r, "lockupViewModel"):
+            if lv.get("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO" and lv.get("contentId") not in out:
+                out.append(lv["contentId"])
+        if not out:
+            raise YouTubeError("Không đọc được danh sách phát YouTube %s" % playlist_id)
+        return out
+
     # -------------------------------------------------------------- video
     def video(self, vid: str) -> Dict:
         """Exact numbers from the watch page: views, likes, comments (see module notes)."""

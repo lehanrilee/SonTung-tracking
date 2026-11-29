@@ -15,14 +15,18 @@ import json
 import os
 import shutil
 import sys
+import time
 from typing import Dict, List, Optional
 
 from . import config as tracking_config
 from . import vault
 from .analytics import per_day_series
 from .app import TEXT_SETTINGS, App
+from .engine import watching
 from .util import now
 from .web import WEB_ROOT
+
+WATCH_RUN_SECONDS = 12 * 60  # around a release, one update run counts views until 12 minutes in
 
 CLOUD_REFRESH_MINUTES = 15
 PUBLIC_ALERT_KINDS = ("milestone", "target", "new_song", "release", "song_milestone",
@@ -170,6 +174,7 @@ def export_site(app: App, out: str, private_key: Optional[str] = None) -> int:
 
     youtube = app.youtube({}, {})
     dump("youtube.json", youtube)
+    dump("newsong.json", app.new_song({}, {}))
     for v in youtube["videos"]:
         detail = app.youtube_video({}, {}, v["id"])
         dump("youtube/%s.json" % v["id"], detail)
@@ -204,6 +209,7 @@ def main(argv=None) -> int:
     p.add_argument("--no-update", action="store_true", help="không gọi Spotify, chỉ xuất website")
     p.add_argument("--test-notify", action="store_true", help="gửi một thông báo thử tới các kênh riêng")
     args = p.parse_args(argv)
+    started = time.time()
 
     app = App(args.data)
     app.notifier.sync = True
@@ -218,6 +224,14 @@ def main(argv=None) -> int:
             st = app.engine.status
             print("update: %s — %s%s" % (st.get("state"), st.get("message"),
                                          " (lỗi: %s)" % st["last_error"] if st.get("last_error") else ""), flush=True)
+            if watching(app.settings().get("upcoming")):
+                # Release window: count the new MV's views every minute until ~12 minutes into this run,
+                # and have the workflow book the next run right away so the counting barely pauses.
+                taken = app.engine.watch_release(until=started + WATCH_RUN_SECONDS)
+                print("watch: đếm view MV mới %d lần (mỗi phút)" % taken, flush=True)
+                if os.environ.get("GITHUB_ENV"):
+                    with open(os.environ["GITHUB_ENV"], "a") as f:
+                        f.write("WATCH_RELEASE=1\n")
         key = os.environ.get("PRIVATE_KEY") or None
         print("site: %d file dữ liệu → %s%s" % (export_site(app, args.out, key), args.out,
                                                " (kèm bản riêng đã mã hoá)" if key else ""), flush=True)

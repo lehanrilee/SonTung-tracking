@@ -13,7 +13,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 
 from . import kworb, mmv, viberate
@@ -30,6 +30,23 @@ YT_FULL_SECONDS = 3 * 3600         # whole channel (exact views of every long vi
 YT_NEW_DAYS = 120                  # newer MVs under 10M views get +1M milestones
 PEAKS_SECONDS = 3 * 3600           # Spotify's Vietnam daily chart (via kworb) changes once a day
 PEAKS_KEEP = 5                     # Vpop songs on the Peak 24h stream board
+NEW_SONG_DAYS = 30                 # the New Songs tab follows a release for its first 30 days
+WATCH_LEAD, WATCH_SECONDS = 15 * 60, 6 * 3600  # the new MV's views minute by minute: 15 min before to 6 h after
+YT_CHART_PLAYLIST = "PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM"  # YouTube Music: Top 100 music videos, global, weekly
+
+
+def release_ts(up: Optional[Dict]) -> Optional[int]:
+    """Release moment of the upcoming song (``upcoming.release_at``, ISO with time zone)."""
+    try:
+        return int(datetime.fromisoformat((up or {}).get("release_at")).timestamp())
+    except (TypeError, ValueError):
+        return None
+
+
+def watching(up: Optional[Dict], ts: Optional[int] = None) -> bool:
+    """True from 15 minutes before a release until 6 hours after it."""
+    rel, t = release_ts(up), now() if ts is None else ts
+    return rel is not None and rel - WATCH_LEAD <= t <= rel + WATCH_SECONDS
 
 
 def fmt_num(n: Optional[int]) -> str:
@@ -38,6 +55,17 @@ def fmt_num(n: Optional[int]) -> str:
 
 def fmt_time(ts: Optional[int] = None) -> str:
     return time.strftime("%H:%M %d/%m/%Y", time.localtime(ts or now()))
+
+
+def fmt_span(sec: float) -> str:
+    """Time since a release: "41 phút", "2 giờ 5 phút", "3 ngày 4 giờ"."""
+    m = max(0, int(sec) // 60)
+    d, h, m = m // 1440, m % 1440 // 60, m % 60
+    if d:
+        return "%d ngày %d giờ" % (d, h) if h else "%d ngày" % d
+    if h:
+        return "%d giờ %d phút" % (h, m) if m else "%d giờ" % h
+    return "%d phút" % m
 
 
 def fmt_short(n: Optional[int]) -> str:
@@ -127,6 +155,7 @@ class Engine:
                 self.db.set_setting("yt_error", str(e))
             self._check_viberate(s, force)
             self._check_peaks(force)
+            self._check_new_song(force)
             self._check_mmv(s)
             self._check_pool(s, force)
             self.evaluate(s)
@@ -466,10 +495,11 @@ class Engine:
                 self.db.set_setting("upcoming", up)
             if res["views"] is not None and not res["upcoming"]:
                 self.notifier.alert("yt_release", "success", "🚗 %s đã lên YouTube!" % row["song"],
-                                    "Bắt đầu đếm view từng 15 phút từ %s" % fmt_time(),
+                                    "Bắt đầu đếm view từ %s%s" % (fmt_time(), " — mỗi phút trong 6 giờ đầu"
+                                                                  if watching(up, ts) else ""),
                                     dedupe="yt:release:%s" % vid, artist_id=main_id)
         if row["kind"]:
-            bucket = self._yt_bucket(row)
+            bucket = 60 if up.get("yt_id") == vid and watching(up, ts) else self._yt_bucket(row)
             prev, changed = self.db.record_bucketed("y:" + vid, "views", fields["views"], ts, bucket)
             self.db.record_bucketed("y:" + vid, "likes", fields["likes"], ts, bucket)
             self.db.record_bucketed("y:" + vid, "comments", fields["comments"], ts, bucket)
@@ -488,8 +518,13 @@ class Engine:
         crossed = crossed_milestones(prev, new, yt_step(s, new, row["pinned"], row["published"]))
         if crossed:
             m = crossed[-1]
+            # The new release: also say how long it took (e.g. 1.000.000 views 41 minutes after the premiere).
+            up = s.get("upcoming") or {}
+            rel = release_ts(up)
+            since = " — %s sau khi ra mắt" % fmt_span(now() - rel) \
+                if up.get("yt_id") == row["id"] and rel and 0 <= now() - rel <= NEW_SONG_DAYS * 86400 else ""
             self.notifier.alert("yt_milestone", "success", "🎬 %s chạm %s view YouTube" % (row["song"], fmt_num(m)),
-                                "Hiện tại: %s view (lúc %s)" % (fmt_num(new), fmt_time()),
+                                "Hiện tại: %s view (lúc %s)%s" % (fmt_num(new), fmt_time(), since),
                                 dedupe="yt:v:%s:%d" % (row["id"], m), artist_id=s["main_artist_id"], value=m)
 
     # -------------------------------------------------------------- the pool
@@ -616,6 +651,81 @@ class Engine:
                          if streams == r["peak"]), None)
         except Exception:
             return None
+
+    # -------------------------------------------------------------- new release
+    def _check_new_song(self, force: bool) -> None:
+        """New Songs tab: where the new release trends on YouTube and charts on Spotify (kworb, updated
+        a few times a day), while the tab follows it."""
+        up = self.settings().get("upcoming") or {}
+        rel = release_ts(up)
+        if rel is None or not rel <= now() <= rel + NEW_SONG_DAYS * 86400:
+            return
+        data = dict(self.db.get_setting("new_song_data", {}) or {})
+        jobs = (("yt_trending", up.get("yt_id"), 3600, kworb.fetch_video_trending),
+                ("yt_stats", up.get("yt_id"), 3 * 3600, kworb.fetch_video_stats),
+                ("yt_chart", up.get("yt_id") if self.yt else None, 3 * 3600, self._yt_chart_pos),
+                ("sp_charts", up.get("track_id"), 3 * 3600, kworb.fetch_track_countries))
+        for key, ref, every, fetch in jobs:
+            old = data.get(key) or {}
+            if not ref or (not force and old.get("ref") == ref and now() - int(old.get("checked_at") or 0) < every):
+                continue
+            try:
+                new = fetch(ref)
+                if key == "yt_chart" and old.get("ref") == ref:  # keep the best week seen so far
+                    seen = [p for p in (new.get("pos"), (old.get("data") or {}).get("best")) if p]
+                    new["best"] = min(seen) if seen else None
+                data[key] = {"ref": ref, "checked_at": now(), "data": new}
+            except Exception as e:  # optional source: never break tracking
+                self.status["last_error"] = "%s: %s" % ("YouTube" if key == "yt_chart" else "kworb", e)
+        self.db.set_setting("new_song_data", data)
+
+    def _yt_chart_pos(self, vid: str) -> Dict:
+        """The new MV's place on YouTube's weekly global Top 100 music videos (a YouTube Music playlist)."""
+        ids = self.yt.playlist_ids(YT_CHART_PLAYLIST)
+        pos = ids.index(vid) + 1 if vid in ids else None
+        return {"pos": pos, "best": pos, "size": len(ids)}
+
+    def watch_release(self, until: float, every: int = 60) -> int:
+        """Around a release, sample the new MV's views every minute until ``until`` (time the update run
+        would otherwise spend idle), so milestones such as 1,000,000 views are timed to the minute.
+        Returns the number of samples taken."""
+        taken, last_scan = 0, time.time()
+        while self.yt and time.time() + every <= until:
+            s = self.settings()
+            up = s.get("upcoming") or {}
+            if not watching(up):
+                break
+            if not up.get("yt_id") and time.time() - last_scan >= 180:
+                last_scan = time.time()  # released without a premiere: look for it on the channel
+                try:
+                    self._check_youtube(s, False)
+                except YouTubeError:
+                    pass
+                up = self.settings().get("upcoming") or {}
+            vid = up.get("yt_id")
+            try:
+                res = self.yt.video(vid) if vid else None
+            except YouTubeError:
+                res = None
+            if res and res.get("views") is not None and not res.get("upcoming"):
+                ts = now()
+                prev, changed = self.db.record_bucketed("y:" + vid, "views", res["views"], ts, 60)
+                fields = {"views": res["views"], "upcoming": 0, "last_checked_at": ts}
+                if res.get("likes") is not None:
+                    self.db.record_bucketed("y:" + vid, "likes", res["likes"], ts, 60)
+                    fields["likes"] = res["likes"]
+                if res.get("comments") is not None and res.get("comments_exact"):
+                    self.db.record_bucketed("y:" + vid, "comments", res["comments"], ts, 60)
+                    fields.update(comments=res["comments"], comments_exact=1)
+                if changed:
+                    fields["last_change_at"] = ts
+                self.db.upsert_yt_video(vid, **fields)
+                row = self.db.yt_video(vid)
+                if changed and prev is not None and row and row["kind"]:
+                    self._yt_milestones(row, prev, res["views"], s)
+                taken += 1
+            time.sleep(every)
+        return taken
 
     # ------------------------------------------------------------------ zones
     def _auto_rivals(self, s: Dict, basis: str, main: Dict) -> None:

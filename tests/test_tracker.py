@@ -505,5 +505,159 @@ class SongDayGainTest(unittest.TestCase):
         self.assertEqual(view()["day_gain"], 1000)
 
 
+class NewSongTest(unittest.TestCase):
+    """New Songs tab: one release — countdown, minute-by-minute views around the premiere, kworb and chart data."""
+
+    COUNTRIES = """<div class="daily">
+<table><tr><th>Date</th><th>Global</th><th>VN</th><th>KH</th></tr>
+<tr class="s tot"><td>Total</td><td>1</td><td>2</td><td>3</td></tr>
+<tr class="pr"><td>Peak</td><td><span class="p">80</span> (<span class="s">1,200,000</span>)</td><td><span class="p">1</span> (<span class="s">700,000</span>)</td><td><span class="p">2</span> (<span class="s">30,000</span>)</td></tr>
+<tr><td>2026/12/04</td><td><span class="p">90</span> (<span class="s">1,000,000</span>)</td><td><span class="p">1</span> (<span class="s">650,000</span>)</td><td></td></tr>
+<tr><td>2026/12/05</td><td><span class="p">87</span> (<span class="s">1,101,234</span>)</td><td><span class="p">2</span> (<span class="s">612,345</span>)</td><td><span class="p">3</span> (<span class="s">20,345</span>)</td></tr>
+</table></div>"""
+    TRENDING = """<div class="overall"><a href="/youtube/trending/vn.html">#1 Vietnam</a> <a href="/youtube/trending/kh.html">#4 Cambodia</a></div>
+<div class="music" style="display: none;"><a href="/youtube/trending/vn.html">#1 Vietnam</a></div>"""
+    STATS = """Most views in a day: 6,123,456 (2026/12/04)<br>Likes: 480,000<br>
+<a href="/youtube/archive.html">Peaked at #7</a> and charted for 1 week
+<div class="daily"><table><tr><th>Date</th><th>Views</th></tr><tr><td>2026/12/04</td><td>6,123,456</td></tr></table></div>"""
+
+    def setUp(self):
+        from tracker.app import App
+        self.tmp = tempfile.TemporaryDirectory()
+        self.app = App(self.tmp.name)
+        self.db = self.app.db
+
+    def tearDown(self):
+        self.db.conn.close()
+        self.tmp.cleanup()
+
+    @staticmethod
+    def iso(ts):
+        from datetime import datetime, timedelta, timezone
+        return datetime.fromtimestamp(ts, timezone(timedelta(hours=7))).isoformat()
+
+    def test_kworb_pages_of_a_new_release(self):
+        from tracker import kworb
+        c = kworb.parse_track_countries(self.COUNTRIES)
+        self.assertEqual(c["date"], "2026-12-05")  # the latest charting day
+        self.assertEqual([(x["code"], x["pos"], x["streams"], x["peak_pos"]) for x in c["countries"]],
+                         [("vn", 2, 612345, 1), ("kh", 3, 20345, 2), ("global", 87, 1101234, 80)])
+        t = kworb.parse_video_trending(self.TRENDING)
+        self.assertEqual([(x["code"], x["pos"]) for x in t["overall"]], [("vn", 1), ("kh", 4)])
+        self.assertEqual([(x["code"], x["pos"]) for x in t["music"]], [("vn", 1)])
+        self.assertEqual(kworb.parse_video_trending(None), {"overall": [], "music": []})  # 404: not trending
+        st = kworb.parse_video_stats(self.STATS)
+        self.assertEqual((st["best_day"], st["likes"], st["chart_peak"], st["chart_weeks"], st["daily"]),
+                         ({"views": 6123456, "date": "2026-12-04"}, 480000, 7, 1, [["2026-12-04", 6123456]]))
+        self.assertIsNone(kworb.parse_video_stats(None))
+
+    def test_milestone_times(self):
+        pts = [(1000, 50_000), (1060, 120_000), (4600, 900_000), (8200, 1_300_000)]
+        ms = {m["mark"]: m for m in analytics.milestone_times(pts, 940, [10_000, 100_000, 1_000_000, 5_000_000])}
+        self.assertTrue(ms[10_000]["upper"])                      # already past it at the first count
+        self.assertEqual((ms[100_000]["within"], ms[100_000]["seen"]), (60, 1060))
+        self.assertEqual(ms[100_000]["after"], 1042 - 940)        # interpolated between the two counts
+        self.assertEqual(ms[1_000_000]["within"], 3600)           # counts an hour apart: shown with ≈
+        self.assertNotIn(5_000_000, ms)
+
+    def test_states_countdown_live_none(self):
+        from tracker.util import now
+        t = now()
+        self.db.set_setting("upcoming", {})
+        self.assertEqual(self.app.new_song({}, {})["state"], "none")
+        self.db.set_setting("upcoming", {"title": "SUPERCAR", "release_at": self.iso(t + 3 * 86400), "logo": "supercar"})
+        d = self.app.new_song({}, {})
+        self.assertEqual((d["state"], d["release_at"], d["logo"]), ("countdown", t + 3 * 86400, "supercar"))
+        self.assertNotIn("youtube", d)
+        rel, vid = t - 2 * 3600, "SUPERCAR_01"
+        self.db.set_setting("upcoming", {"title": "SUPERCAR", "release_at": self.iso(rel), "yt_id": vid})
+        self.db.upsert_yt_video(vid, title="SUPERCAR MV", song="SUPERCAR", kind="mv", tab="videos", views=1_200_000)
+        for ts, v in ((rel + 60, 50_000), (rel + 120, 120_000), (rel + 5400, 900_000), (t - 60, 1_200_000)):
+            self.db.record("y:" + vid, "views", v, ts)
+        y = self.app.new_song({}, {})["youtube"]
+        self.assertEqual([m["mark"] for m in y["milestones"]], [100_000, 500_000, 1_000_000])
+        self.assertEqual(y["milestones"][0]["within"], 60)
+        self.assertIsNone(y["first24h"])                          # not 24 hours yet
+        self.assertEqual(y["video"]["views"], 1_200_000)
+        self.db.set_setting("upcoming", {"title": "SUPERCAR", "release_at": self.iso(t - 31 * 86400), "yt_id": vid})
+        self.assertEqual(self.app.new_song({}, {})["state"], "none")  # followed for 30 days only
+
+    def test_kworb_and_youtube_chart_checks(self):
+        from unittest import mock
+        from tracker import kworb
+        from tracker.util import now
+
+        class Yt:
+            ids = ["x%010d" % i for i in range(4)] + ["SUPERCAR_01"]
+
+            def playlist_ids(self, playlist_id):
+                return list(self.ids)
+
+        s = dict(DEFAULT_SETTINGS, upcoming={"title": "SUPERCAR", "release_at": self.iso(now() + 3600),
+                                             "yt_id": "SUPERCAR_01", "track_id": "T" * 22})
+        yt = Yt()
+        engine = Engine(self.db, sp=None, notifier=None, settings=lambda: s, yt=yt)
+        with mock.patch.object(kworb, "fetch_video_trending", return_value={"overall": [], "music": []}), \
+                mock.patch.object(kworb, "fetch_video_stats", return_value={"chart_peak": 7}), \
+                mock.patch.object(kworb, "fetch_track_countries", return_value={"date": None, "countries": []}):
+            engine._check_new_song(False)
+            self.assertEqual(self.db.get_setting("new_song_data", {}), {})  # nothing before the release
+            s["upcoming"]["release_at"] = self.iso(now() - 3600)
+            engine._check_new_song(False)
+            data = self.db.get_setting("new_song_data")
+            self.assertEqual(set(data), {"yt_trending", "yt_stats", "yt_chart", "sp_charts"})
+            self.assertEqual(data["yt_chart"]["data"], {"pos": 5, "best": 5, "size": 5})
+            yt.ids = ["y%010d" % i for i in range(7)] + ["SUPERCAR_01"]  # dropped to #8: the best week stays #5
+            engine._check_new_song(True)
+            self.assertEqual(self.db.get_setting("new_song_data")["yt_chart"]["data"], {"pos": 8, "best": 5, "size": 8})
+
+    def test_watch_release_counts_every_minute(self):
+        from unittest import mock
+        from tracker import engine as eng
+        rel = 1_800_000_000
+        clock = [rel + 30 * 60.0]
+
+        class Yt:
+            views = 500_000
+
+            def video(self, vid):
+                self.views += 300_000
+                return {"id": vid, "views": self.views, "likes": self.views // 20, "comments": 9, "comments_exact": True,
+                        "upcoming": False}
+
+        class Notes:
+            alerts = []
+
+            def alert(self, kind, level, title, body, **k):
+                self.alerts.append((kind, title, body))
+
+        notes = Notes()
+        s = dict(DEFAULT_SETTINGS, main_artist_id=ME,
+                 upcoming={"title": "SUPERCAR", "release_at": self.iso(rel), "yt_id": "SUPERCAR_01"})
+        self.db.upsert_yt_video("SUPERCAR_01", title="SUPERCAR MV", song="SUPERCAR", kind="mv", tab="videos", pinned=1)
+        engine = Engine(self.db, sp=None, notifier=notes, settings=lambda: s, yt=Yt())
+        with mock.patch.object(eng, "now", lambda: int(clock[0])), \
+                mock.patch.object(eng.time, "time", lambda: clock[0]), \
+                mock.patch.object(eng.time, "sleep", lambda sec: clock.__setitem__(0, clock[0] + sec)):
+            taken = engine.watch_release(until=clock[0] + 5 * 60)
+        self.assertEqual(taken, 5)
+        self.assertEqual([v for _, v, _ in self.db.points("y:SUPERCAR_01", "views")],
+                         [800_000, 1_100_000, 1_400_000, 1_700_000, 2_000_000])
+        self.assertEqual(self.db.yt_video("SUPERCAR_01")["views"], 2_000_000)
+        ms = [(t, b) for k, t, b in notes.alerts if k == "yt_milestone"]
+        self.assertEqual(len(ms), 2)                               # 1M and 2M
+        self.assertIn("31 phút sau khi ra mắt", ms[0][1])
+
+    def test_playlist_ids_in_chart_order(self):
+        import json
+        from unittest import mock
+        from tracker import youtube as yt
+        body = json.dumps({"contents": [{"lockupViewModel": {"contentId": "aaaaaaaaaaa", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO"}},
+                                        {"lockupViewModel": {"contentId": "PLx", "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST"}},
+                                        {"lockupViewModel": {"contentId": "bbbbbbbbbbb", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO"}}]})
+        with mock.patch.object(yt, "_request", return_value=(200, body)):
+            self.assertEqual(yt.YouTubeClient(min_interval=0).playlist_ids("PL1"), ["aaaaaaaaaaa", "bbbbbbbbbbb"])
+
+
 if __name__ == "__main__":
     unittest.main()

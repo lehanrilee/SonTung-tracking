@@ -1,7 +1,7 @@
 """Pure helpers: rival danger zones, milestones and growth estimates."""
 from __future__ import annotations
 
-from typing import List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 DAY = 86400
 ZONE_RANK = {"safe": 0, "potential": 1, "danger": 2, "overtaken": 3}
@@ -156,3 +156,28 @@ def overtake_days(gap: Optional[int], main_rate: Optional[float], rival_rate: Op
     if closing <= 0:
         return None
     return gap / closing
+
+
+def milestone_times(points: Sequence[Point], start: int, marks: Sequence[int]) -> List[Dict]:
+    """When a counter that started at ``start`` (a new MV's views) first reached each mark.
+
+    The moment is interpolated between the samples just below and above the mark; ``within`` is
+    their distance in seconds (60 while a release is sampled minute by minute); ``seen`` is the first
+    sample at or above it. When the very first sample is already past the mark, only an upper bound is
+    known (``upper``)."""
+    pts = [p for p in points if p[1] is not None]
+    out: List[Dict] = []
+    for mark in marks:
+        i = next((k for k, p in enumerate(pts) if p[1] >= mark), None)
+        if i is None:
+            break
+        t1, v1 = pts[i][0], pts[i][1]
+        if i == 0:
+            at, within, upper = t1, None, True
+        else:
+            t0, v0 = pts[i - 1][0], pts[i - 1][1]
+            at = int(t0 + (mark - v0) * (t1 - t0) / (v1 - v0)) if v1 > v0 else t1
+            within, upper = t1 - t0, False
+        out.append({"mark": mark, "at": at, "after": max(0, at - start), "within": within, "upper": upper,
+                    "seen": t1})
+    return out

@@ -12,6 +12,7 @@ Mọi con số đều **chính xác tới từng đơn vị** (không làm tròn
 - **So sánh**: biểu đồ tổng stream, monthly listeners, followers của Sơn Tùng M-TP và Top 10 Vpop (theo số mới nhất), diễn biến theo thời gian.
 - **Bài hát**: mọi bài của Tùng trên Spotify, lượt tăng, mốc kế tiếp; tự phát hiện bài mới; đếm ngược tới **SUPERCAR** (20:00 03/12/2026).
 - **YouTube**: kênh *Sơn Tùng M-TP Official* — subscribers YouTube công bố và mốc kế tiếp, bộ đếm subscribers trực tiếp (ước tính của Livecounts.io), tổng lượt xem (không tính Shorts) kèm mốc kế tiếp, từng MV với lượt xem, lượt thích, bình luận (số đầy đủ), tăng trong 24h, mốc kế tiếp; tự phát hiện MV mới (SUPERCAR được ghim và đếm mỗi ~15 phút).
+- **New Songs**: theo dõi riêng 1 bài sắp ra mắt (đang là **SUPERCAR**). Trước giờ ra mắt: logo bài hát (bản trắng cho giao diện tối, bản đen cho giao diện sáng), đồng hồ đếm ngược và chiếc xích lô lăn bánh về đích — đường luôn chạy, xe tiến dần theo 7 ngày cuối và về đích đúng giờ ra mắt; các chỉ số chưa có hiện **N/A**. Sau khi ra mắt (30 ngày): YouTube — lượt xem, lượt thích, bình luận, đạt 100 nghìn / 1 triệu… lượt xem sau bao nhiêu phút, lượt xem 24 giờ đầu, mỗi giờ, mỗi ngày, thịnh hành tại Việt Nam và các nước, BXH YouTube toàn cầu; Spotify — số stream, các mốc, BXH Spotify hằng ngày từng nước. Mỗi bảng ghi rõ nguồn. Khi chưa có bài sắp ra mắt: ảnh Tùng hoà vào nền và lời nhắn chờ sản phẩm kế tiếp.
 - **Top Vpop**, **Kỷ lục** (monthly listeners hiện tại/peak, bài hát và nghệ sĩ nhiều stream nhất, stream 24h qua, Peak 24h stream kèm ngày đạt đỉnh), **Viberate Top 10**.
 - **Thông báo**: chỉ các mốc của **Sơn Tùng M-TP** (mỗi +10.000.000 tổng stream, mốc từng bài, bài mới lên Spotify, mốc 1 tỷ; YouTube: mỗi +10.000.000 view một MV, mốc subscribers, mỗi +100.000.000 tổng view, MV mới).
 - Giao diện đen–đỏ, Dark/Light, dùng tốt trên điện thoại (thêm vào màn hình chính như một app), tải CSV lịch sử.
@@ -29,6 +30,8 @@ GitHub Actions ([`.github/workflows/update.yml`](.github/workflows/update.yml)) 
 
 Lịch của GitHub chạy thất thường (có lúc vài giờ không chạy), nên **mỗi lần chạy tự hẹn lần kế tiếp sau ~15 phút**. Các lần chạy không bị chồng lên nhau: mỗi lúc chỉ có tối đa 1 lần đang chờ, lần mới thay lần cũ.
 
+Quanh giờ ra mắt bài mới (từ 15 phút trước tới 6 giờ sau `upcoming.release_at`), mỗi lần chạy đếm lượt xem MV mới **mỗi phút** tới phút thứ ~12 rồi hẹn lần kế tiếp **ngay lập tức** (`WATCH_RELEASE`), để biết chính xác MV đạt từng mốc sau bao nhiêu phút.
+
 Chạy tay: tab **Actions → Cập nhật dữ liệu & website → Run workflow** (có tuỳ chọn *đếm lại toàn bộ* và *gửi thông báo thử*).
 
 ## Thay đổi nội dung theo dõi
@@ -38,7 +41,7 @@ Chỉ chủ repo thay đổi được, bằng cách sửa `config/tracking.json`
 | Mục | Ý nghĩa |
 |---|---|
 | `settings` | mốc thông báo (`milestone_step`, `song_milestone_step`, `new_song_step`; YouTube: `yt_milestone_step`, `yt_new_step`, `yt_subs_step`, `yt_total_step`), mục tiêu (`target`), số nghệ sĩ so sánh (`auto_rival_top`), ngưỡng cảnh báo riêng (`danger_gap`, `potential_gap`)… |
-| `upcoming` | bài sắp phát hành: `title`, `release_at` (giờ Việt Nam, dạng `2026-12-03T20:00:00+07:00`) |
+| `upcoming` | bài sắp phát hành: `title`, `release_at` (giờ Việt Nam, dạng `2026-12-03T20:00:00+07:00`), `logo` (tên logo trong `web/assets/logo-<logo>-white.png` / `-black.png`, VD `supercar`; bỏ trống thì hiện tên bài) |
 | `youtube` | `channel`: ID kênh (`UC…`); `add`: link MV muốn theo dõi thêm (VD MV đăng ở kênh khác); `hide`: link video không muốn theo dõi |
 | `songs` / `unpin_songs` | link Spotify bài hát/album cần ghim theo dõi / bỏ ghim |
 | `rivals` / `hide_rivals` | link nghệ sĩ luôn đưa vào / bỏ khỏi nhóm so sánh |
@@ -96,6 +99,8 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 | Viberate Popularity (Top 10 Việt Nam) | [Viberate](https://www.viberate.com/music-charts/top-artists-from-vietnam/) | 6 giờ/lần |
 | YouTube: lượt xem, lượt thích, bình luận từng MV; subscribers | **YouTube** (trang video công khai; bình luận trên 1 triệu từ YouTube Data API) | ~15 phút/lần; cả kênh 3 giờ/lần |
 | Subscribers trực tiếp (**ước tính**) | [Livecounts.io](https://livecounts.io/youtube-live-subscriber-counter/UClyA28-01x4z60eWQ2kiNbA) (khung nhúng chính thức, chạy trong trình duyệt người xem) | ~5 giây/lần |
+| New Songs: thịnh hành YouTube từng nước, ngày nhiều view nhất, BXH Spotify hằng ngày từng nước | [kworb.net](https://kworb.net/) (trang video YouTube và trang bài hát Spotify) | thịnh hành 1 giờ/lần, còn lại 3 giờ/lần |
+| New Songs: BXH YouTube toàn cầu | [YouTube Music · Top 100 MV toàn cầu](https://music.youtube.com/playlist?list=PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM) (hạng tuần này) + kworb.net (hạng cao nhất, số tuần) | 3 giờ/lần (BXH ra 1 lần/tuần) |
 | Peak 24h stream (stream cao nhất 1 ngày tại Việt Nam) | [kworb.net](https://kworb.net/spotify/country/vn_daily_totals.html) (bản sao bảng xếp hạng Spotify Top 200 Việt Nam hằng ngày); ngày đạt đỉnh của các kỷ lục cũ tra trên [Spotify Charts](https://charts.spotify.com/charts/view/regional-vn-daily/latest) | 3 giờ/lần (bảng xếp hạng ra 1 lần/ngày) |
 
 **YouTube**:
@@ -128,7 +133,7 @@ config/tracking.json   cấu hình của chủ web
 tracker/               backend (Python thuần)
   spotify.py           đọc dữ liệu Spotify
   youtube.py           đọc dữ liệu YouTube, nhận diện MV
-  kworb.py             bảng xếp hạng Spotify Việt Nam (Peak 24h stream)
+  kworb.py             kworb.net: Peak 24h stream, thịnh hành & BXH của bài mới
   catalog.py           gộp bài trùng, tính tổng stream
   engine.py            vòng cập nhật, mốc, thông báo
   publish.py           cập nhật 1 lần + dựng website tĩnh (bản public)

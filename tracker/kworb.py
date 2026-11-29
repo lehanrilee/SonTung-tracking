@@ -71,8 +71,10 @@ def parse_track_daily(page: str, country: str = "VN") -> List[Tuple[str, int]]:
     return out
 
 
-def _get(url: str) -> str:
+def _get(url: str, missing_ok: bool = False) -> Optional[str]:
     status, page, _ = _http(url, {"Accept": "text/html"}, timeout=60)
+    if status == 404 and missing_ok:
+        return None
     if status != 200:
         raise KworbError("kworb trả lỗi HTTP %s" % status)
     return page
@@ -84,3 +86,76 @@ def fetch_totals() -> Tuple[Optional[str], List[Dict]]:
 
 def fetch_track_daily(track_id: str) -> List[Tuple[str, int]]:
     return parse_track_daily(_get(TRACK_URL % track_id))
+
+
+# --------------------------------------------------------------- a new release
+VIDEO_URL = "https://kworb.net/youtube/video/%s.html"
+TRENDING_VIDEO_URL = "https://kworb.net/youtube/trending/video/%s.html"
+
+
+def parse_track_countries(page: str) -> Dict:
+    """Latest day of a song on Spotify's daily charts in every country, with its best rank there."""
+    block = re.search(r'<div class="daily">(.*?)</table>', page, re.S)
+    if not block:
+        return {"date": None, "countries": []}
+    heads = [_text(h) for h in re.findall(r"<th[^>]*>(.*?)</th>", block.group(1), re.S)][1:]
+
+    def cells(row: str) -> List[Tuple[Optional[int], Optional[int]]]:
+        out = []
+        for td in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S):
+            pos, streams = re.search(r'<span class="p">(\d+)</span>', td), re.search(r'<span class="s">([\d,]+)</span>', td)
+            out.append((int(pos.group(1)) if pos else None, _num(streams.group(1)) if streams else None))
+        return out
+
+    peak = re.search(r'<tr class="pr"><td>Peak</td>(.*?)</tr>', block.group(1), re.S)
+    days = re.findall(r"<tr><td>(\d{4}/\d\d/\d\d)</td>(.*?)</tr>", block.group(1), re.S)
+    if not days:
+        return {"date": None, "countries": []}
+    day, last = days[-1]
+    best = cells(peak.group(1)) if peak else []
+    countries = []
+    for i, (pos, streams) in enumerate(cells(last)):
+        if i < len(heads) and pos:
+            bp, bs = best[i] if i < len(best) else (None, None)
+            countries.append({"code": heads[i].lower(), "pos": pos, "streams": streams, "peak_pos": bp, "peak_streams": bs})
+    countries.sort(key=lambda c: c["pos"])
+    return {"date": day.replace("/", "-"), "countries": countries}
+
+
+def parse_video_trending(page: Optional[str]) -> Dict:
+    """Where a YouTube video is trending right now, per country (overall and music lists)."""
+    out = {"overall": [], "music": []}
+    for kind in out:
+        block = re.search(r'<div class="%s"[^>]*>(.*?)</div>' % kind, page or "", re.S)
+        for code, pos, name in re.findall(r'href="/youtube/trending/(\w+)\.html">#(\d+) ([^<]+)</a>',
+                                          block.group(1) if block else ""):
+            out[kind].append({"code": code.lower(), "country": _text(name), "pos": int(pos)})
+    return out
+
+
+def parse_video_stats(page: Optional[str]) -> Optional[Dict]:
+    """kworb's daily stats of a video: most views in one day (and which day), likes, global chart peak."""
+    if not page:
+        return None
+    best = re.search(r"Most views in a day: ([\d,]+) \((\d{4}/\d\d/\d\d)\)", page)
+    chart = re.search(r"Peaked at #(\d+)</a> and charted for (\d+) weeks?", page)
+    daily = re.search(r'<div class="daily">(.*?)</table>', page, re.S)
+    return {
+        "best_day": {"views": _num(best.group(1)), "date": best.group(2).replace("/", "-")} if best else None,
+        "likes": _num(m.group(1)) if (m := re.search(r"Likes: ([\d,]+)", page)) else None,
+        "chart_peak": int(chart.group(1)) if chart else None, "chart_weeks": int(chart.group(2)) if chart else None,
+        "daily": [[d.replace("/", "-"), _num(v)] for d, v in
+                  re.findall(r"<tr><td>(\d{4}/\d\d/\d\d)</td><td>([\d,]+)</td></tr>", daily.group(1) if daily else "")],
+    }
+
+
+def fetch_track_countries(track_id: str) -> Dict:
+    return parse_track_countries(_get(TRACK_URL % track_id, missing_ok=True) or "")
+
+
+def fetch_video_trending(video_id: str) -> Dict:
+    return parse_video_trending(_get(TRENDING_VIDEO_URL % video_id, missing_ok=True))
+
+
+def fetch_video_stats(video_id: str) -> Optional[Dict]:
+    return parse_video_stats(_get(VIDEO_URL % video_id, missing_ok=True))

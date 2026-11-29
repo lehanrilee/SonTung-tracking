@@ -18,7 +18,8 @@
   },
   "upcoming": {
     "title": "SUPERCAR",
-    "release_at": "2026-12-03T20:00:00+07:00"
+    "release_at": "2026-12-03T20:00:00+07:00",
+    "logo": "supercar"
   },
   "youtube": {
     "channel": "UClyA28-01x4z60eWQ2kiNbA",
