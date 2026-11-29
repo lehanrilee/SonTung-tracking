@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import gzip
+import http.client
 import json
 import random
 import re
@@ -202,7 +203,7 @@ def _request(url: str, data: Optional[bytes] = None, headers: Optional[dict] = N
     if (enc or "").lower() == "gzip":
         try:
             body = gzip.decompress(body)
-        except OSError:
+        except (OSError, EOFError):  # cut-off body: unreadable, the caller retries
             pass
     return status, body.decode("utf-8", "replace")
 
@@ -233,8 +234,8 @@ class YouTubeClient:
                 status, text = _request(INNERTUBE + endpoint + "?prettyPrint=false", json.dumps(payload).encode(), {
                     "Content-Type": "application/json", "Origin": "https://www.youtube.com",
                     "X-YouTube-Client-Name": "1", "X-YouTube-Client-Version": CLIENT_VERSION})
-            except (urllib.error.URLError, OSError) as e:
-                status, text = 0, str(e)
+            except (urllib.error.URLError, OSError, http.client.HTTPException, EOFError) as e:
+                status, text = 0, str(e)  # also a response cut off half-way: retried like a network error
             self.request_count += 1
         if status == 200:
             try:
@@ -306,7 +307,8 @@ class YouTubeClient:
 
     # -------------------------------------------------------------- video
     def video(self, vid: str) -> Dict:
-        """Exact numbers from the watch page: views, likes, comments (see module notes)."""
+        """Exact numbers from the watch page: views, likes, comments (see module notes) — and, around a
+        premiere, how many people are waiting for it or watching it at the same time."""
         r = self.call("next", {"videoId": vid})
         primary = _first(r, "videoPrimaryInfoRenderer")
         if not primary:
@@ -314,7 +316,11 @@ class YouTubeClient:
         vc = dig(primary, "viewCount", "videoViewCountRenderer") or {}
         views_text = _text(vc.get("viewCount"))
         waiting = "wart" in views_text.lower()  # "123 Personen warten": premiere not started yet
+        live = bool(vc.get("isLive"))           # "Aktuell 1.479 Zuschauer": a premiere (or live stream) running
         views = parse_count(views_text)[0] if "aufruf" in views_text.lower() else None
+        raw = str(vc.get("originalViewCount") or "")
+        people = int(raw) if raw.isdigit() and int(raw) > 0 else parse_count(views_text)[0]
+        date_text = _text(primary.get("dateText"))  # "Premiere am 28.05.2026" once a premiere is over
         like = _first(_first(r, "likeButtonViewModel") or {}, "accessibilityText") or ""
         lm = re.search(r"\d[\d.]*", like)
         comments_text = None
@@ -325,10 +331,12 @@ class YouTubeClient:
         owner = dig(_first(r, "videoOwnerRenderer") or {}, "navigationEndpoint", "browseEndpoint", "browseId")
         return {
             "id": vid, "available": True, "title": _text(primary.get("title")),
-            "channel_id": owner, "published": parse_date(_text(primary.get("dateText"))),
+            "channel_id": owner, "published": parse_date(date_text),
             "views": views, "likes": int(lm.group(0).replace(".", "")) if lm else None,
             "comments": comments, "comments_exact": exact if comments is not None else False,
-            "live": bool(vc.get("isLive")), "upcoming": waiting,
+            "live": live, "upcoming": waiting,
+            "watching": people if live else None, "waiting": people if waiting else None,
+            "premiere": "premiere" in date_text.lower(),
         }
 
     def api_stats(self, ids: List[str]) -> Dict[str, Dict]:

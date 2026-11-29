@@ -181,3 +181,22 @@ def milestone_times(points: Sequence[Point], start: int, marks: Sequence[int]) -
         out.append({"mark": mark, "at": at, "after": max(0, at - start), "within": within, "upper": upper,
                     "seen": t1})
     return out
+
+
+def chart_first_week(days: Sequence[Sequence], release: int, tz_offset: int = 7 * 3600) -> Optional[Dict]:
+    """A new song's first 7 days on a daily chart: the 7 chart days from the release day (Vietnam time).
+
+    ``days``: [["YYYY-MM-DD", rank, streams], ...] (kworb's copy of Spotify's daily chart). Returns the
+    streams of those days added up, the Peak 24h (the day with the most streams) and the best rank (the
+    first day it was reached), or None before the song charts."""
+    from datetime import datetime, timedelta, timezone
+    first = datetime.fromtimestamp(release + tz_offset, timezone.utc).date()
+    span = (first.isoformat(), (first + timedelta(days=6)).isoformat())
+    rows = sorted((d for d in days if d and span[0] <= d[0] <= span[1] and d[1]), key=lambda d: d[0])
+    if not rows:
+        return None
+    row = lambda d: {"date": d[0], "pos": d[1], "streams": d[2]}
+    peak = max(rows, key=lambda d: (d[2] or 0, -rows.index(d)))
+    best = min(rows, key=lambda d: (d[1], d[0]))
+    return {"from": span[0], "to": span[1], "days": len(rows), "last": rows[-1][0],
+            "streams": sum(d[2] or 0 for d in rows), "peak": row(peak), "best": row(best)}

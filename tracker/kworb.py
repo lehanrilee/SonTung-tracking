@@ -94,10 +94,11 @@ TRENDING_VIDEO_URL = "https://kworb.net/youtube/trending/video/%s.html"
 
 
 def parse_track_countries(page: str) -> Dict:
-    """Latest day of a song on Spotify's daily charts in every country, with its best rank there."""
+    """Latest day of a song on Spotify's daily charts in every country, with its best rank there — and its
+    days on the Vietnam chart (``vn_days``: [date, rank, streams], the last ~30 days)."""
     block = re.search(r'<div class="daily">(.*?)</table>', page, re.S)
     if not block:
-        return {"date": None, "countries": []}
+        return {"date": None, "countries": [], "vn_days": []}
     heads = [_text(h) for h in re.findall(r"<th[^>]*>(.*?)</th>", block.group(1), re.S)][1:]
 
     def cells(row: str) -> List[Tuple[Optional[int], Optional[int]]]:
@@ -110,7 +111,13 @@ def parse_track_countries(page: str) -> Dict:
     peak = re.search(r'<tr class="pr"><td>Peak</td>(.*?)</tr>', block.group(1), re.S)
     days = re.findall(r"<tr><td>(\d{4}/\d\d/\d\d)</td>(.*?)</tr>", block.group(1), re.S)
     if not days:
-        return {"date": None, "countries": []}
+        return {"date": None, "countries": [], "vn_days": []}
+    vn = heads.index("VN") if "VN" in heads else None
+    vn_days = []
+    for d, row in days:
+        c = cells(row)
+        if vn is not None and vn < len(c) and c[vn][0]:
+            vn_days.append([d.replace("/", "-"), c[vn][0], c[vn][1]])
     day, last = days[-1]
     best = cells(peak.group(1)) if peak else []
     countries = []
@@ -119,7 +126,7 @@ def parse_track_countries(page: str) -> Dict:
             bp, bs = best[i] if i < len(best) else (None, None)
             countries.append({"code": heads[i].lower(), "pos": pos, "streams": streams, "peak_pos": bp, "peak_streams": bs})
     countries.sort(key=lambda c: c["pos"])
-    return {"date": day.replace("/", "-"), "countries": countries}
+    return {"date": day.replace("/", "-"), "countries": countries, "vn_days": vn_days}
 
 
 def parse_video_trending(page: Optional[str]) -> Dict:

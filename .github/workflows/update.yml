@@ -34,7 +34,8 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Normally a few minutes; the run that follows a YouTube premiere can take up to ~50 minutes.
+    timeout-minutes: 60
     env:
       TZ: Asia/Ho_Chi_Minh
       GIT_AUTHOR_NAME: github-actions[bot]

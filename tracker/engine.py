@@ -30,8 +30,14 @@ YT_FULL_SECONDS = 3 * 3600         # whole channel (exact views of every long vi
 YT_NEW_DAYS = 120                  # newer MVs under 10M views get +1M milestones
 PEAKS_SECONDS = 3 * 3600           # Spotify's Vietnam daily chart (via kworb) changes once a day
 PEAKS_KEEP = 5                     # Vpop songs on the Peak 24h stream board
-NEW_SONG_DAYS = 30                 # the New Songs tab follows a release for its first 30 days
+NEW_SONG_DAYS = 15                 # the New Songs campaign: the tab follows a release for its first 15 days
+NEW_SONG_YT_MARKS = (1_000_000,) + tuple(range(5_000_000, 200_000_001, 5_000_000))  # 1M, 5M, 10M, 15M… views
+NEW_SONG_SP_MARKS = tuple(range(1_000_000, 100_000_001, 1_000_000))  # Spotify grows gradually: every +1M streams
 WATCH_LEAD, WATCH_SECONDS = 15 * 60, 6 * 3600  # the new MV's views minute by minute: 15 min before to 6 h after
+PREMIERE_LEAD = 25 * 60            # update runs starting from 25 min before the release follow its premiere first
+PREMIERE_MAX = 20 * 60             # … until it is over, 20 minutes after the start at the latest
+PREMIERE_EVERY = 10                # seconds between counts of the people watching the premiere
+PREMIERE_DONE = ("over", "missed", "none")
 YT_CHART_PLAYLIST = "PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM"  # YouTube Music: Top 100 music videos, global, weekly
 
 
@@ -43,10 +49,26 @@ def release_ts(up: Optional[Dict]) -> Optional[int]:
         return None
 
 
+def in_campaign(up: Optional[Dict], ts: Optional[int] = None) -> bool:
+    """The new-song campaign: from the announcement until 15 days after the release. After that the song is
+    tracked like every other one (no countdown cards, no pin)."""
+    rel, t = release_ts(up), now() if ts is None else ts
+    return bool((up or {}).get("title")) and (rel is None or t <= rel + NEW_SONG_DAYS * 86400)
+
+
 def watching(up: Optional[Dict], ts: Optional[int] = None) -> bool:
     """True from 15 minutes before a release until 6 hours after it."""
     rel, t = release_ts(up), now() if ts is None else ts
     return rel is not None and rel - WATCH_LEAD <= t <= rel + WATCH_SECONDS
+
+
+def premiere_until(up: Optional[Dict], ts: float) -> Optional[int]:
+    """Until when an update run starting at ``ts`` follows the release's YouTube premiere (None: it does not).
+    Runs starting from 25 minutes before the release follow it first, so it is never cut between two runs."""
+    rel = release_ts(up)
+    if rel is None or not rel - PREMIERE_LEAD <= ts < rel + PREMIERE_MAX:
+        return None
+    return rel + PREMIERE_MAX
 
 
 def fmt_num(n: Optional[int]) -> str:
@@ -299,7 +321,7 @@ class Engine:
                 self.notifier.alert("new_song", "info", "🎵 Bài mới của %s: %s" % (a["name"], r["name"]),
                                     "Đã tự động thêm vào danh sách theo dõi (%s)" % fmt_time(),
                                     dedupe="new:t:%s" % r["id"], artist_id=a["id"], track_id=r["id"])
-            if up_title and not up.get("track_id") and norm_title(r["name"]).startswith(up_title):
+            if up_title and not up.get("track_id") and in_campaign(up, ts) and norm_title(r["name"]).startswith(up_title):
                 up["track_id"] = r["id"]
                 self.db.set_setting("upcoming", up)
                 self.db.upsert_track(r["id"], pinned=1)
@@ -313,15 +335,31 @@ class Engine:
 
     def _song_milestones(self, tid: str, name: str, prev: int, new: int, s: Dict, pinned: bool,
                          release_date: Optional[str]) -> None:
-        recent = bool(release_date) and release_date >= (date.today() - timedelta(days=120)).isoformat()
-        small = new < int(s["song_milestone_step"])
-        step = int(s["new_song_step"]) if small and (pinned or recent) else int(s["song_milestone_step"])
-        crossed = crossed_milestones(prev, new, step)
+        age = self._release_age(s, "track_id", tid)
+        if age is not None:  # the new song in its first 15 days: the same marks as the New Songs tab
+            crossed = [m for m in NEW_SONG_SP_MARKS if prev < m <= new]
+        else:
+            recent = bool(release_date) and release_date >= (date.today() - timedelta(days=120)).isoformat()
+            small = new < int(s["song_milestone_step"])
+            step = int(s["new_song_step"]) if small and (pinned or recent) else int(s["song_milestone_step"])
+            crossed = crossed_milestones(prev, new, step)
         if crossed:
             m = crossed[-1]
+            since = " — %s sau khi ra mắt" % fmt_span(age) if age is not None else ""
             self.notifier.alert("song_milestone", "success", "🎶 %s chạm %s stream" % (name, fmt_num(m)),
-                                "Hiện tại: %s stream (lúc %s)" % (fmt_num(new), fmt_time()),
+                                "Hiện tại: %s stream (lúc %s)%s" % (fmt_num(new), fmt_time(), since),
                                 dedupe="ms:t:%s:%d" % (tid, m), track_id=tid, value=m)
+
+    @staticmethod
+    def _release_age(s: Dict, key: str, ref: str) -> Optional[int]:
+        """Seconds since the release when ``ref`` is the new song's track / MV (``key``: "track_id" or "yt_id")
+        and its 15-day campaign is still on; otherwise None."""
+        up = s.get("upcoming") or {}
+        rel = release_ts(up)
+        if not ref or up.get(key) != ref or rel is None:
+            return None
+        age = now() - rel
+        return age if 0 <= age <= NEW_SONG_DAYS * 86400 else None
 
     def _check_pinned(self, s: Dict, cycle_start: int) -> None:
         for t in self.db.pinned_tracks():
@@ -487,7 +525,8 @@ class Engine:
         row.update(fields)
         main_id = s["main_artist_id"]
         up_title = norm_title(up.get("title"))
-        if row["kind"] and up_title and norm_title(row["song"]).startswith(up_title):
+        campaign = in_campaign(up, ts)
+        if row["kind"] and up_title and campaign and norm_title(row["song"]).startswith(up_title):
             if not row["pinned"]:
                 row["pinned"] = fields["pinned"] = 1
             if up.get("yt_id") != vid:
@@ -498,6 +537,8 @@ class Engine:
                                     "Bắt đầu đếm view từ %s%s" % (fmt_time(), " — mỗi phút trong 6 giờ đầu"
                                                                   if watching(up, ts) else ""),
                                     dedupe="yt:release:%s" % vid, artist_id=main_id)
+        if campaign and up.get("yt_id") == vid and "watching" in res:  # read from the watch page itself
+            self._premiere_sample(vid, res, ts, s)
         if row["kind"]:
             bucket = 60 if up.get("yt_id") == vid and watching(up, ts) else self._yt_bucket(row)
             prev, changed = self.db.record_bucketed("y:" + vid, "views", fields["views"], ts, bucket)
@@ -515,17 +556,55 @@ class Engine:
         self.db.upsert_yt_video(vid, **fields)
 
     def _yt_milestones(self, row: Dict, prev: int, new: int, s: Dict) -> None:
-        crossed = crossed_milestones(prev, new, yt_step(s, new, row["pinned"], row["published"]))
+        age = self._release_age(s, "yt_id", row["id"])
+        if age is not None:  # the new MV in its first 15 days: 1M, 5M, 10M, 15M… like the New Songs tab
+            crossed = [m for m in NEW_SONG_YT_MARKS if prev < m <= new]
+        else:
+            crossed = crossed_milestones(prev, new, yt_step(s, new, row["pinned"], row["published"]))
         if crossed:
             m = crossed[-1]
             # The new release: also say how long it took (e.g. 1.000.000 views 41 minutes after the premiere).
-            up = s.get("upcoming") or {}
-            rel = release_ts(up)
-            since = " — %s sau khi ra mắt" % fmt_span(now() - rel) \
-                if up.get("yt_id") == row["id"] and rel and 0 <= now() - rel <= NEW_SONG_DAYS * 86400 else ""
+            since = " — %s sau khi ra mắt" % fmt_span(age) if age is not None else ""
             self.notifier.alert("yt_milestone", "success", "🎬 %s chạm %s view YouTube" % (row["song"], fmt_num(m)),
                                 "Hiện tại: %s view (lúc %s)%s" % (fmt_num(new), fmt_time(), since),
                                 dedupe="yt:v:%s:%d" % (row["id"], m), artist_id=s["main_artist_id"], value=m)
+
+    def _premiere_sample(self, vid: str, res: Dict, ts: int, s: Dict) -> Dict:
+        """One look at the new MV's page, kept in the premiere record (setting ``premiere``): people waiting
+        before it starts, people watching at the same time while it runs (with the peak), and once the
+        premiere is over whether it was caught ("over"), missed ("missed") or never was one ("none")."""
+        rec = dict(self.db.get_setting("premiere", {}) or {})
+        if rec.get("vid") != vid:
+            rec = {"vid": vid}
+        old = rec.get("status")
+        if old in PREMIERE_DONE or not res.get("available", True):
+            return rec
+        rel = release_ts(s.get("upcoming"))
+        if res.get("live") and res.get("watching") is not None:
+            n = int(res["watching"])
+            rec.update(status="live", now=n, now_at=ts, live_to=ts, count=int(rec.get("count") or 0) + 1)
+            rec.setdefault("live_from", ts)
+            if n > int(rec.get("peak") or -1):
+                rec.update(peak=n, peak_at=ts)
+        elif res.get("upcoming"):
+            rec["status"] = "scheduled"
+            if res.get("waiting") is not None:
+                rec.update(waiting=int(res["waiting"]), waiting_at=ts)
+        elif res.get("views") is not None and (old == "live" or (rel is not None and ts >= rel)):
+            was = rec.get("live_from") or old == "scheduled" or res.get("premiere")
+            rec.update(status="over" if rec.get("live_from") else "missed" if was else "none", ended_at=ts)
+            if rec["status"] == "over" and rec.get("peak") is not None:
+                up = s.get("upcoming") or {}
+                self.notifier.alert(
+                    "yt_premiere", "success", "🎬 %s: peak %s người xem cùng lúc khi công chiếu"
+                    % (up.get("title") or "MV mới", fmt_num(rec["peak"])),
+                    "Lúc %s (app đếm mỗi %d giây trong lúc công chiếu)" % (fmt_time(rec["peak_at"]), PREMIERE_EVERY),
+                    dedupe="yt:premiere:%s" % vid, artist_id=s["main_artist_id"], value=rec["peak"])
+        else:
+            return rec
+        rec["checked_at"] = ts
+        self.db.set_setting("premiere", rec)
+        return rec
 
     # -------------------------------------------------------------- the pool
     def _check_pool(self, s: Dict, force: bool) -> None:
@@ -658,6 +737,8 @@ class Engine:
         a few times a day), while the tab follows it."""
         up = self.settings().get("upcoming") or {}
         rel = release_ts(up)
+        if rel is not None and now() > rel + NEW_SONG_DAYS * 86400:
+            self._end_campaign(up, rel)
         if rel is None or not rel <= now() <= rel + NEW_SONG_DAYS * 86400:
             return
         data = dict(self.db.get_setting("new_song_data", {}) or {})
@@ -685,6 +766,62 @@ class Engine:
         pos = ids.index(vid) + 1 if vid in ids else None
         return {"pos": pos, "best": pos, "size": len(ids)}
 
+    def _end_campaign(self, up: Dict, rel: int) -> None:
+        """15 days after the release the new-song campaign is over: its Spotify track and MV are unpinned
+        once and from then on tracked like every other song."""
+        if self.db.get_setting("campaign_done") == rel:
+            return
+        if up.get("track_id") and self.db.track(up["track_id"]):
+            self.db.upsert_track(up["track_id"], pinned=0)
+        if up.get("yt_id") and self.db.yt_video(up["yt_id"]):
+            self.db.upsert_yt_video(up["yt_id"], pinned=0)
+        self.db.set_setting("campaign_done", rel)
+
+    def watch_premiere(self, until: float) -> Dict:
+        """Follow the new MV's YouTube premiere from now until it is over (``until`` at the latest): the people
+        waiting every minute, then — from 5 minutes before the start — the people watching at the same time
+        every 10 seconds, so the peak is caught. Returns the premiere record."""
+        rec: Dict = {}
+        last_scan = 0.0
+        while self.yt:
+            t = time.time()
+            s = self.settings()
+            up = s.get("upcoming") or {}
+            rel = release_ts(up)
+            if t >= until or rel is None:
+                break
+            vid = up.get("yt_id")
+            if not vid and t >= rel - 600 and t - last_scan >= 180:
+                last_scan = t  # the premiere may be listed late: look for it on the channel
+                try:
+                    self._check_youtube(s, False)
+                except Exception as e:  # one failed look never ends the watch (nor this update run)
+                    print("premiere: %s" % e, flush=True)
+                s = self.settings()
+                vid = (s.get("upcoming") or {}).get("yt_id")
+            if not vid:
+                if t < rel - 600 or t > rel + 180:
+                    break  # no premiere on the channel: nothing to wait for
+            else:
+                done = self.db.get_setting("premiere", {}) or {}
+                if done.get("vid") == vid and done.get("status") in PREMIERE_DONE:
+                    rec = done
+                    break
+                try:
+                    res = self.yt.video(vid)
+                except Exception as e:
+                    print("premiere: %s" % e, flush=True)
+                    res = None
+                if res:
+                    rec = self._premiere_sample(vid, res, now(), s)
+                    if rec.get("status") in PREMIERE_DONE:
+                        break
+                    if t < rel and res.get("views") is not None and not (res.get("live") or res.get("upcoming")):
+                        break  # already public: no premiere to wait for
+            step = PREMIERE_EVERY if t >= rel - 300 else 60
+            time.sleep(max(0.0, min(t + step, until) - time.time()))
+        return rec
+
     def watch_release(self, until: float, every: int = 60) -> int:
         """Around a release, sample the new MV's views every minute until ``until`` (time the update run
         would otherwise spend idle), so milestones such as 1,000,000 views are timed to the minute.
@@ -707,6 +844,8 @@ class Engine:
                 res = self.yt.video(vid) if vid else None
             except YouTubeError:
                 res = None
+            if res and "watching" in res:
+                self._premiere_sample(vid, res, now(), s)  # a premiere running now: also counted here
             if res and res.get("views") is not None and not res.get("upcoming"):
                 ts = now()
                 prev, changed = self.db.record_bucketed("y:" + vid, "views", res["views"], ts, 60)

@@ -598,16 +598,11 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .ns-page .c-yt { color: var(--red-2); }
 .ns-page .c-sp { color: #1ed760; }
 [data-theme="light"] .ns-page .c-sp { color: #12a150; }
-/* metrics not counted yet: "N/A"; explanations and sources underneath in small grey text */
-.ns-pre { padding: 16px 18px; }
-.ns-pre-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 32px; }
-.ns-platform { display: block; font-size: 15px; margin-bottom: 6px; }
-.ns-pending ul, .ns-notes ul { list-style: none; margin: 0; padding: 0; }
-.ns-pending li, .ns-notes li { position: relative; padding-left: 14px; }
-.ns-pending li::before, .ns-notes li::before { content: "-"; position: absolute; left: 0; }
-.ns-pending li { padding-top: 3px; padding-bottom: 3px; font-size: 14px; color: var(--muted); }
-.ns-pending li b { color: var(--text); }
-.ns-notes { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line-2); font-size: 12px; line-height: 1.6; color: var(--faint); }
+/* metrics not counted yet: "N/A" in the boxes and tables; notes and sources underneath in small grey text */
+.ns-notes { margin-top: 10px; font-size: 12px; line-height: 1.6; color: var(--faint); }
+.ns-notes ul { list-style: none; margin: 0; padding: 0; }
+.ns-notes li { position: relative; padding-left: 14px; }
+.ns-notes li::before { content: "-"; position: absolute; left: 0; }
 .ns-page .ns-notes b { color: var(--muted); }
 .ns-notes li + li { margin-top: 2px; }
 .ns-empty { padding: 8px 2px; }
@@ -723,7 +718,7 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   .ns-wait-title { max-width: 100%; }
 }
 @media (max-width: 820px) {
-  .ns-trends, .ns-pre-grid { grid-template-columns: minmax(0, 1fr); }
+  .ns-trends { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .ns-head { padding: 34px 0 22px; }

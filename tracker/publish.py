@@ -16,13 +16,14 @@ import os
 import shutil
 import sys
 import time
+import traceback
 from typing import Dict, List, Optional
 
 from . import config as tracking_config
 from . import vault
 from .analytics import per_day_series
 from .app import TEXT_SETTINGS, App
-from .engine import watching
+from .engine import premiere_until, watching
 from .util import now
 from .web import WEB_ROOT
 
@@ -30,7 +31,7 @@ WATCH_RUN_SECONDS = 12 * 60  # around a release, one update run counts views unt
 
 CLOUD_REFRESH_MINUTES = 15
 PUBLIC_ALERT_KINDS = ("milestone", "target", "new_song", "release", "song_milestone",
-                      "yt_milestone", "yt_subs", "yt_total", "yt_new", "yt_release")
+                      "yt_milestone", "yt_subs", "yt_total", "yt_new", "yt_release", "yt_premiere")
 PRIVATE_FIELDS = ("zone", "gap", "gap_total", "gap_lead", "overtake_days", "overtake_at", "auto", "last_error")
 PRIVATE_SETTINGS = set(TEXT_SETTINGS) | {"danger_gap", "potential_gap", "rival_milestones", "notify_macos"}
 
@@ -220,6 +221,17 @@ def main(argv=None) -> int:
             for r in app.notifier.push("🔔 Thông báo thử", "SƠN TÙNG M-TP's DATA TRACKING đã gửi được thông báo."):
                 print("notify %s: %s %s" % (r["channel"], "OK" if r["ok"] else "LỖI", r["info"]), flush=True)
         if not args.no_update:
+            premiere_end = premiere_until(app.settings().get("upcoming"), started)
+            if premiere_end:
+                # The release is close: follow the YouTube premiere first (people watching at the same time,
+                # every 10 seconds) until it is over, so it is never cut between two runs.
+                try:
+                    pr = app.engine.watch_premiere(until=premiere_end)
+                    print("premiere: %s%s" % (pr.get("status") or "chưa có",
+                                             " — peak %s người xem" % pr["peak"] if pr.get("peak") else ""),
+                          flush=True)
+                except Exception:  # whatever happens, this run's numbers are still saved and published
+                    traceback.print_exc()
             app.engine.run_cycle(force=args.full)
             st = app.engine.status
             print("update: %s — %s%s" % (st.get("state"), st.get("message"),
@@ -227,8 +239,11 @@ def main(argv=None) -> int:
             if watching(app.settings().get("upcoming")):
                 # Release window: count the new MV's views every minute until ~12 minutes into this run,
                 # and have the workflow book the next run right away so the counting barely pauses.
-                taken = app.engine.watch_release(until=started + WATCH_RUN_SECONDS)
-                print("watch: đếm view MV mới %d lần (mỗi phút)" % taken, flush=True)
+                try:
+                    taken = app.engine.watch_release(until=started + WATCH_RUN_SECONDS)
+                    print("watch: đếm view MV mới %d lần (mỗi phút)" % taken, flush=True)
+                except Exception:
+                    traceback.print_exc()
                 if os.environ.get("GITHUB_ENV"):
                     with open(os.environ["GITHUB_ENV"], "a") as f:
                         f.write("WATCH_RELEASE=1\n")
