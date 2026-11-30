@@ -38,6 +38,7 @@ function ago(ts) {
 }
 function pct(x, digits = 2) {
   if (!isNum(x)) return "—";
+  if (x >= 1) return `${NF.format(Math.round(x * 100))}%`; // target reached: "100%", not "100,00%"
   let s = (x * 100).toFixed(digits);
   if (x < 1 && Number(s) >= 100) s = (100 - 10 ** -digits).toFixed(digits); // never "100%" before the target is reached
   return s.replace(".", ",") + "%";
