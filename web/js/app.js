@@ -1286,11 +1286,23 @@ function nsTitle(d) {
 }
 // The cyclo covers the last 7 days before the release: the road keeps rolling, the cyclo moves up with the
 // clock and reaches the finish line at the release time. Sprite: 4 frames of the wheels turning.
-const ROAD_DAYS = 7;
-const roadProgress = (rel, t = nowSec()) => Math.max(0, Math.min(1, 1 - (rel - t) / (ROAD_DAYS * 86400)));
+// The road starts at midnight (Vietnam time) 7 days before the release day, so every date on the timeline marks
+// the start of that day (00:00) and the last mark is the release itself (e.g. 20:00 03/12).
+const ROAD_DAYS = 7, VN_OFFSET = 7 * 3600;
+const vnMidnight = (ts) => ts - ((((ts + VN_OFFSET) % 86400) + 86400) % 86400);
+const vnDay = (ts) => { const d = new Date((ts + VN_OFFSET) * 1000); return `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}`; };
+const vnHM = (ts) => { const d = new Date((ts + VN_OFFSET) * 1000); return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };
+const roadStart = (rel) => vnMidnight(rel - ROAD_DAYS * 86400);
+const roadProgress = (rel, t = nowSec()) => Math.max(0, Math.min(1, (t - roadStart(rel)) / (rel - roadStart(rel))));
 function nsRace(d, arrived = false) {
-  const rel = d.release_at, from = rel - ROAD_DAYS * 86400;
-  const ticks = Array.from({ length: ROAD_DAYS + 1 }, (_, i) => from + i * 86400);
+  const rel = d.release_at, from = roadStart(rel);
+  const days = [];
+  for (let ts = from; ts < rel; ts += 86400) days.push(ts);
+  // Day marks: every other one is left unlabeled on narrow phones; the release day's own date sits next to the
+  // release mark, so phones only show the release mark there.
+  const mark = (ts, cls, label) => `<span class="${cls}" style="--x:${((ts - from) / (rel - from)).toFixed(4)}"><b>${label}</b></span>`;
+  const ticks = days.map((ts, i) => mark(ts, [i % 2 ? "alt" : "", rel - ts < 86400 ? "rel-day" : ""].join(" ").trim(), vnDay(ts)))
+    .concat(mark(rel, "rel", `${vnHM(rel)} ${vnDay(rel)}`));
   return `<div class="ns-raceway${arrived ? " arrived" : ""}" id="nsRace" data-at="${rel}" style="--p:${arrived ? 1 : roadProgress(rel).toFixed(5)}">
     <div class="ns-race">
       <div class="ns-sky"><i></i></div>
@@ -1298,7 +1310,7 @@ function nsRace(d, arrived = false) {
       <div class="ns-finish"><span>MV "${esc(d.title)}"</span></div>
       <div class="ns-cyclo" role="img" aria-label="Xích lô ${esc(d.title)} ${arrived ? "đã về đích" : "đang lăn bánh về đích"}"><i></i></div>
     </div>
-    <div class="ns-ruler">${ticks.map((ts, i) => `<span style="--x:${(i / ROAD_DAYS).toFixed(4)}"><b>${i === ROAD_DAYS ? `${fmtDT(ts).slice(0, 5)} ${fmtDate(ts).slice(0, 5)}` : fmtDate(ts).slice(0, 5)}</b></span>`).join("")}</div>
+    <div class="ns-ruler">${ticks.join("")}</div>
   </div>`;
 }
 function nsWait() {

@@ -727,6 +727,9 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 @media (max-width: 820px) {
   .ns-trends { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 900px) {
+  .ns-ruler span.rel-day b { display: none; } /* the release day's date: shown by the release mark next to it */
+}
 @media (max-width: 560px) {
   .ns-head { padding: 34px 0 22px; }
   .ns-cd { margin-top: 24px; gap: 6px; }
@@ -747,5 +750,5 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   .ns-end { margin-top: 36px; }
 }
 @media (max-width: 360px) {
-  .ns-ruler span:nth-child(odd) b { display: none; } /* narrow phones: a date every other day, ending on the release */
+  .ns-ruler span.alt b { display: none; } /* narrow phones: a date every other day */
 }
