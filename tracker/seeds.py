@@ -24,6 +24,12 @@ DEFAULT_SETTINGS = {
         "hide": [],
     },
     "yt_milestone_step": 10_000_000,  # every +10M views of a music video
+    "social": {                     # the main artist's accounts (Social tab); empty = not tracked
+        "facebook": "MTP.Fan",
+        "instagram": "sontungmtp",
+        "tiktok": "capyboiii_7",
+        "x": "sontungmtp777",
+    },
     "yt_new_step": 1_000_000,       # new / pinned music videos under 10M views: every +1M
     "yt_subs_step": 1_000_000,      # subscribers: 12M, 13M…
     "yt_total_step": 100_000_000,   # total channel views without Shorts: every +100M

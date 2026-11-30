@@ -13,6 +13,7 @@ Mọi con số đều **chính xác tới từng đơn vị** (không làm tròn
 - **Bài hát**: mọi bài của Tùng trên Spotify, lượt tăng, mốc kế tiếp; tự phát hiện bài mới; đếm ngược tới **SUPERCAR** (20:00 03/12/2026).
 - **YouTube**: kênh *Sơn Tùng M-TP Official* — subscribers YouTube công bố và mốc kế tiếp, bộ đếm subscribers trực tiếp (ước tính của Livecounts.io), tổng lượt xem (không tính Shorts) kèm mốc kế tiếp, từng MV với lượt xem, lượt thích, bình luận (số đầy đủ), tăng trong 24h, mốc kế tiếp; tự phát hiện MV mới (SUPERCAR được ghim và đếm mỗi ~15 phút).
 - **New Songs**: theo dõi riêng 1 bài sắp ra mắt (đang là **SUPERCAR**), trong **15 ngày đầu** (một "campaign"); sau đó bài được bỏ ghim và theo dõi như mọi bài khác ở tab Bài hát, YouTube. Trước giờ ra mắt: logo bài hát (bản trắng cho giao diện tối, bản đen cho giao diện sáng), đồng hồ đếm ngược và chiếc xích lô lăn bánh về đích — đường luôn chạy, xe tiến dần theo 7 ngày cuối và về đích đúng giờ ra mắt; các ô số và bảng hiện **N/A**, biểu đồ dựng sẵn khung (chưa có dữ liệu). Sau khi ra mắt: YouTube — lượt xem, lượt thích, bình luận, **peak công chiếu** (người xem cùng lúc cao nhất khi MV công chiếu, đếm mỗi 10 giây), các mốc 1 triệu, 5 triệu, 10 triệu, 15 triệu… lượt xem đạt sau bao lâu, lượt xem 24 giờ đầu, mỗi giờ, mỗi ngày, thịnh hành tại Việt Nam và các nước, BXH YouTube toàn cầu; Spotify — số stream, mốc mỗi 1 triệu stream, **7 ngày đầu** (stream 7 ngày, Peak 24h, hạng cao nhất và tổng stream trên BXH Spotify Việt Nam), BXH Spotify hằng ngày từng nước. Mỗi bảng ghi rõ nguồn. Khi chưa có bài sắp ra mắt: ảnh Tùng hoà vào nền và lời nhắn chờ sản phẩm kế tiếp.
+- **Social**: Facebook, Instagram, TikTok, X của Sơn Tùng M-TP — bảng tổng quan, biểu đồ so sánh follower giữa các nền tảng (kèm YouTube, Spotify), rồi bấm **logo** từng nền tảng để xem: follower (số chính xác) và mức tăng 24 giờ / 7 ngày, biểu đồ follower theo thời gian, **5 bài gần nhất** với tương tác từng bài và **ER** (engagement rate) xếp loại 5 mức *Low · Average · Good · Very good · Excellent*; logo **Apple Music**: các bài của Tùng trên BXH Apple Music Việt Nam (Top 200 hằng ngày). Tab New Songs có thêm phần Apple Music: hạng của bài mới trên BXH Apple Music 18 quốc gia.
 - **Top Vpop**, **Kỷ lục** (monthly listeners hiện tại/peak, bài hát và nghệ sĩ nhiều stream nhất, stream 24h qua, Peak 24h stream kèm ngày đạt đỉnh), **Viberate Top 10**.
 - **Thông báo**: chỉ các mốc của **Sơn Tùng M-TP** (mỗi +10.000.000 tổng stream, mốc từng bài, bài mới lên Spotify, mốc 1 tỷ; YouTube: mỗi +10.000.000 view một MV, mốc subscribers, mỗi +100.000.000 tổng view, MV mới). Bài mới trong 15 ngày đầu: cùng các mốc với tab New Songs (YouTube 1, 5, 10, 15… triệu view; Spotify mỗi +1 triệu stream) và peak công chiếu.
 - Giao diện đen–đỏ, Dark/Light, dùng tốt trên điện thoại (thêm vào màn hình chính như một app), tải CSV lịch sử.
@@ -25,7 +26,7 @@ GitHub Actions ([`.github/workflows/update.yml`](.github/workflows/update.yml)) 
 
 1. lấy cơ sở dữ liệu từ nhánh `data` (đã mã hoá, giải bằng `PRIVATE_KEY`);
 2. áp dụng [`config/tracking.json`](config/tracking.json);
-3. đọc số mới từ Spotify (Spotify cập nhật lượt nghe ~1 lần/ngày) và YouTube;
+3. đọc số mới từ Spotify (Spotify cập nhật lượt nghe ~1 lần/ngày), YouTube, Facebook, Instagram, TikTok, X và BXH Apple Music;
 4. lưu lại nhánh `data` (mã hoá), dựng website tĩnh và đăng lên nhánh `gh-pages` (GitHub Pages).
 
 Lịch của GitHub chạy thất thường (có lúc vài giờ không chạy), nên **mỗi lần chạy tự hẹn lần kế tiếp sau ~15 phút**. Các lần chạy không bị chồng lên nhau: mỗi lúc chỉ có tối đa 1 lần đang chờ, lần mới thay lần cũ.
@@ -47,6 +48,7 @@ Chỉ chủ repo thay đổi được, bằng cách sửa `config/tracking.json`
 | `rivals` / `hide_rivals` | link nghệ sĩ luôn đưa vào / bỏ khỏi nhóm so sánh |
 | `pool` | thêm nghệ sĩ vào bảng Top Vpop |
 | `ml_peaks` | kỷ lục monthly listeners từ nguồn khác: `{"<link nghệ sĩ>": {"value": 2485000, "date": "2024-01-31", "source": "app.artist.tools", "url": "…"}}` |
+| `social` | tài khoản của nghệ sĩ cho tab Social: `facebook`, `instagram`, `tiktok`, `x` (link trang hoặc tên tài khoản; để trống = không theo dõi) |
 | `goatcounter` | bộ đếm lượt truy cập [GoatCounter](https://www.goatcounter.com) (link `https://<mã>.goatcounter.com/count` hoặc chỉ `<mã>`): đếm lượt xem từng tab và số người xem của bản public, không dùng cookie; số liệu chỉ chủ tài khoản GoatCounter xem được. Không đếm bản riêng `rieng.html`. Muốn bỏ qua lượt xem của chính mình trên bản public: mở `…/SonTung-tracking/#toggle-goatcounter` một lần trên mỗi máy |
 
 ## Bản riêng của chủ web
@@ -67,6 +69,15 @@ Sau đó chỉ cần `https://lehanrilee.github.io/SonTung-tracking/rieng.html` 
 ## Khoá YouTube (không hiện ở đâu trên website)
 
 Secret `YOUTUBE_API_KEY` (khoá miễn phí của YouTube Data API v3, tạo tại [Google Cloud Console](https://console.cloud.google.com/apis/credentials)) chỉ dùng trên máy cập nhật của GitHub để lấy **số bình luận đầy đủ của MV trên 1 triệu bình luận** (trang video của YouTube chỉ hiện "1,2 Tr"). Khoá không được ghi vào website, cơ sở dữ liệu hay thông báo lỗi; GitHub cũng tự che mọi secret trong log. Không có khoá, mọi số khác vẫn chính xác như thường.
+
+## Đăng nhập Instagram & X (không hiện ở đâu trên website)
+
+Instagram và X chỉ cho người **đã đăng nhập** xem số follower chính xác (Instagram) và danh sách bài đăng gần đây (Instagram, X). Máy cập nhật dùng phiên đăng nhập của một tài khoản phụ, lưu trong 2 secret của repo:
+
+- `IG_SESSION`, `X_SESSION`: cookie đăng nhập (dạng JSON `{"cookie": "…", "ua": "…"}`; X kèm `"bearer"` — khoá công khai của website X). Không được ghi vào website, cơ sở dữ liệu hay thông báo lỗi; GitHub tự che secret trong log.
+- Mỗi lần chạy gửi rất ít yêu cầu, đúng như website của Instagram/X tự gửi: Instagram 3 yêu cầu/lần chạy, X 1 yêu cầu/giờ.
+- Khi Instagram/X từ chối phiên đăng nhập: số liệu giữ nguyên (ghi rõ giờ đọc), app tạm nghỉ 3 giờ rồi thử lại và gửi 1 **thông báo riêng** mỗi ngày ("🔑 Instagram/X: chưa đọc được…"). Cách xử lý: mở app Instagram/X của tài khoản phụ, xác nhận "Đây là tôi"; nếu vẫn lỗi, đăng nhập lại để lấy cookie mới và cập nhật secret.
+- Không có `IG_SESSION`: Instagram dùng khung nhúng công khai (số bài chính xác, follower làm tròn như "8.1M"). Không có `X_SESSION`: X vẫn có follower và số bài (qua FxTwitter), chỉ thiếu bài gần đây.
 
 ## Thông báo riêng (không hiện trên website)
 
@@ -102,6 +113,11 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 | Subscribers trực tiếp (**ước tính**) | [Livecounts.io](https://livecounts.io/youtube-live-subscriber-counter/UClyA28-01x4z60eWQ2kiNbA) (khung nhúng chính thức, chạy trong trình duyệt người xem) | ~5 giây/lần |
 | New Songs: thịnh hành YouTube từng nước, ngày nhiều view nhất, BXH Spotify hằng ngày từng nước | [kworb.net](https://kworb.net/) (trang video YouTube và trang bài hát Spotify) | thịnh hành 1 giờ/lần, còn lại 3 giờ/lần |
 | New Songs: BXH YouTube toàn cầu | [YouTube Music · Top 100 MV toàn cầu](https://music.youtube.com/playlist?list=PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM) (hạng tuần này) + kworb.net (hạng cao nhất, số tuần) | 3 giờ/lần (BXH ra 1 lần/tuần) |
+| Social: Facebook | trang Facebook công khai (follower, "đang nói về trang", số chính xác của bài mới nhất) + [Page Plugin](https://developers.facebook.com/docs/plugins/page-plugin/) chính thức của Facebook (5 bài gần nhất, số đã làm tròn như "71,4K") | ~15 phút/lần; bài đăng 1 giờ/lần |
+| Social: Instagram | website Instagram, đọc bằng tài khoản đăng nhập (`IG_SESSION`) — số chính xác | ~15 phút/lần |
+| Social: TikTok | trang TikTok công khai (mở bằng Chrome không giao diện): follower, tổng lượt thích, số video chính xác; từng video: TikTok làm tròn lượt xem, lượt thích, chia sẻ | ~15 phút/lần; video 2 giờ/lần |
+| Social: X | [FxTwitter](https://github.com/FxEmbed/FxEmbed) (follower, số bài) + website X đọc bằng tài khoản đăng nhập (`X_SESSION`, 5 bài gần nhất) | ~15 phút/lần; bài đăng 1 giờ/lần |
+| Apple Music: BXH Top Songs hằng ngày (Việt Nam; bài mới: 18 quốc gia) | [kworb.net](https://kworb.net/charts/apple_s/vn.html) (bản sao BXH Apple Music) — Apple không công khai số lượt nghe | 3 giờ/lần |
 | Peak 24h stream (stream cao nhất 1 ngày tại Việt Nam) | [kworb.net](https://kworb.net/spotify/country/vn_daily_totals.html) (bản sao bảng xếp hạng Spotify Top 200 Việt Nam hằng ngày); ngày đạt đỉnh của các kỷ lục cũ tra trên [Spotify Charts](https://charts.spotify.com/charts/view/regional-vn-daily/latest) | 3 giờ/lần (bảng xếp hạng ra 1 lần/ngày) |
 
 **YouTube**:
@@ -125,6 +141,11 @@ Spotify liệt kê danh sách phát hành hơi khác nhau theo quốc gia (máy 
 - **Peak monthly listeners** = số cao nhất trong: số đỉnh do [kworb.net](https://kworb.net/spotify/listeners.html) ghi nhận hằng ngày từ Spotify (từ 03/2023, lưu trong `ml_peaks`, đối chiếu Wayback Machine), lịch sử 28 ngày (MusicMetricsVault) và số website tự ghi nhận — vì Spotify không công khai lịch sử monthly listeners. Kỷ lục mới sau này được website tự ghi nhận.
 - **Peak 24h stream** = số stream cao nhất mà một bài từng đạt **trong 1 ngày tại Việt Nam**, theo bảng xếp hạng Spotify Top 200 Việt Nam hằng ngày (cột *PkStreams* của kworb.net, từ 03/2018). Chỉ tính bài **Vpop**: nghệ sĩ đứng tên đầu nằm trong danh sách theo dõi của website, hoặc có thành phố nghe nhiều nhất trên Spotify ở Việt Nam. **Ngày đạt đỉnh**: kỷ lục lập trước khi website theo dõi được tra một lần trên Spotify Charts (lưu trong `VN_PEAK_DATES`, `tracker/seeds.py`; VD *Đừng Làm Trái Tim Anh Đau* đạt 689.902 ngày 10/06/2024); kỷ lục mới (VD SUPERCAR) được ghi đúng ngày từ bảng 30 ngày gần nhất của kworb.
 
+**Social**:
+- **ER** (engagement rate) mỗi bài = tổng tương tác ÷ số follower hiện tại; ER của nền tảng = trung bình 5 bài gần nhất (theo thời gian đăng, bài ghim cũ hơn không tính). Tương tác: Facebook = cảm xúc + bình luận + chia sẻ; Instagram = lượt thích + bình luận; TikTok = lượt thích + bình luận + chia sẻ; X = lượt thích + đăng lại + trả lời + trích dẫn.
+- Xếp loại ER 5 mức, ngưỡng riêng từng nền tảng (dành cho tài khoản lớn; `ER_SCALE` trong `web/js/app.js`): Facebook *Excellent* từ 1%, Instagram từ 3,5%, TikTok từ 6%, X từ 0,6%.
+- **≈**: số đã được nền tảng làm tròn (Facebook bài cũ hơn, TikTok từng video).
+
 Website chỉ gửi rất ít yêu cầu và giãn cách đều.
 
 ## Cấu trúc
@@ -135,6 +156,7 @@ tracker/               backend (Python thuần)
   spotify.py           đọc dữ liệu Spotify
   youtube.py           đọc dữ liệu YouTube, nhận diện MV
   kworb.py             kworb.net: Peak 24h stream, thịnh hành & BXH của bài mới
+  social.py            Facebook, Instagram, TikTok, X; BXH Apple Music
   catalog.py           gộp bài trùng, tính tổng stream
   engine.py            vòng cập nhật, mốc, thông báo
   publish.py           cập nhật 1 lần + dựng website tĩnh (bản public)

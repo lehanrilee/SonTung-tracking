@@ -71,6 +71,30 @@ def _youtube(raw: Dict) -> Dict:
     return out
 
 
+SOCIAL_LINKS = {
+    "facebook": r"facebook\.com/(?:pg/)?([A-Za-z0-9.\-]+)",
+    "instagram": r"instagram\.com/([A-Za-z0-9._]+)",
+    "tiktok": r"tiktok\.com/@([A-Za-z0-9._]+)",
+    "x": r"(?:x|twitter)\.com/([A-Za-z0-9_]+)",
+}
+
+
+def _social(raw: Dict) -> Dict:
+    """{"facebook": page link or name, "instagram": …, "tiktok": …, "x": …}; empty = not tracked."""
+    out = {}
+    for key, pattern in SOCIAL_LINKS.items():
+        entry = str((raw or {}).get(key) or "").strip()
+        if not entry:
+            out[key] = ""
+            continue
+        m = re.search(pattern, entry)
+        handle = m.group(1) if m else entry.lstrip("@").strip("/")
+        if not re.fullmatch(r"[A-Za-z0-9._\-]+", handle):
+            raise ValueError("social.%s: “%s” không phải link/tên tài khoản" % (key, entry))
+        out[key] = handle
+    return out
+
+
 def apply(app, cfg: Dict) -> List[str]:
     """Bring the database in line with the config; returns what changed (for the logs)."""
     db = app.db
@@ -95,6 +119,11 @@ def apply(app, cfg: Dict) -> List[str]:
         if yt != app.settings().get("youtube"):
             db.set_setting("youtube", yt)
             log.append("YouTube: kênh %s, thêm %d video, ẩn %d video" % (yt["channel"], len(yt["add"]), len(yt["hide"])))
+    if "social" in cfg:
+        so = _social(cfg["social"] or {})
+        if so != app.settings().get("social"):
+            db.set_setting("social", so)
+            log.append("mạng xã hội: %s" % ", ".join("%s @%s" % (k, v) for k, v in so.items() if v))
 
     # Additions run once per entry (they cost Spotify requests); failures are retried next run.
     applied = dict(db.get_setting("config_applied", {}) or {})

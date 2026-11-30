@@ -130,6 +130,7 @@ const STATIC_FILES = [
   [/^\/api\/youtube$/, () => "data/youtube.json"],
   [/^\/api\/youtube\/([A-Za-z0-9_-]{11})$/, (m) => `data/youtube/${m[1]}.json`],
   [/^\/api\/newsong$/, () => "data/newsong.json"],
+  [/^\/api\/social$/, () => "data/social.json"],
   [/^\/api\/artists\/([A-Za-z0-9]{22})$/, (m) => `data/artists/${m[1]}.json`],
   [/^\/api\/leaderboard$/, () => "data/leaderboard.json"],
   [/^\/api\/records$/, () => "data/records.json"],
@@ -259,7 +260,7 @@ const S = {
   bioOpen: false,
 };
 const ROUTES = {
-  "": "dashboard", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "new-songs": "newsong", "doi-thu": "rivals", "top-vpop": "top",
+  "": "dashboard", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "new-songs": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
   "ky-luc": "records", "viberate": "viberate", "thong-bao": "alerts", "cai-dat": "settings",
 };
 
@@ -1357,7 +1358,8 @@ function nsCountdown(d) {
       ${card(`🎧 ${SP_WORD}`, `<p class="ns-status muted">Coming soon.</p>`)}
     </div>
     <div class="section"><h2 class="h3 ns-sec c-yt">YouTube</h2>${nsYoutube(d)}</div>
-    <div class="section"><h2 class="h3 ns-sec c-sp">Spotify</h2>${nsSpotify(d)}</div>`;
+    <div class="section"><h2 class="h3 ns-sec c-sp">Spotify</h2>${nsSpotify(d)}</div>
+    <div class="section"><h2 class="h3 ns-sec c-am">Apple Music</h2>${nsApple(d)}</div>`;
 }
 // People watching the premiere at the same time (counted every 10 seconds while it runs): the peak.
 function nsPremiere(y) {
@@ -1539,6 +1541,7 @@ function nsLive(d) {
     ${nsRace(d, true)}
     <div class="section"><h2 class="h3 ns-sec c-yt">YouTube</h2>${nsYoutube(d)}</div>
     <div class="section"><h2 class="h3 ns-sec c-sp">Spotify</h2>${nsSpotify(d)}</div>
+    <div class="section"><h2 class="h3 ns-sec c-am">Apple Music</h2>${nsApple(d)}</div>
     ${methodNote("Cách tính:", [
       "Lượt xem, lượt thích, bình luận lấy trực tiếp từ trang video trên YouTube — số đầy đủ, không làm tròn.",
       "6 giờ đầu sau khi ra mắt: app đếm lượt xem <b>mỗi phút</b> để biết chính xác mất bao lâu đạt từng mốc. Sau đó đếm ~15 phút/lần.",
@@ -1558,6 +1561,7 @@ function nsLive(d) {
         "<b>Peak 24h</b> (ngày nhiều stream nhất), <b>Peak BXH</b> (hạng cao nhất), <b>Stream VN</b>: 7 ngày BXH Spotify Việt Nam hằng ngày, tính từ ngày ra mắt",
       ]],
       "BXH Spotify từng quốc gia: bảng Top 200 hằng ngày của Spotify, lấy qua <b>kworb.net</b> (app kiểm tra mỗi 3 giờ).",
+      "Apple Music không công khai số lượt nghe: theo dõi thứ hạng BXH Top Songs hằng ngày ở 18 quốc gia, lấy qua <b>kworb.net</b> (app kiểm tra mỗi 3 giờ).",
       "<b>N/A</b>: chưa có số liệu.",
       `Tab theo dõi bài mới trong <b>${d.days || 15} ngày đầu</b> kể từ khi ra mắt; sau đó bài được theo dõi như mọi bài khác (tab Bài hát, YouTube).`,
     ])}`;
@@ -1594,6 +1598,267 @@ function afterNewSong() {
   });
   barChart($("#nsHours"), slots(3600, 24, (k) => fmtDT(rel + k * 3600).slice(0, 5)), { emptyMax: 1000000 });
   barChart($("#nsDays"), slots(86400, d.days || 15, (k) => `Ngày ${k + 1}`), { emptyMax: 10000000 });
+}
+// Apple Music doesn't publish plays: the new song's place on the daily Top Songs chart of a few countries (via kworb).
+const AM_ARTIST = "https://music.apple.com/vn/artist/s%C6%A1n-t%C3%B9ng-m-tp/705007874";
+const amKworb = (cc = "vn") => `https://kworb.net/charts/apple_s/${cc}.html`;
+const amCode = (cc) => (cc === "uk" ? "gb" : cc); // kworb says "uk"
+function amChange(c) {
+  if (!c || c === "=") return `<span class="faint">=</span>`;
+  if (/^[+-]\d+$/.test(c)) return `<span class="${c[0] === "+" ? "up" : "down"}">${c[0] === "+" ? "▲" : "▼"} ${c.slice(1)}</span>`;
+  return `<span class="tag kind">${esc(c)}</span>`;
+}
+function nsApple(d) {
+  const a = d.apple || {}, ch = a.charts, rows = (ch && ch.countries) || [];
+  const live = rows.filter((r) => isNum(r.pos));
+  const vn = rows.find((r) => r.code === "vn");
+  const of = (ch && ch.of) || (a.countries || []).length || 18;
+  const row = (r) => `<tr class="${r.code === "vn" ? "ns-vn" : ""}"><td class="ns-country"><span class="ns-flag">${flagOf(amCode(r.code))}</span> ${esc(countryName(amCode(r.code)))}</td>
+    <td class="r num"><b>${isNum(r.pos) ? `#${r.pos}` : NA}</b></td><td class="r">${isNum(r.pos) ? amChange(r.change) : `<span class="faint">rời BXH</span>`}</td><td class="r num">${isNum(r.best) ? `#${r.best}` : NA}</td></tr>`;
+  const table = rows.length ? rows.map(row).join("") : row({ code: "vn" });
+  return `<div class="grid g4">
+      ${nsKpi("BXH Apple Music Việt Nam", vn && isNum(vn.pos) ? `#${vn.pos}` : NA, vn && isNum(vn.pos) ? `Top Songs hằng ngày · ${amChange(vn.change)}` : ch ? "Chưa vào Top 200 Việt Nam" : "Top Songs hằng ngày (Top 200)", { red: true })}
+      ${nsKpi("Hạng cao nhất tại Việt Nam", vn && isNum(vn.best) ? `#${vn.best}` : NA, "Từ khi ra mắt")}
+      ${nsKpi("Số quốc gia đang có mặt", ch ? fmt(live.length) : NA, `Trong ${of} quốc gia app theo dõi`)}
+      ${nsKpi("Kiểm tra lần cuối", a.charts_at ? fmtDT(a.charts_at) : NA, "App kiểm tra mỗi 3 giờ")}
+    </div>
+    ${nsSrc([["Apple Music", AM_ARTIST, "trang nghệ sĩ"], ["kworb.net", amKworb("vn"), "BXH Apple Music Top Songs hằng ngày của từng quốc gia"]])}
+    ${card(`🏆 BXH Apple Music hằng ngày <span class="faint">${ch && ch.updated ? `kworb cập nhật ${esc(ch.updated)}` : ""}</span>`,
+      `<div class="table-wrap ns-charts"><table><thead><tr><th>Quốc gia</th><th class="r">Hạng</th><th class="r">Thay đổi</th><th class="r">Cao nhất</th></tr></thead>
+        <tbody>${table}</tbody></table></div>`
+      + nsNotes(["Apple Music không công khai số lượt nghe — chỉ theo dõi được thứ hạng trên BXH.", `Các quốc gia khác hiện ở đây khi bài vào BXH Apple Music của nước đó (app theo dõi ${of} quốc gia).`])
+      + nsSrc([["kworb.net", amKworb("vn"), "Apple Music Top Songs"]]), "")}`;
+}
+
+/* =============================================================== social */
+const SO = {
+  facebook: { name: "Facebook", color: "#1877f2", cls: "c-fb" }, instagram: { name: "Instagram", color: "#e1306c", cls: "c-ig" },
+  tiktok: { name: "TikTok", color: "#25f4ee", cls: "c-tt" }, x: { name: "X", color: "#a1a1aa", cls: "c-x" },
+  youtube: { name: "YouTube", color: "#ff0033" }, spotify: { name: "Spotify", color: "#1ed760" },
+};
+// Platform logos (Simple Icons, CC0 licence): tap one to show that platform's numbers.
+const SO_ICON = {"facebook":"M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z","instagram":"M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077","tiktok":"M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z","x":"M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z","apple":"M23.994 6.124a9.23 9.23 0 00-.24-2.19c-.317-1.31-1.062-2.31-2.18-3.043a5.022 5.022 0 00-1.877-.726 10.496 10.496 0 00-1.564-.15c-.04-.003-.083-.01-.124-.013H5.986c-.152.01-.303.017-.455.026-.747.043-1.49.123-2.193.4-1.336.53-2.3 1.452-2.865 2.78-.192.448-.292.925-.363 1.408-.056.392-.088.785-.1 1.18 0 .032-.007.062-.01.093v12.223c.01.14.017.283.027.424.05.815.154 1.624.497 2.373.65 1.42 1.738 2.353 3.234 2.801.42.127.856.187 1.293.228.555.053 1.11.06 1.667.06h11.03a12.5 12.5 0 001.57-.1c.822-.106 1.596-.35 2.295-.81a5.046 5.046 0 001.88-2.207c.186-.42.293-.87.37-1.324.113-.675.138-1.358.137-2.04-.002-3.8 0-7.595-.003-11.393zm-6.423 3.99v5.712c0 .417-.058.827-.244 1.206-.29.59-.76.962-1.388 1.14-.35.1-.706.157-1.07.173-.95.045-1.773-.6-1.943-1.536a1.88 1.88 0 011.038-2.022c.323-.16.67-.25 1.018-.324.378-.082.758-.153 1.134-.24.274-.063.457-.23.51-.516a.904.904 0 00.02-.193c0-1.815 0-3.63-.002-5.443a.725.725 0 00-.026-.185c-.04-.15-.15-.243-.304-.234-.16.01-.318.035-.475.066-.76.15-1.52.303-2.28.456l-2.325.47-1.374.278c-.016.003-.032.01-.048.013-.277.077-.377.203-.39.49-.002.042 0 .086 0 .13-.002 2.602 0 5.204-.003 7.805 0 .42-.047.836-.215 1.227-.278.64-.77 1.04-1.434 1.233-.35.1-.71.16-1.075.172-.96.036-1.755-.6-1.92-1.544-.14-.812.23-1.685 1.154-2.075.357-.15.73-.232 1.108-.31.287-.06.575-.116.86-.177.383-.083.583-.323.6-.714v-.15c0-2.96 0-5.922.002-8.882 0-.123.013-.25.042-.37.07-.285.273-.448.546-.518.255-.066.515-.112.774-.165.733-.15 1.466-.296 2.2-.444l2.27-.46c.67-.134 1.34-.27 2.01-.403.22-.043.442-.088.663-.106.31-.025.523.17.554.482.008.073.012.148.012.223.002 1.91.002 3.822 0 5.732z"};
+// What a post's interactions are on each network (engagement rate = interactions ÷ followers).
+const SO_COLS = {
+  facebook: [["reactions", "Cảm xúc"], ["comments", "Bình luận"], ["shares", "Chia sẻ"]],
+  instagram: [["likes", "Lượt thích"], ["comments", "Bình luận"]],
+  tiktok: [["views", "Lượt xem"], ["likes", "Lượt thích"], ["comments", "Bình luận"], ["shares", "Chia sẻ"], ["saves", "Lưu"]],
+  x: [["views", "Lượt xem"], ["likes", "Lượt thích"], ["reposts", "Đăng lại"], ["replies", "Trả lời"], ["quotes", "Trích dẫn"], ["bookmarks", "Lưu"]],
+};
+// Facebook and TikTok round some numbers for visitors (71,4K): those are shown with "≈".
+const isApprox = (v, rounded) => rounded && isNum(v) && v >= 1000 && v % 100 === 0;
+const soNum = (v, rounded) => (isNum(v) ? `${isApprox(v, rounded) ? "≈ " : ""}${fmt(v)}` : NA);
+// ER rating in 5 levels. Each network has its own normal range (Facebook far below Instagram and TikTok), so each
+// gets its own thresholds, set for big accounts (hundreds of thousands to millions of followers).
+const ER_SCALE = { facebook: [0.0005, 0.0015, 0.004, 0.01], instagram: [0.005, 0.01, 0.02, 0.035], tiktok: [0.005, 0.01, 0.03, 0.06], x: [0.0003, 0.001, 0.003, 0.006] };
+const ER_LABEL = ["Low", "Average", "Good", "Very good", "Excellent"];
+const erLevel = (key, er) => (ER_SCALE[key] && isNum(er) ? ER_SCALE[key].filter((t) => er >= t).length : null);
+function erTag(key, er) {
+  const l = erLevel(key, er);
+  return l === null ? "" : `<span class="tag er er-${l + 1}">${ER_LABEL[l]}</span>`;
+}
+const erPct = (x) => `${NF.format(Math.round(x * 10000) / 100)}%`;
+function erScale(key) {
+  const s = ER_SCALE[key];
+  return s ? `Xếp loại ER ${SO[key].name}: ${ER_LABEL.map((l, i) => `<b>${l}</b> ${i === 0 ? `dưới ${erPct(s[0])}` : i === 4 ? `từ ${erPct(s[3])}` : `${erPct(s[i - 1])} – ${erPct(s[i])}`}`).join(" · ")}.` : "";
+}
+// Facebook's "2d", "5h" (relative to when the list was read) in Vietnamese; dates are shown anyway.
+function fbAge(a) {
+  const m = /^(\d+)\s?(m|min|mins|h|hr|hrs|d|w)$/i.exec(String(a || "").trim());
+  if (m) return `${m[1]} ${{ m: "phút", min: "phút", mins: "phút", h: "giờ", hr: "giờ", hrs: "giờ", d: "ngày", w: "tuần" }[m[2].toLowerCase()]} trước`;
+  return /^just now/i.test(a || "") ? "vừa đăng" : /^yesterday/i.test(a || "") ? "hôm qua" : "";
+}
+// "8.1M" (Instagram's own rounding without a login) -> 8100000
+function shortNum(t) {
+  const m = /^([\d.,]+)\s*([KMB]?)$/i.exec(String(t || "").trim());
+  return m ? Math.round(parseFloat(m[1].replace(",", ".")) * { "": 1, K: 1e3, M: 1e6, B: 1e9 }[m[2].toUpperCase()]) : null;
+}
+const soWord = (key) => `<span class="${(SO[key] || {}).cls || ""}">${SO[key].name}</span>`;
+function soSwitch(keys, sel) {
+  return `<div class="so-switch" role="tablist" aria-label="Chọn nền tảng" style="--n:${keys.length}">${keys.map((k) => `<button type="button" role="tab" class="so-logo so-${k}${k === sel ? " on" : ""}" data-net="${k}" aria-selected="${k === sel}" title="${k === "apple" ? "Apple Music" : SO[k].name}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SO_ICON[k]}"/></svg><span>${k === "apple" ? "Apple Music" : SO[k].name}</span></button>`).join("")}</div>`;
+}
+function soGain(g, span, full) {
+  if (!isNum(g)) return [NA, "Có số sau 2 lần cập nhật"];
+  return [`<span class="${g > 0 ? "up" : g < 0 ? "down" : "faint"}">${signed(g)}</span>`, span < full - 1800 ? `trong ${spanVi(span)} (mới bắt đầu theo dõi)` : ""];
+}
+const soAvg = (n) => { const v = n.latest.map((p) => p.interactions).filter(isNum); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const soFollowers = (n) => (isNum(n.followers) ? fmt(n.followers) : n.followers_text ? `≈ ${shortVi(shortNum(n.followers_text))}` : NA);
+function soKpis(n) {
+  const [g24, n24] = soGain(n.gain_24h, n.span_24h, 86400), [g7, n7] = soGain(n.gain_7d, n.span_7d, 7 * 86400);
+  const avg = soAvg(n), newest = n.latest[0];
+  const approxEr = n.rounded && n.latest.some((p) => SO_COLS[n.key] && SO_COLS[n.key].some(([f]) => isApprox(p[f], p.rounded)));
+  const when = (p) => (p ? (n.key === "facebook" ? `≈ ${fmtDate(p.at)}` : fmtDT(p.at)) : NA);
+  const extra = {
+    facebook: [nsKpi("Đang nói về trang", na(n.talking), "Người tương tác với trang trong 7 ngày qua · Facebook công bố"),
+      nsKpi("Bài mới nhất", when(newest), newest ? `${fmt(newest.interactions)} tương tác` : "")],
+    instagram: [nsKpi("Bài đăng", na(n.posts), "Tổng số bài trên trang cá nhân"),
+      nsKpi("Bài mới nhất", when(newest), newest ? `${fmt(newest.interactions)} tương tác` : "")],
+    tiktok: [nsKpi("Video", na(n.posts), "Tổng số video trên kênh"), nsKpi("Tổng lượt thích", na(n.likes), "Cộng mọi video · TikTok công bố")],
+    x: [nsKpi("Bài đăng", na(n.posts), "Gồm cả trả lời và đăng lại"),
+      nsKpi("Bài mới nhất", when(newest), newest ? `${fmt(newest.interactions)} tương tác` : "")],
+  }[n.key];
+  const noPosts = "Chờ lần đọc bài đăng kế tiếp";
+  return `<div class="grid g4">
+    ${nsKpi("Follower", soFollowers(n), n.exact ? `${SO[n.key].name} công bố · số chính xác` : n.followers_text ? `${SO[n.key].name} làm tròn số này` : "", { red: true })}
+    ${nsKpi("Tăng 24 giờ", g24, n24)}
+    ${nsKpi("Tăng 7 ngày", g7, n7)}
+    ${nsKpi("ER · 5 bài gần nhất", isNum(n.er) ? `${approxEr ? "≈ " : ""}${pct(n.er, 2)}` : NA, isNum(n.er) ? `${erTag(n.key, n.er)} Trung bình ${n.er_posts} bài · tương tác ÷ follower` : noPosts)}
+    ${nsKpi("Tương tác TB mỗi bài", isNum(avg) ? `${approxEr ? "≈ " : ""}${fmt(avg)}` : NA, isNum(avg) ? `${n.latest.length} bài gần nhất` : noPosts)}
+    ${extra.join("")}
+    ${nsKpi("Cập nhật", n.checked_at ? fmtDT(n.checked_at) : NA, n.error ? `Lần gần nhất chưa đọc được · giữ số cũ` : "Tự động ~15 phút/lần")}
+  </div>`;
+}
+function soPostTags(n, p) {
+  const t = [];
+  if (p.pinned) t.push("Ghim");
+  if (p.collab) t.push("Collab");
+  if (p.reel) t.push("Reel");
+  else if (p.kind === "video" && n.key !== "tiktok") t.push("Video");
+  else if (p.kind === "album") t.push("Nhiều ảnh");
+  return t.map((x) => `<span class="tag kind">${x}</span>`).join("");
+}
+function soPosts(n) {
+  const cols = SO_COLS[n.key];
+  if (!n.latest.length) return nsEmpty(n.source === "embed" ? "Cần đăng nhập Instagram để xem số liệu từng bài." : "Đang chờ lần đọc bài đăng đầu tiên.");
+  const head = cols.map(([, label]) => `<th class="r">${label}</th>`).join("");
+  const rows = n.latest.map((p) => {
+    const cap = String(p.text || "").split("\n").map((s) => s.trim()).filter(Boolean)[0] || "";
+    const approxRow = cols.some(([f]) => isApprox(p[f], p.rounded));
+    const at = n.key === "facebook" ? `≈ ${fmtDate(p.at)}<div class="faint so-sub">${fbAge(p.age)}</div>` : `${fmtDate(p.at)}<div class="faint so-sub">${p.at ? fmtDT(p.at).slice(0, 5) : ""}</div>`;
+    return `<tr>
+      <td class="num">${at}</td>
+      <td class="so-post">${soPostTags(n, p)}<div class="cap">${cap ? esc(cap) : `<span class="faint">(không có chú thích)</span>`}</div>${p.url ? `<a class="src-link" href="${esc(p.url)}" target="_blank" rel="noopener">Xem bài ↗</a>` : ""}</td>
+      ${cols.map(([f]) => `<td class="r num">${soNum(p[f], p.rounded)}</td>`).join("")}
+      <td class="r num"><b>${isNum(p.interactions) ? `${approxRow ? "≈ " : ""}${fmt(p.interactions)}` : NA}</b></td>
+      <td class="r num"><b class="red">${isNum(p.er) ? `${approxRow ? "≈ " : ""}${pct(p.er, 2)}` : NA}</b>${isNum(p.er) ? `<div>${erTag(n.key, p.er)}</div>` : ""}</td>
+    </tr>`;
+  }).join("");
+  return `<div class="table-wrap so-table"><table><thead><tr><th>Đăng lúc</th><th>Bài đăng</th>${head}<th class="r">Tương tác</th><th class="r">ER</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="chart-hint">↔ Kéo ngang để xem hết</div>`;
+}
+function soNotes(n) {
+  const notes = [];
+  if (n.key === "facebook") notes.push("Facebook làm tròn số của các bài cũ hơn (VD 71,4K) — hiện kèm dấu ≈; bài mới nhất có số chính xác.", "Ngày đăng là gần đúng: Facebook chỉ hiện “2 ngày trước”.", "Danh sách bài cập nhật mỗi giờ.");
+  if (n.key === "tiktok") notes.push("Lượt xem, lượt thích, chia sẻ: TikTok làm tròn (VD 154,3K) — hiện kèm dấu ≈. Bình luận và lượt lưu là số chính xác.", "Danh sách video cập nhật mỗi 2 giờ; tổng tương tác = lượt thích + bình luận + chia sẻ.");
+  if (n.key === "instagram") notes.push(n.source === "embed" ? "Chưa đọc được bằng tài khoản đăng nhập: follower là số Instagram làm tròn." : "Số chính xác, cập nhật ~15 phút/lần; tổng tương tác = lượt thích + bình luận.", "Collab: bài đăng chung với tài khoản khác, có hiện trên trang của Sơn Tùng. Ghim: bài được ghim đầu trang.");
+  if (n.key === "x") notes.push("Số chính xác; danh sách bài cập nhật mỗi giờ (không tính bài đăng lại và bài trả lời).", "Tổng tương tác = lượt thích + đăng lại + trả lời + trích dẫn. Lượt lưu và lượt xem không tính vào ER.");
+  if (n.posts_error && n.latest.length) notes.push("Lần đọc bài đăng gần nhất chưa thành công — đang hiện số của lần trước.");
+  notes.push(erScale(n.key));
+  return nsNotes(notes.filter(Boolean));
+}
+function soSection(n) {
+  const sources = { x: [["FxTwitter", "https://github.com/FxEmbed/FxEmbed", "số liệu hồ sơ X"]] }[n.key] || [];
+  return `<div class="section" id="so-${n.key}">
+    <h2 class="h3 ns-sec ${SO[n.key].cls}">${SO[n.key].name} <a class="so-handle" href="${esc(n.url)}" target="_blank" rel="noopener">@${esc(n.handle)} ↗</a></h2>
+    ${soKpis(n)}
+    ${nsSrc([[`${SO[n.key].name} · @${n.handle}`, n.url], ...sources])}
+    <div class="card" style="margin-top:18px">
+      <h3 class="card-title">Follower theo thời gian${n.since ? ` <span class="faint">từ ${fmtDT(n.since)}</span>` : ""}</h3>
+      <div class="chart-box sm"><canvas id="soChart-${n.key}"></canvas></div>
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h3 class="card-title">5 bài gần nhất${n.posts_at ? ` <span class="faint">cập nhật ${fmtDT(n.posts_at)}</span>` : ""}</h3>
+      ${soPosts(n)}
+      ${soNotes(n)}
+      ${nsSrc([[`${SO[n.key].name} · @${n.handle}`, n.url]])}
+    </div>
+  </div>`;
+}
+function soApple(a) {
+  const rows = a.songs || [];
+  const body = rows.length ? rows.map((r) => `<tr><td class="num"><b>#${r.pos}</b></td><td><b>${esc(r.title)}</b>${r.artist && r.artist !== "Sơn Tùng M-TP" ? `<div class="faint" style="font-size:12.5px">${esc(r.artist)}</div>` : ""}</td>
+      <td class="r">${amChange(r.change)}</td><td class="r num">${isNum(r.best) ? `#${r.best}` : NA}</td></tr>`).join("")
+    : `<tr><td colspan="4">${nsEmpty(a.checked_at ? "Hôm nay chưa có bài nào của Sơn Tùng M-TP trong Top 200." : "Đang chờ lần đọc BXH đầu tiên.")}</td></tr>`;
+  return `<div class="section" id="so-apple">
+    <h2 class="h3 ns-sec c-am">Apple Music</h2>
+    <div class="grid g4">
+      ${nsKpi("Bài trong Top 200 Việt Nam", a.checked_at ? fmt(rows.length) : NA, "BXH Top Songs hằng ngày", { red: true })}
+      ${nsKpi("Hạng cao nhất hôm nay", rows.length ? `#${rows[0].pos}` : NA, rows.length ? esc(rows[0].title) : "")}
+      ${nsKpi("BXH cập nhật", a.updated ? esc(a.updated) : NA, "Giờ kworb.net ghi nhận (giờ Mỹ)")}
+      ${nsKpi("App kiểm tra lúc", a.checked_at ? fmtDT(a.checked_at) : NA, "Mỗi 3 giờ")}
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h3 class="card-title">🏆 Sơn Tùng M-TP trên BXH Apple Music Việt Nam</h3>
+      <div class="table-wrap"><table><thead><tr><th>Hạng</th><th>Bài hát</th><th class="r">Thay đổi</th><th class="r">Cao nhất</th></tr></thead><tbody>${body}</tbody></table></div>
+      ${nsNotes(["Apple Music không công khai số lượt nghe — theo dõi thứ hạng trên BXH Top Songs hằng ngày (Top 200).", "Thay đổi: so với BXH hôm trước. Cao nhất: hạng tốt nhất từ khi app bắt đầu theo dõi."])}
+      ${nsSrc([["Apple Music", AM_ARTIST, "trang nghệ sĩ"], ["kworb.net", amKworb("vn"), "BXH Apple Music Việt Nam hằng ngày"]])}
+    </div>
+  </div>`;
+}
+async function pageSocial() {
+  const d = await api("/api/social");
+  S.soData = d;
+  const nets = d.networks || [];
+  const keys = nets.map((n) => n.key).concat("apple");
+  const sel = keys.includes(S.soNet) ? S.soNet : keys[0];
+  const sumRow = (n) => {
+    const [g24] = soGain(n.gain_24h, n.span_24h, 86400), [g7] = soGain(n.gain_7d, n.span_7d, 7 * 86400);
+    return `<tr class="clickable" data-so="${n.key}"><td><b>${soWord(n.key)}</b> <span class="faint">@${esc(n.handle)}</span></td>
+      <td class="r num"><b>${soFollowers(n)}</b></td><td class="r num">${g24}</td><td class="r num">${g7}</td>
+      <td class="r num">${isNum(n.er) ? `${pct(n.er, 2)} ${erTag(n.key, n.er)}` : NA}</td><td class="num" style="white-space:nowrap">${n.checked_at ? fmtDT(n.checked_at) : NA}</td></tr>`;
+  };
+  return `<section class="page so-page">
+    ${pageHead("Mạng", "xã hội.", `Tracking follower &amp; tương tác của Sơn Tùng M-TP trên ${soWord("facebook")}, ${soWord("instagram")}, ${soWord("tiktok")}, ${soWord("x")} và BXH <span class="c-am">Apple Music</span>.<br>Tự động cập nhật ~15 phút/lần`, "photo-social.jpg", "Sơn Tùng M-TP", "r")}
+    <div class="card">
+      <h3 class="card-title">Tổng quan</h3>
+      <div class="table-wrap"><table><thead><tr><th>Nền tảng</th><th class="r">Follower</th><th class="r">Tăng 24 giờ</th><th class="r">Tăng 7 ngày</th><th class="r">ER · 5 bài gần nhất</th><th>Cập nhật</th></tr></thead>
+        <tbody>${nets.map(sumRow).join("") || `<tr><td colspan="6"><div class="empty">Đang đọc số liệu lần đầu — có sau lần cập nhật kế tiếp (~15 phút).</div></td></tr>`}</tbody></table></div>
+      <div class="chart-hint">↔ Kéo ngang để xem hết</div>
+      ${nsSrc(nets.map((n) => [SO[n.key].name, n.url]))}
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h3 class="card-title">So sánh follower giữa các nền tảng <span class="faint">cột cao hơn = nhiều follower hơn</span></h3>
+      <div class="chart-scroll"><div class="chart-box" style="--chart-min:560px"><canvas id="soCompare"></canvas></div></div>
+      <div class="chart-hint">↔ Kéo ngang để xem hết</div>
+      ${nsNotes(["YouTube chỉ công bố 3 chữ số đầu của số subscribers (VD 11,9 triệu).", "Spotify: số người theo dõi nghệ sĩ trên Spotify."])}
+    </div>
+    ${soSwitch(keys, sel)}
+    ${sel === "apple" ? soApple(d.apple || {}) : soSection(nets.find((n) => n.key === sel))}
+    ${methodNote("Cách tính:", [
+      "Follower: số do từng nền tảng công bố, app đọc ~15 phút/lần; biểu đồ giữ 1 điểm mỗi giờ.",
+      "Tăng 24 giờ / 7 ngày: so với số follower 24 giờ / 7 ngày trước (nội suy giữa các lần đọc). Mới theo dõi thì tính từ lần đọc đầu tiên.",
+      ["ER (engagement rate) mỗi bài = tổng tương tác ÷ số follower hiện tại. ER trung bình = trung bình của 5 bài gần nhất.", [
+        "Facebook: cảm xúc + bình luận + chia sẻ",
+        "Instagram: lượt thích + bình luận",
+        "TikTok: lượt thích + bình luận + chia sẻ",
+        "X: lượt thích + đăng lại + trả lời + trích dẫn",
+      ]],
+      ["Xếp loại ER theo 5 mức: <b>Low</b> · <b>Average</b> · <b>Good</b> · <b>Very good</b> · <b>Excellent</b>.", [
+        "Mỗi nền tảng có mức tương tác bình thường khác nhau (Facebook, X thấp hơn nhiều so với Instagram, TikTok), nên mỗi nền tảng có ngưỡng riêng",
+        "Ngưỡng dành cho tài khoản lớn, hàng trăm nghìn tới hàng triệu follower (tài khoản càng lớn, ER bình thường càng thấp)",
+        ...Object.keys(ER_SCALE).map(erScale),
+      ]],
+      "5 bài gần nhất: tính theo thời gian đăng (bài ghim cũ hơn không tính). Bài mới: Facebook, X mỗi giờ; TikTok mỗi 2 giờ; Instagram ~15 phút/lần.",
+      "<b>≈</b>: số đã được nền tảng làm tròn. <b>N/A</b>: chưa có số liệu.",
+    ])}
+  </section>`;
+}
+function afterSocial() {
+  const d = S.soData;
+  if (!d) return;
+  // A logo (or a row of the overview) shows that platform's numbers below the logos.
+  const pick = (key, scroll) => {
+    S.soNet = key;
+    render(true).then(() => {
+      const el = $(".so-switch"), nav = $("#tabs");
+      if (scroll && el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (nav ? nav.getBoundingClientRect().height : 0) - 14, behavior: "smooth" });
+    });
+  };
+  $$(".so-logo").forEach((b) => (b.onclick = () => { if (!b.classList.contains("on")) pick(b.dataset.net, false); }));
+  $$("[data-so]").forEach((tr) => (tr.onclick = () => pick(tr.dataset.so, true)));
+  const rows = (d.summary || []).map((r) => ({ key: r.key, value: isNum(r.followers) ? r.followers : shortNum(r.text) }))
+    .filter((r) => isNum(r.value)).sort((a, b) => b.value - a.value)
+    .map((r) => ({ name: SO[r.key].name, value: r.value, color: SO[r.key].color }));
+  if ($("#soCompare")) barChart($("#soCompare"), rows, { emptyMax: 10000000 });
+  const t = nowSec();
+  for (const n of d.networks || []) {
+    const cv = $(`#soChart-${n.key}`);
+    if (!cv) continue;
+    const series = [{ name: "Follower", points: n.points || [], color: SO[n.key].color, main: true }];
+    if ((n.points || []).length >= 2) lineChart(cv, series);
+    else lineChart(cv, [{ ...series[0], points: [] }], { frame: { min: t - 86400, max: t, step: 3 * 3600, yMax: n.followers || 10000000 } });
+  }
 }
 
 /* =============================================================== rivals */
@@ -1992,7 +2257,7 @@ function closeModal() {
 /* ======================================================= chrome & render */
 const PAGES = {
   dashboard: [pageDashboard, afterDashboard], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
-  youtube: [pageYoutube, afterYoutube], newsong: [pageNewSong, afterNewSong],
+  youtube: [pageYoutube, afterYoutube], newsong: [pageNewSong, afterNewSong], social: [pageSocial, afterSocial],
   rivals: [pageRivals, afterRivals], top: [pageTop, afterTop], records: [pageRecords, afterRecords],
   viberate: [pageViberate, afterViberate], alerts: [pageAlerts, afterAlerts], settings: [pageSettings, afterSettings],
 };

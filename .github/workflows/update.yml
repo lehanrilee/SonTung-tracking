@@ -75,6 +75,9 @@ jobs:
           NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
           PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          # Instagram and X: the owner's logins (cookies), so the Social tab gets exact numbers and the latest posts.
+          IG_SESSION: ${{ secrets.IG_SESSION }}
+          X_SESSION: ${{ secrets.X_SESSION }}
         run: >-
           python3 -m tracker.publish --data data --out site --config config/tracking.json
           ${{ inputs.full && '--full' || '' }} ${{ inputs.test_notify && '--test-notify' || '' }}

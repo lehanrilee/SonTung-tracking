@@ -15,8 +15,8 @@ from . import kworb, mmv
 from .analytics import (chart_first_week, classify_gap, daily_gains, daily_rate, eta_days, gain_24h, interpolate,
                         last_change, milestone_times, next_milestone, overtake_days, per_day_series, value_at)
 from .db import DB
-from .engine import (NEW_SONG_DAYS, NEW_SONG_SP_MARKS, NEW_SONG_YT_MARKS, WATCH_SECONDS, Engine, fmt_time,
-                     in_campaign, release_ts, yt_step)
+from .engine import (APPLE_COUNTRIES, NEW_SONG_DAYS, NEW_SONG_SP_MARKS, NEW_SONG_YT_MARKS, SOCIAL_ORDER, SOCIAL_POSTS,
+                     WATCH_SECONDS, Engine, fmt_time, in_campaign, release_ts, yt_step)
 from .notifier import Notifier
 from .seeds import (DEFAULT_RIVALS, DEFAULT_SETTINGS, MAIN_ARTIST, MAIN_COLOR, RIVAL_COLORS, SEED_VERSION,
                     VPOP_POOL)
@@ -34,6 +34,20 @@ NUMERIC_SETTINGS = {
 }
 BOOL_SETTINGS = {"rival_milestones", "notify_macos", "notify_sound"}
 TEXT_SETTINGS = {"telegram_token", "telegram_chat_id", "discord_webhook"}
+SOCIAL_URL = {"facebook": "https://www.facebook.com/%s", "instagram": "https://www.instagram.com/%s/",
+              "tiktok": "https://www.tiktok.com/@%s", "x": "https://x.com/%s"}
+# What counts as an interaction on a post (engagement rate = interactions ÷ followers).
+SOCIAL_INTERACTIONS = {"facebook": ("reactions", "comments", "shares"), "instagram": ("likes", "comments"),
+                       "tiktok": ("likes", "comments", "shares"), "x": ("likes", "reposts", "replies", "quotes")}
+
+
+def _gain(pts, seconds: int, t: int):
+    """(growth over the last ``seconds``, seconds actually covered) — shorter while tracking is younger."""
+    if len(pts) < 2:
+        return None, 0
+    start = max(pts[0][0], t - seconds)
+    v0 = interpolate(pts, start)
+    return int(round(pts[-1][1] - v0)), pts[-1][0] - start
 
 
 class App:
@@ -281,7 +295,59 @@ class App:
                 "week": chart_first_week(cd.get("vn_days") or [], rel),
                 "plays_7d": {"plays": after7[1], "at": after7[0]} if after7 else None,
             }
+        am = snap("am_charts", up.get("title"))
+        out["apple"] = {"charts": am.get("data"), "charts_at": am.get("checked_at"), "countries": list(APPLE_COUNTRIES)}
         return out
+
+    # ----------------------------------------------------------------- social
+    def social(self, params: Dict, body: Dict) -> Dict:
+        """Social tab: followers on each network (and how they grow), the latest posts with their engagement
+        rate, a side-by-side summary (with YouTube and Spotify) and Apple Music's Vietnam chart."""
+        s = self.settings()
+        st = self.db.get_setting("social_state", {}) or {}
+        t = now()
+        nets = []
+        for key in SOCIAL_ORDER:
+            d = st.get(key) or {}
+            handle = d.get("handle") or (s.get("social") or {}).get(key)
+            if not handle:
+                continue
+            pts = self.db.points("so:" + key, "followers")
+            followers = d.get("followers")
+            fields = SOCIAL_INTERACTIONS[key]
+            posts = []
+            for p in (d.get("latest") or [])[:SOCIAL_POSTS]:
+                vals = [p.get(f) for f in fields]
+                inter = sum(v or 0 for v in vals) if fields and any(v is not None for v in vals) else None
+                url = p.get("url") or ("https://www.tiktok.com/@%s/video/%s" % (handle, p["id"]) if key == "tiktok"
+                                       and p.get("id") else None)
+                posts.append(dict(p, url=url, interactions=inter,
+                                  er=inter / followers if inter is not None and followers else None))
+            ers = [p["er"] for p in posts if p["er"] is not None]
+            g24, s24 = _gain(pts, 86400, t)
+            g7, s7 = _gain(pts, 7 * 86400, t)
+            nets.append({
+                "key": key, "handle": handle, "url": SOCIAL_URL[key] % handle, "name": d.get("name"),
+                "followers": followers, "followers_text": d.get("followers_text"), "exact": bool(d.get("exact")),
+                "gain_24h": g24, "span_24h": s24, "gain_7d": g7, "span_7d": s7,
+                "posts": d.get("posts"), "likes": d.get("likes"), "talking": d.get("talking"),
+                "following": d.get("following"), "media": d.get("media"),
+                "latest": posts, "er": sum(ers) / len(ers) if ers else None, "er_posts": len(ers),
+                "rounded": any(p.get("rounded") for p in posts),
+                "points": [[p[0], p[1]] for p in pts], "since": pts[0][0] if pts else None,
+                "checked_at": d.get("checked_at"), "posts_at": d.get("posts_at"), "source": d.get("source"),
+                "error": d.get("error"), "posts_error": d.get("posts_error"), "login_error": bool(d.get("login_error")),
+            })
+        main = self.db.artist(s["main_artist_id"]) or {}
+        yt = (self.db.get_setting("yt_state", {}) or {}).get("channel") or {}
+        summary = [{"key": n["key"], "followers": n["followers"], "text": n["followers_text"], "exact": n["exact"]}
+                   for n in nets]
+        summary += [{"key": "youtube", "followers": yt.get("subs"), "text": None, "exact": False},
+                    {"key": "spotify", "followers": main.get("followers"), "text": None, "exact": True}]
+        ap = st.get("apple") or {}
+        return {"networks": nets, "summary": summary,
+                "apple": {"checked_at": ap.get("checked_at"), "updated": ap.get("updated"), "size": ap.get("size"),
+                          "songs": ap.get("songs") or [], "error": ap.get("error")}}
 
     def _leaderboard_rows(self, s: Dict) -> List[Dict]:
         basis = self._basis(s)

@@ -605,6 +605,63 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .ns-page .c-yt { color: var(--red-2); }
 .ns-page .c-sp { color: #1ed760; }
 [data-theme="light"] .ns-page .c-sp { color: #12a150; }
+.c-am { color: #fa2d48; }
+/* Social tab: each network's own color on its name only; the page stays black and red */
+.so-page .c-fb { color: #4c8dff; }
+.so-page .c-ig { color: #ff3d7f; }
+.so-page .c-tt { color: #25f4ee; }
+.so-page .c-x { color: var(--text); }
+[data-theme="light"] .so-page .c-fb { color: #1265d6; }
+[data-theme="light"] .so-page .c-ig { color: #d4145a; }
+[data-theme="light"] .so-page .c-tt { color: #0a8f8b; }
+.so-page .grid + .ns-src { margin-top: 10px; }
+.so-handle { margin-left: 4px; font-size: 14px; font-weight: 600; color: var(--muted); text-decoration: none; border-bottom: 1px dotted var(--line-2); }
+.so-handle:hover { color: var(--red-2); }
+.so-post { min-width: 180px; max-width: 300px; white-space: normal; }
+.so-post .tag.kind { margin: 0 4px 4px 0; }
+.so-post .cap { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13.5px; line-height: 1.45; margin-bottom: 2px; }
+.so-page tr.clickable { cursor: pointer; }
+.so-page .page-head .frame img { object-position: 50% 28%; } /* square portrait in a 4:3 frame: keep the hair */
+/* platform logos: tap one to show that platform */
+.so-switch { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 112px)); justify-content: center; gap: 12px; margin: 34px 0 0; }
+.so-switch + .section { padding-top: 26px; }
+.so-logo { display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 16px 6px 12px; border-radius: 16px; background: var(--card); border: 1px solid var(--line-2); color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; line-height: 1.2; text-align: center; cursor: pointer; opacity: .7; transition: transform .15s, opacity .15s, border-color .15s; }
+.so-logo svg { width: 36px; height: 36px; fill: currentColor; }
+.so-logo:hover { opacity: 1; transform: translateY(-2px); }
+.so-logo.on { opacity: 1; color: var(--text); border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red), var(--shadow); background: linear-gradient(160deg, rgba(229, 9, 20, .16), transparent 60%), var(--card); }
+.so-facebook svg { color: #1877f2; }
+.so-instagram svg { color: #ff0069; }
+.so-tiktok svg { color: var(--text); }
+.so-x svg { color: var(--text); }
+.so-apple svg { color: #fa243c; }
+@media (max-width: 560px) {
+  .so-switch { grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 6px; margin: 26px 0 0; }
+  .so-logo { padding: 12px 2px 9px; gap: 7px; font-size: 10.5px; border-radius: 12px; }
+  .so-logo svg { width: 28px; height: 28px; }
+}
+@media (max-width: 360px) {
+  .so-switch { gap: 5px; }
+  .so-logo { padding: 12px 2px; }
+  .so-logo span { display: none; } /* icons only: the chosen platform's name heads the section below */
+  .so-logo svg { width: 28px; height: 28px; }
+}
+/* ER rating: Low · Average · Good · Very good · Excellent */
+.tag.er { margin-top: 4px; font-size: 10px; padding: 2px 6px; vertical-align: 1px; }
+.tag.er-1 { background: rgba(255, 42, 61, .16); color: #ff5a68; }
+.tag.er-2 { background: rgba(255, 176, 32, .16); color: #ffb020; }
+.tag.er-3 { background: rgba(62, 199, 255, .15); color: #3ec7ff; }
+.tag.er-4 { background: rgba(43, 213, 118, .16); color: #2bd576; }
+.tag.er-5 { background: #2bd576; color: #04140a; }
+[data-theme="light"] .tag.er-1 { color: #c40014; }
+[data-theme="light"] .tag.er-2 { color: #9a6400; }
+[data-theme="light"] .tag.er-3 { color: #0a6f9e; }
+[data-theme="light"] .tag.er-4 { color: #0f8a46; }
+.kpi .d .tag.er { margin: 0 4px 0 0; }
+.so-table td.num { white-space: nowrap; }
+.so-table td, .so-table th { padding-left: 9px; padding-right: 9px; }
+.so-table td { font-size: 14px; }
+.so-table th { letter-spacing: .05em; }
+.so-sub { font-size: 12px; }
 /* metrics not counted yet: "N/A" in the boxes and tables; notes and sources underneath in small grey text */
 .ns-notes { margin-top: 10px; font-size: 12px; line-height: 1.6; color: var(--faint); }
 .ns-notes ul { list-style: none; margin: 0; padding: 0; }

@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -592,7 +593,7 @@ class NewSongTest(unittest.TestCase):
 
     def test_kworb_and_youtube_chart_checks(self):
         from unittest import mock
-        from tracker import kworb
+        from tracker import engine as eng, kworb, social
         from tracker.util import now
 
         class Yt:
@@ -601,23 +602,44 @@ class NewSongTest(unittest.TestCase):
             def playlist_ids(self, playlist_id):
                 return list(self.ids)
 
+        apple = {"vn": 3, "jp": 5}  # where SUPERCAR stands on each country's Apple Music chart
+
+        def apple_chart(cc):
+            rows = [{"pos": i, "change": "=", "artist": "Someone", "title": "Song %d" % i} for i in range(1, 7)]
+            if cc in apple:
+                rows[apple[cc] - 1] = {"pos": apple[cc], "change": "NEW", "artist": "Sơn Tùng M-TP",
+                                       "title": "SUPERCAR"}
+            return {"updated": "03:44 EST", "rows": rows}
+
         s = dict(DEFAULT_SETTINGS, upcoming={"title": "SUPERCAR", "release_at": self.iso(now() + 3600),
                                              "yt_id": "SUPERCAR_01", "track_id": "T" * 22})
         yt = Yt()
         engine = Engine(self.db, sp=None, notifier=None, settings=lambda: s, yt=yt)
         with mock.patch.object(kworb, "fetch_video_trending", return_value={"overall": [], "music": []}), \
                 mock.patch.object(kworb, "fetch_video_stats", return_value={"chart_peak": 7}), \
-                mock.patch.object(kworb, "fetch_track_countries", return_value={"date": None, "countries": []}):
+                mock.patch.object(kworb, "fetch_track_countries", return_value={"date": None, "countries": []}), \
+                mock.patch.object(social, "fetch_apple_chart", side_effect=apple_chart), \
+                mock.patch.object(eng, "APPLE_PAUSE", 0):
             engine._check_new_song(False)
             self.assertEqual(self.db.get_setting("new_song_data", {}), {})  # nothing before the release
             s["upcoming"]["release_at"] = self.iso(now() - 3600)
             engine._check_new_song(False)
             data = self.db.get_setting("new_song_data")
-            self.assertEqual(set(data), {"yt_trending", "yt_stats", "yt_chart", "sp_charts"})
+            self.assertEqual(set(data), {"yt_trending", "yt_stats", "yt_chart", "sp_charts", "am_charts"})
             self.assertEqual(data["yt_chart"]["data"], {"pos": 5, "best": 5, "size": 5})
+            am = data["am_charts"]["data"]
+            self.assertEqual([(r["code"], r["pos"], r["best"]) for r in am["countries"]], [("vn", 3, 3), ("jp", 5, 5)])
+            self.assertEqual((am["checked"], am["of"], am["updated"]), (18, 18, "03:44 EST"))
             yt.ids = ["y%010d" % i for i in range(7)] + ["SUPERCAR_01"]  # dropped to #8: the best week stays #5
+            apple.clear()
+            apple["vn"] = 4  # down to #4 in Vietnam, out of Japan's chart: the best positions stay
             engine._check_new_song(True)
-            self.assertEqual(self.db.get_setting("new_song_data")["yt_chart"]["data"], {"pos": 8, "best": 5, "size": 8})
+            data = self.db.get_setting("new_song_data")
+            self.assertEqual(data["yt_chart"]["data"], {"pos": 8, "best": 5, "size": 8})
+            self.assertEqual([(r["code"], r["pos"], r["best"]) for r in data["am_charts"]["data"]["countries"]],
+                             [("vn", 4, 3), ("jp", None, 5)])
+            self.db.set_setting("upcoming", s["upcoming"])
+            self.assertEqual(self.app.new_song({}, {})["apple"]["charts"]["countries"][0]["best"], 3)
 
     def test_watch_release_counts_every_minute(self):
         from unittest import mock
@@ -797,6 +819,154 @@ class NewSongTest(unittest.TestCase):
                                         {"lockupViewModel": {"contentId": "bbbbbbbbbbb", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO"}}]})
         with mock.patch.object(yt, "_request", return_value=(200, body)):
             self.assertEqual(yt.YouTubeClient(min_interval=0).playlist_ids("PL1"), ["aaaaaaaaaaa", "bbbbbbbbbbb"])
+
+
+class SocialTest(unittest.TestCase):
+    """Social tab: followers and the latest posts on Facebook, Instagram, TikTok and X; Apple Music charts."""
+
+    def setUp(self):
+        from tracker.app import App
+        self.tmp = tempfile.TemporaryDirectory()
+        self.app = App(self.tmp.name)
+        self.db = self.app.db
+
+    def tearDown(self):
+        self.db.conn.close()
+        self.tmp.cleanup()
+
+    def test_facebook_page_and_plugin(self):
+        from tracker import social
+        page = ('<meta name="description" content="M-TP. 14,494,903 followers &#xb7; 660,739 talking about this.">'
+                '..."reaction_count":{"count":71460},"share_count":{"count":1039},"comments":{"total_count":3234}')
+        self.assertEqual(social.parse_fb_page(page), {"followers": 14_494_903, "talking": 660_739, "latest": {
+            "reactions": 71_460, "comments": 3_234, "shares": 1_039}})
+        ts = 1_796_000_000
+        dom = ("<div>M-TP</div><svg><path/></svg><span>2d</span><div>Official Teaser | SUPERCAR</div>"
+               "<span>71.4K</span><span>3.2K</span><span>1K</span><div>See more on Facebook</div>"
+               "<div>M-TP</div><span>3d</span><span>117.9K</span><span>4.4K</span><span>587</span>")
+        posts = social.parse_fb_plugin(dom, "M-TP", ts)
+        self.assertEqual([(p["at"], p["text"], p["reactions"], p["comments"], p["shares"]) for p in posts],
+                         [(ts - 2 * 86400, "Official Teaser | SUPERCAR", 71_400, 3_200, 1_000),
+                          (ts - 3 * 86400, "", 117_900, 4_400, 587)])
+        latest = {"reactions": 71_460, "comments": 3_234, "shares": 1_039}
+        self.assertTrue(social.merge_fb_latest(posts, latest))  # the newest post gets the page's exact numbers
+        self.assertEqual((posts[0]["reactions"], posts[0]["shares"], posts[0]["rounded"]), (71_460, 1_039, False))
+        self.assertFalse(social.merge_fb_latest(posts, {"reactions": 120, "comments": 4, "shares": 0}))  # a new post
+
+    def test_tiktok_pages(self):
+        from tracker import social
+        data = {"__DEFAULT_SCOPE__": {"webapp.user-detail": {"userInfo": {
+            "user": {"nickname": "Son Tung M-TP"},
+            "statsV2": {"followerCount": "6946791", "heartCount": "86760244", "videoCount": "143"}}}}}
+        dom = ('<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">%s</script>'
+               '<a href="/@capyboiii_7/video/7000000000000000001">pinned</a>'
+               '<a href="/@capyboiii_7/video/7711978536692632853">new</a>' % json.dumps(data))
+        prof = social.parse_tt_profile(dom)
+        self.assertEqual((prof["followers"], prof["likes"], prof["posts"]), (6_946_791, 86_760_244, 143))
+        self.assertEqual(prof["video_ids"], ["7711978536692632853", "7000000000000000001"])  # newest first
+        self.assertAlmostEqual(social.tt_video_time("7711978536692632853"), 1_795_584_933, delta=60)  # posted at
+
+    def test_instagram_signed_in_queries(self):
+        from tracker import social
+
+        def node(code, at, likes, owner="252970043", user="sontungmtp", pinned=False):
+            return {"node": {"code": code, "taken_at": at, "like_count": likes, "comment_count": 10, "media_type": 2,
+                             "product_type": "clips", "caption": {"text": "Hi"}, "user": {"pk": owner, "username": user},
+                             "timeline_pinned_user_ids": ["252970043"] if pinned else []}}
+        posts = {"data": {"xdt_api__v1__feed__user_timeline_graphql_connection": {"edges": [
+            node("OLD", 100, 5, pinned=True), node("NEW", 300, 7), node("BRAND", 200, 9, owner="1", user="brand")]}}}
+        owner, latest = social.parse_ig_posts(posts, "sontungmtp")
+        self.assertEqual(owner, "252970043")
+        self.assertEqual([(p["id"], p["pinned"], p["collab"], p["reel"]) for p in latest],
+                         [("NEW", False, False, True), ("BRAND", False, True, True), ("OLD", True, False, True)])
+        user = {"data": {"user": {"follower_count": 8_189_485, "following_count": 0, "media_count": 40,
+                                  "full_name": "Sơn Tùng M-TP"}}}
+        self.assertEqual(social.parse_ig_user(user)["followers"], 8_189_485)
+        self.assertEqual(social.ig_code_time("DgJup_rB_tQ") // 60, 1_795_582_800 // 60)
+
+    def test_instagram_keeps_exact_numbers_when_the_login_is_refused(self):
+        from unittest import mock
+        from tracker import engine as eng, social
+        alerts = []
+
+        class Notifier:
+            def alert(self, *args, **kw):
+                alerts.append(args[2])
+
+        engine = Engine(self.db, sp=None, notifier=Notifier(), settings=self.app.settings)
+        old = {"handle": "sontungmtp", "followers": 8_189_485, "exact": True, "checked_at": 1, "latest": [{"id": "A"}]}
+        with mock.patch.object(social, "ig_session", return_value={"cookie": "sessionid=1"}), \
+                mock.patch.object(social, "fetch_instagram", side_effect=social.IgLoginError("bị từ chối")), \
+                mock.patch.object(social, "fetch_instagram_embed") as embed:
+            s = engine._social_instagram("sontungmtp", dict(old), False)
+        embed.assert_not_called()
+        self.assertEqual((s["followers"], s["latest"]), (8_189_485, [{"id": "A"}]))
+        self.assertGreater(s["retry_at"], eng.now() + eng.IG_RETRY_SECONDS - 60)
+        self.assertEqual(len(alerts), 1)
+
+    def test_x_timeline_and_login(self):
+        from unittest import mock
+        from tracker import social
+
+        def tweet(tid, at, likes, user="42", reply=None, repost=False):
+            lg = {"user_id_str": user, "created_at": at, "full_text": "Hi https://t.co/abc", "favorite_count": likes,
+                  "retweet_count": 2, "reply_count": 3, "quote_count": 4, "bookmark_count": 5}
+            if reply:
+                lg["in_reply_to_status_id_str"] = reply
+            if repost:
+                lg["retweeted_status_result"] = {"result": {}}
+            return {"tweet_results": {"result": {"rest_id": tid, "legacy": lg, "views": {"count": "1000"}}}}
+        data = {"data": {"user": {"result": {"timeline": {"timeline": {"instructions": [
+            {"type": "TimelinePinEntry", "entry": {"content": {"itemContent": tweet("1", "Mon Jan 05 10:00:00 +0000 2026", 9)}}},
+            {"type": "TimelineAddEntries", "entries": [
+                {"content": {"items": [{"item": {"itemContent": tweet("3", "Fri Nov 27 13:10:00 +0000 2026", 672)}},
+                                       {"item": {"itemContent": tweet("4", "Fri Nov 27 13:12:00 +0000 2026", 65, reply="3")}}]}},
+                {"content": {"itemContent": tweet("2", "Thu Nov 26 05:06:00 +0000 2026", 788)}},
+                {"content": {"itemContent": tweet("5", "Thu Nov 26 06:00:00 +0000 2026", 1, repost=True)}},
+                {"content": {"itemContent": tweet("6", "Thu Nov 26 07:00:00 +0000 2026", 1, user="99")}}]}]}}}}}}
+        posts = social.parse_x_timeline(data, "42", "sontungmtp777")
+        self.assertEqual([(p["id"], p["pinned"]) for p in posts], [("3", False), ("2", False), ("1", True)])
+        self.assertEqual((posts[0]["text"], posts[0]["likes"], posts[0]["views"]), ("Hi", 672, 1000))
+        self.assertEqual(posts[0]["url"], "https://x.com/sontungmtp777/status/3")
+        login = '{"cookie": "auth_token=a; ct0=b; cf_clearance=c; twid=d", "ua": "UA", "bearer": "Bearer k"}'
+        with mock.patch.dict(os.environ, {"X_SESSION": login}):
+            sess = social.x_session()
+        self.assertEqual((sess["cookie"], sess["ct0"]), ("auth_token=a; ct0=b; twid=d", "b"))  # never Cloudflare's
+        with mock.patch.dict(os.environ, {"X_SESSION": '{"cookie": "ct0=b"}'}):
+            self.assertIsNone(social.x_session())  # not signed in
+
+    def test_apple_chart_page(self):
+        from tracker import social
+        page = ('<span class="pagetitle">Vietnam Apple Music Top Songs | 03:44 EST | <a href="/charts/">All charts</a>'
+                '</span><table><tbody>\n<tr><td>1</td><td>=</td><td class="mp text"><div>OSAD &amp; Hà An Huy - Như Một '
+                'Người Rưng</div></td></tr>\n<tr><td>141</td><td>+16</td><td class="mp text"><div>Sơn Tùng M-TP &amp; '
+                'Tyga - Come My Way</div></td></tr></tbody></table>')
+        chart = social.parse_apple_chart(page)
+        self.assertEqual(chart["updated"], "03:44 EST")
+        self.assertEqual(chart["rows"][1], {"pos": 141, "change": "+16", "artist": "Sơn Tùng M-TP & Tyga",
+                                            "title": "Come My Way"})
+
+    def test_social_view_growth_and_engagement_rate(self):
+        from tracker.util import now
+        t = now()
+        for ts, v in ((t - 8 * 86400, 1_000_000), (t - 86400, 1_007_000), (t, 1_010_000)):
+            self.db.record("so:instagram", "followers", v, ts)
+        self.db.set_setting("social_state", {"instagram": {
+            "handle": "sontungmtp", "followers": 1_010_000, "exact": True, "checked_at": t,
+            "latest": [{"id": "A", "likes": 9_000, "comments": 1_100}, {"id": "B", "likes": 4_900, "comments": 150}]}})
+        nets = {x["key"]: x for x in self.app.social({}, {})["networks"]}
+        self.assertEqual(list(nets), ["facebook", "instagram", "tiktok", "x"])  # every account, N/A until read
+        n = nets["instagram"]
+        self.assertEqual((n["key"], n["gain_24h"], n["gain_7d"]), ("instagram", 3_000, 9_000))  # 7 days ago: 1.001.000 (interpolated)
+        self.assertEqual([p["interactions"] for p in n["latest"]], [10_100, 5_050])
+        self.assertAlmostEqual(n["latest"][0]["er"], 0.01)
+        self.assertAlmostEqual(n["er"], 0.0075)
+
+    def test_config_accepts_links_or_names(self):
+        from tracker.config import _social
+        self.assertEqual(_social({"facebook": "https://www.facebook.com/MTP.Fan", "instagram": "@sontungmtp",
+                                  "tiktok": "https://www.tiktok.com/@capyboiii_7?lang=vi", "x": "https://x.com/sontungmtp777"}),
+                         {"facebook": "MTP.Fan", "instagram": "sontungmtp", "tiktok": "capyboiii_7", "x": "sontungmtp777"})
 
 
 class PublishTest(unittest.TestCase):

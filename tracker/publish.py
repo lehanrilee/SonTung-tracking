@@ -200,6 +200,7 @@ def export_site(app: App, out: str, private_key: Optional[str] = None, goatcount
     youtube = app.youtube({}, {})
     dump("youtube.json", youtube)
     dump("newsong.json", app.new_song({}, {}))
+    dump("social.json", app.social({}, {}))
     for v in youtube["videos"]:
         detail = app.youtube_video({}, {}, v["id"])
         dump("youtube/%s.json" % v["id"], detail)
@@ -261,6 +262,15 @@ def main(argv=None) -> int:
             st = app.engine.status
             print("update: %s — %s%s" % (st.get("state"), st.get("message"),
                                          " (lỗi: %s)" % st["last_error"] if st.get("last_error") else ""), flush=True)
+            so = app.db.get_setting("social_state", {}) or {}
+            print("social: " + " · ".join(
+                "%s %s%s%s" % (k, "{:,}".format(v["followers"]) if v.get("followers") else v.get("followers_text") or "—",
+                               " (%d bài)" % len(v.get("latest") or []),
+                               " LỖI: %s" % (v.get("error") or v.get("posts_error") or v.get("login_error"))
+                               if v.get("error") or v.get("posts_error") or v.get("login_error") else "")
+                for k, v in so.items() if k != "apple") + " · apple %d bài%s" % (
+                len((so.get("apple") or {}).get("songs") or []),
+                " LỖI: %s" % so["apple"]["error"] if (so.get("apple") or {}).get("error") else ""), flush=True)
             if watching(app.settings().get("upcoming")):
                 # Release window: count the new MV's views every minute until ~12 minutes into this run,
                 # and have the workflow book the next run right away so the counting barely pauses.

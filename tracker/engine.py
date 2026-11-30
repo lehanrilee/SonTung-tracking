@@ -9,6 +9,7 @@ milestones / danger-zone changes.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import traceback
@@ -16,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import kworb, mmv, viberate
+from . import kworb, mmv, social, viberate
 from .analytics import ZONE_LABEL, ZONE_RANK, classify_gap, crossed_milestones
 from .catalog import build_catalog
 from .seeds import RIVAL_COLORS, VN_PEAK_DATES
@@ -39,6 +40,18 @@ PREMIERE_MAX = 20 * 60             # … until it is over, 20 minutes after the 
 PREMIERE_EVERY = 10                # seconds between counts of the people watching the premiere
 PREMIERE_DONE = ("over", "missed", "none")
 YT_CHART_PLAYLIST = "PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM"  # YouTube Music: Top 100 music videos, global, weekly
+SOCIAL_ORDER = ("facebook", "instagram", "tiktok", "x")
+SOCIAL_NAMES = {"facebook": "Facebook", "instagram": "Instagram", "tiktok": "TikTok", "x": "X"}
+SOCIAL_POSTS = 5                   # the latest posts shown per network
+FB_POSTS_SECONDS = 3600            # Facebook's latest posts (its Page Plugin, headless Chrome): hourly
+TT_POSTS_SECONDS = 2 * 3600        # TikTok's latest videos (one page each, headless Chrome): every 2 hours
+X_POSTS_SECONDS = 3600             # X's latest posts (signed in, one request): hourly
+IG_EMBED_SECONDS = 3600            # Instagram without a login: its public embed, hourly
+IG_RETRY_SECONDS = 3 * 3600        # Instagram refused the login: leave it alone for 3 hours
+APPLE_SECONDS = 3 * 3600           # Apple Music charts (via kworb) change about once a day
+APPLE_PAUSE = 0.5                  # seconds between two countries' charts (gentle with kworb)
+APPLE_COUNTRIES = ("vn", "kh", "la", "th", "my", "sg", "id", "ph", "tw", "hk", "jp", "kr", "au", "us", "uk", "ca",
+                   "fr", "de")
 
 
 def release_ts(up: Optional[Dict]) -> Optional[int]:
@@ -178,6 +191,7 @@ class Engine:
             self._check_viberate(s, force)
             self._check_peaks(force)
             self._check_new_song(force)
+            self._check_social(force)
             self._check_mmv(s)
             self._check_pool(s, force)
             self.evaluate(s)
@@ -745,7 +759,8 @@ class Engine:
         jobs = (("yt_trending", up.get("yt_id"), 3600, kworb.fetch_video_trending),
                 ("yt_stats", up.get("yt_id"), 3 * 3600, kworb.fetch_video_stats),
                 ("yt_chart", up.get("yt_id") if self.yt else None, 3 * 3600, self._yt_chart_pos),
-                ("sp_charts", up.get("track_id"), 3 * 3600, kworb.fetch_track_countries))
+                ("sp_charts", up.get("track_id"), 3 * 3600, kworb.fetch_track_countries),
+                ("am_charts", up.get("title"), APPLE_SECONDS, self._apple_new_song))
         for key, ref, every, fetch in jobs:
             old = data.get(key) or {}
             if not ref or (not force and old.get("ref") == ref and now() - int(old.get("checked_at") or 0) < every):
@@ -755,6 +770,8 @@ class Engine:
                 if key == "yt_chart" and old.get("ref") == ref:  # keep the best week seen so far
                     seen = [p for p in (new.get("pos"), (old.get("data") or {}).get("best")) if p]
                     new["best"] = min(seen) if seen else None
+                if key == "am_charts":
+                    new["countries"] = self._apple_best(new["countries"], old.get("ref") == ref and old.get("data"))
                 data[key] = {"ref": ref, "checked_at": now(), "data": new}
             except Exception as e:  # optional source: never break tracking
                 self.status["last_error"] = "%s: %s" % ("YouTube" if key == "yt_chart" else "kworb", e)
@@ -776,6 +793,181 @@ class Engine:
         if up.get("yt_id") and self.db.yt_video(up["yt_id"]):
             self.db.upsert_yt_video(up["yt_id"], pinned=0)
         self.db.set_setting("campaign_done", rel)
+
+    # ------------------------------------------------------------ apple music
+    def _main_name(self) -> str:
+        a = self.db.artist(self.settings()["main_artist_id"])
+        return (a and a["name"]) or "Sơn Tùng M-TP"
+
+    @staticmethod
+    def _by(artist_text: str, name: str) -> bool:
+        return norm_title(name) in norm_title(artist_text)
+
+    def _apple_new_song(self, title: str) -> Dict:
+        """Where the new song stands on Apple Music's daily Top Songs chart in a few countries (via kworb)."""
+        want, name = norm_title(title), self._main_name()
+        rows, checked, updated = [], 0, None
+        for cc in APPLE_COUNTRIES:
+            try:
+                chart = social.fetch_apple_chart(cc)
+            except Exception:
+                continue
+            checked += 1
+            if cc == "vn":
+                updated = chart["updated"]
+            hit = next((r for r in chart["rows"] if self._by(r["artist"], name)
+                        and re.match(re.escape(want) + r"(?!\w)", norm_title(r["title"]))), None)
+            if hit:
+                rows.append({"code": cc, "pos": hit["pos"], "change": hit["change"], "size": len(chart["rows"])})
+            time.sleep(APPLE_PAUSE)
+        if not checked:
+            raise social.SocialError("không đọc được BXH Apple Music")
+        return {"countries": rows, "checked": checked, "of": len(APPLE_COUNTRIES), "updated": updated}
+
+    @staticmethod
+    def _apple_best(rows: List[Dict], old: Optional[Dict]) -> List[Dict]:
+        """Keep each country's best position seen so far, also for countries the song has dropped out of."""
+        cur = {r["code"]: dict(r, best=r["pos"]) for r in rows}
+        for r in (old or {}).get("countries") or []:
+            if r["code"] in cur:
+                cur[r["code"]]["best"] = min(cur[r["code"]]["pos"], r.get("best") or r["pos"] or 10 ** 6)
+            elif r.get("best"):
+                cur[r["code"]] = dict(r, pos=None, change=None)
+        return sorted(cur.values(), key=lambda r: (r["code"] != "vn", r["pos"] is None, r["pos"] or 0, r["best"]))
+
+    def _apple_vn(self, old: Dict, force: bool) -> Dict:
+        """The main artist's songs on Apple Music's daily Top Songs chart for Vietnam (via kworb)."""
+        ts = now()
+        if not force and ts < int(old.get("next_at") or 0):
+            return old
+        try:
+            chart = social.fetch_apple_chart("vn")
+        except Exception as e:  # optional source
+            return dict(old, error=str(e)[:200], next_at=ts + 1800)
+        name, best = self._main_name(), dict(old.get("best") or {})
+        songs = []
+        for r in chart["rows"]:
+            if self._by(r["artist"], name):
+                key = norm_title(r["title"])
+                best[key] = min(r["pos"], best.get(key) or r["pos"])
+                songs.append(dict(r, best=best[key]))
+        return {"checked_at": ts, "next_at": ts + APPLE_SECONDS, "updated": chart["updated"],
+                "size": len(chart["rows"]), "songs": songs, "best": best, "error": None}
+
+    # ------------------------------------------------------------------ social
+    def _check_social(self, force: bool) -> None:
+        """Social tab: the main artist's followers and latest posts on Facebook, Instagram, TikTok and X, and his
+        songs on Apple Music's Vietnam chart. Every source is optional: an error is kept for the page and the
+        last numbers stay."""
+        handles = self.settings().get("social") or {}
+        state = dict(self.db.get_setting("social_state", {}) or {})
+        for key in SOCIAL_ORDER:
+            handle = str(handles.get(key) or "").strip()
+            if not handle:
+                state.pop(key, None)
+                continue
+            old = state.get(key) or {}
+            if old.get("handle") != handle:
+                old = {}
+            self._status(message="Đang lấy số liệu %s…" % SOCIAL_NAMES[key])
+            try:
+                new = getattr(self, "_social_" + key)(handle, dict(old, handle=handle), force)
+                new["error"] = None
+                self._social_store(key, new)
+            except Exception as e:  # optional source: never break tracking
+                new = dict(old, handle=handle, error=str(e)[:200], error_at=now())
+            state[key] = new
+        self._status(message="Đang lấy BXH Apple Music…")
+        state["apple"] = self._apple_vn(state.get("apple") or {}, force)
+        self.db.set_setting("social_state", state)
+
+    def _social_store(self, key: str, s: Dict) -> None:
+        ent, ts = "so:" + key, int(s.get("checked_at") or now())
+        if s.get("exact") and s.get("followers") is not None:
+            self.db.record_bucketed(ent, "followers", s["followers"], ts, 3600)
+        if s.get("posts") is not None:
+            self.db.record(ent, "posts", s["posts"], ts)
+        if key == "tiktok" and s.get("likes") is not None:
+            self.db.record_bucketed(ent, "likes", s["likes"], ts, 3600)
+
+    def _social_facebook(self, handle: str, s: Dict, force: bool) -> Dict:
+        ts = now()
+        page = social.fetch_facebook(handle)
+        s.update(checked_at=ts, name=page["name"], followers=page["followers"], talking=page["talking"], exact=True)
+        posts = s.get("latest") or []
+        if force or not posts or ts - int(s.get("posts_at") or 0) >= FB_POSTS_SECONDS:
+            try:
+                s.update(latest=social.fetch_facebook_posts(handle, page["name"], page.get("latest")), posts_error=None)
+            except Exception as e:
+                s["posts_error"] = str(e)[:200]
+            s["posts_at"] = ts
+        elif social.merge_fb_latest(posts, page.get("latest")):  # the newest post's exact numbers, every run
+            s["latest"] = posts
+        return s
+
+    def _social_instagram(self, handle: str, s: Dict, force: bool) -> Dict:
+        ts = now()
+        if social.ig_session():
+            if ts < int(s.get("retry_at") or 0) and not force:
+                return s
+            try:
+                d = social.fetch_instagram(handle)
+            except social.SocialError as e:
+                # Keep the last exact numbers (the page shows when they were read) and try again later.
+                s.update(retry_at=ts + IG_RETRY_SECONDS, login_error=str(e)[:200])
+                self.notifier.alert("social_login", "warning", "🔑 Instagram: chưa đọc được số liệu",
+                                    "%s. Số liệu Instagram tạm giữ nguyên, app tự thử lại sau 3 giờ. Nếu lỗi kéo "
+                                    "dài: mở app Instagram xác nhận đăng nhập, hoặc đăng nhập lại." % e,
+                                    dedupe="ig_login:%s" % date.today().isoformat())
+                if s.get("exact"):
+                    return s
+            else:
+                s.update(checked_at=ts, name=d["name"], followers=d["followers"], following=d["following"],
+                         posts=d["posts"], latest=d["latest"], posts_at=ts, exact=True, followers_text=None,
+                         source="login", retry_at=None, login_error=None)
+                return s
+        if not force and s.get("source") == "embed" and ts - int(s.get("checked_at") or 0) < IG_EMBED_SECONDS:
+            return s
+        d = social.fetch_instagram_embed(handle)  # exact post count, followers rounded by Instagram
+        s.update(checked_at=ts, followers=None, followers_text=d["followers_text"], posts=d["posts"], exact=False,
+                 latest=[], source="embed")
+        return s
+
+    def _social_tiktok(self, handle: str, s: Dict, force: bool) -> Dict:
+        ts = now()
+        prof = social.fetch_tiktok(handle)
+        s.update(checked_at=ts, name=prof["name"], followers=prof["followers"], likes=prof["likes"],
+                 posts=prof["posts"], exact=prof["followers"] is not None)
+        ids = prof["video_ids"][:SOCIAL_POSTS]
+        known = {p["id"]: p for p in s.get("latest") or []}
+        if ids and (force or ts - int(s.get("posts_at") or 0) >= TT_POSTS_SECONDS or any(i not in known for i in ids)):
+            fresh = []
+            for vid in ids:
+                try:
+                    v = social.fetch_tiktok_video(handle, vid)
+                except Exception:
+                    v = None
+                fresh.append(v or known.get(vid) or {"id": vid, "at": social.tt_video_time(vid), "rounded": True})
+            s.update(latest=fresh, posts_at=ts)
+        return s
+
+    def _social_x(self, handle: str, s: Dict, force: bool) -> Dict:
+        ts = now()
+        d = social.fetch_x(handle)  # followers and post count: public, no login
+        s.update(checked_at=ts, name=d["name"], followers=d["followers"], posts=d["posts"], media=d["media"],
+                 exact=d["followers"] is not None, user_id=d.get("user_id") or s.get("user_id"))
+        due = force or (ts - int(s.get("posts_at") or 0) >= X_POSTS_SECONDS and ts >= int(s.get("retry_at") or 0))
+        if social.x_session() and s.get("user_id") and due:
+            try:
+                s.update(latest=social.fetch_x_posts(handle, s["user_id"])[:SOCIAL_POSTS], posts_at=ts,
+                         posts_error=None, retry_at=None)
+            except social.SocialError as e:  # keep the last posts, leave X alone for a while
+                s.update(posts_error=str(e)[:200], retry_at=ts + IG_RETRY_SECONDS)
+                self.notifier.alert("social_login", "warning", "🔑 X: chưa đọc được bài đăng",
+                                    "%s. Bài đăng X tạm giữ nguyên, app tự thử lại sau 3 giờ. Nếu lỗi kéo dài: "
+                                    "mở X xác nhận đăng nhập, hoặc đăng nhập lại." % e,
+                                    dedupe="x_login:%s" % date.today().isoformat())
+        return s
 
     def watch_premiere(self, until: float) -> Dict:
         """Follow the new MV's YouTube premiere from now until it is over (``until`` at the latest): the people
