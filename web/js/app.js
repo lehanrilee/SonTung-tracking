@@ -1602,7 +1602,7 @@ function afterNewSong() {
   barChart($("#nsDays"), slots(86400, d.days || 15, (k) => `Ngày ${k + 1}`), { emptyMax: 10000000 });
 }
 // Apple Music doesn't publish plays: the new song's place on the daily Top Songs chart of a few countries (via kworb).
-const AM_ARTIST = "https://music.apple.com/vn/artist/s%C6%A1n-t%C3%B9ng-m-tp/705007874";
+const AM_ARTIST = "https://music.apple.com/us/artist/s%C6%A1n-t%C3%B9ng-m-tp/705007874";
 const amKworb = (cc = "vn") => `https://kworb.net/charts/apple_s/${cc}.html`;
 const amCode = (cc) => (cc === "uk" ? "gb" : cc); // kworb says "uk"
 function amChange(c) {
@@ -1812,7 +1812,7 @@ function soApple(a) {
       <td class="r">${amChange(r.change)}</td><td class="r num">${isNum(r.best) ? `#${r.best}` : NA}</td></tr>`).join("")
     : `<tr><td colspan="4">${nsEmpty(a.checked_at ? "Hôm nay chưa có bài nào của Sơn Tùng M-TP trong Top 200." : "Đang chờ lần đọc BXH đầu tiên.")}</td></tr>`;
   return `<div class="section" id="so-apple">
-    <h2 class="h3 ns-sec c-am">Apple Music</h2>
+    <h2 class="h3 ns-sec c-am">Apple Music <a class="so-handle" href="${AM_ARTIST}" target="_blank" rel="noopener">Sơn Tùng M-TP ↗</a></h2>
     <div class="grid g4">
       ${nsKpi("Bài trong Top 200 Việt Nam", a.checked_at ? fmt(rows.length) : NA, "BXH Top Songs hằng ngày", { red: true })}
       ${nsKpi("Hạng cao nhất hôm nay", rows.length ? `#${rows[0].pos}` : NA, rows.length ? esc(rows[0].title) : "")}
