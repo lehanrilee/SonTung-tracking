@@ -1357,13 +1357,16 @@ function nsPremiere(y) {
     : "Người xem cùng lúc cao nhất khi MV công chiếu");
 }
 // The views charts: always drawn — empty frames (N/A) until the MV is out, then filled in (afterNewSong).
+// On phones each chart keeps a readable width and scrolls sideways instead of squeezing its labels.
+const nsChart = (id, cls, min) => `<div class="chart-scroll"><div class="chart-box ${cls}" style="--chart-min:${min}px"><canvas id="${id}"></canvas></div></div>
+    <div class="chart-hint">↔ Kéo ngang để xem hết</div>`;
 const nsViewsCard = (d, watch, updated = "") => `<div class="card" style="margin-top:18px">
     <h3 class="card-title">Lượt xem từ lúc ra mắt${updated ? ` <span class="faint">cập nhật ${updated}</span>` : ""}</h3>
-    <div class="chart-box"><canvas id="nsViews"></canvas></div>
+    ${nsChart("nsViews", "", 760)}
     <h3 class="card-title" style="margin-top:22px">Lượt xem mỗi giờ · 24 giờ đầu</h3>
-    <div class="chart-box sm"><canvas id="nsHours"></canvas></div>
+    ${nsChart("nsHours", "sm", 1240)}
     <h3 class="card-title" style="margin-top:22px">Lượt xem mỗi 24 giờ · ${d.days || 15} ngày đầu</h3>
-    <div class="chart-box sm"><canvas id="nsDays"></canvas></div>
+    ${nsChart("nsDays", "sm", 1000)}
     ${nsSrc([["YouTube", watch, "app tự đếm lượt xem"]])}
   </div>`;
 // Spotify: the same 8 boxes before and after the release. Spotify mostly tells its story in the first 7 days
