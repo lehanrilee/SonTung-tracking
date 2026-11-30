@@ -133,7 +133,7 @@ def _write_private_page(out: str) -> None:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
 
 
-def export_site(app: App, out: str, private_key: Optional[str] = None) -> int:
+def export_site(app: App, out: str, private_key: Optional[str] = None, goatcounter: Optional[str] = None) -> int:
     """Write the website (static files + JSON snapshots of every view) into ``out``."""
     s = app.settings()
     main_id = s["main_artist_id"]
@@ -142,7 +142,10 @@ def export_site(app: App, out: str, private_key: Optional[str] = None) -> int:
         shutil.rmtree(out)
     shutil.copytree(WEB_ROOT, out, ignore=shutil.ignore_patterns(".DS_Store", "config.js"))
     with open(os.path.join(out, "config.js"), "w", encoding="utf-8") as f:
-        f.write("window.ST_CONFIG = %s;\n" % json.dumps({"mode": "static", "refresh_minutes": CLOUD_REFRESH_MINUTES}))
+        site = {"mode": "static", "refresh_minutes": CLOUD_REFRESH_MINUTES}
+        if goatcounter:  # visitor counter of the public website (config "goatcounter": code or count URL)
+            site["goatcounter"] = goatcounter if "/" in goatcounter else "https://%s.goatcounter.com/count" % goatcounter
+        f.write("window.ST_CONFIG = %s;\n" % json.dumps(site))
     open(os.path.join(out, ".nojekyll"), "w").close()
     _version_assets(out)
     _write_private_page(out)
@@ -236,7 +239,8 @@ def main(argv=None) -> int:
     app = App(args.data)
     app.notifier.sync = True
     try:
-        for line in tracking_config.apply(app, tracking_config.load(args.config)):
+        cfg = tracking_config.load(args.config)
+        for line in tracking_config.apply(app, cfg):
             print("config:", line, flush=True)
         if args.test_notify:
             for r in app.notifier.push("🔔 Thông báo thử", "SƠN TÙNG M-TP's DATA TRACKING đã gửi được thông báo."):
@@ -269,7 +273,7 @@ def main(argv=None) -> int:
                     with open(os.environ["GITHUB_ENV"], "a") as f:
                         f.write("WATCH_RELEASE=1\n")
         key = os.environ.get("PRIVATE_KEY") or None
-        print("site: %d file dữ liệu → %s%s" % (export_site(app, args.out, key), args.out,
+        print("site: %d file dữ liệu → %s%s" % (export_site(app, args.out, key, cfg.get("goatcounter")), args.out,
                                                " (kèm bản riêng đã mã hoá)" if key else ""), flush=True)
     finally:
         app.db.close()

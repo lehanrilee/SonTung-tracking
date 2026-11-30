@@ -47,6 +47,7 @@ Chỉ chủ repo thay đổi được, bằng cách sửa `config/tracking.json`
 | `rivals` / `hide_rivals` | link nghệ sĩ luôn đưa vào / bỏ khỏi nhóm so sánh |
 | `pool` | thêm nghệ sĩ vào bảng Top Vpop |
 | `ml_peaks` | kỷ lục monthly listeners từ nguồn khác: `{"<link nghệ sĩ>": {"value": 2485000, "date": "2024-01-31", "source": "app.artist.tools", "url": "…"}}` |
+| `goatcounter` | bộ đếm lượt truy cập [GoatCounter](https://www.goatcounter.com) (link `https://<mã>.goatcounter.com/count` hoặc chỉ `<mã>`): đếm lượt xem từng tab và số người xem của bản public, không dùng cookie; số liệu chỉ chủ tài khoản GoatCounter xem được. Không đếm bản riêng `rieng.html`. Muốn bỏ qua lượt xem của chính mình trên bản public: mở `…/SonTung-tracking/#toggle-goatcounter` một lần trên mỗi máy |
 
 ## Bản riêng của chủ web
 

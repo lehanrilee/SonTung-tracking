@@ -2054,6 +2054,28 @@ function route() {
   $$("#tabs a").forEach((a) => a.classList.toggle("active", a.dataset.page === S.page));
   render(false);
   if (window.scrollY > $(".cover").offsetHeight) window.scrollTo({ top: $(".cover").offsetHeight - 2 });
+  routed = true;
+  countView();
+}
+/* Visitor counter (GoatCounter, no cookies; the stats are only visible in the owner's GoatCounter account).
+   Public website only — never the owner's private view (rieng.html) or a local copy. Each tab counts as its own
+   page ("/new-songs"…); the raw #hash is never sent, as the private link carries a key there. */
+let counterReady = false, routed = false;
+function countView() {
+  if (!counterReady || !routed) return;
+  const key = location.hash.replace(/^#\/?/, "").split("?")[0];
+  const tab = $(`#tabs a[data-page="${S.page}"]`);
+  window.goatcounter.count({ path: ROUTES[key] ? `/${key}` : "/", title: tab ? tab.textContent.trim() : document.title });
+}
+function loadCounter() {
+  if (!STATIC || PRIVATE_PAGE || !CFG.goatcounter) return;
+  window.goatcounter = { no_onload: true };
+  const s = document.createElement("script");
+  s.async = true;
+  s.src = "https://gc.zgo.at/count.js";
+  s.dataset.goatcounter = CFG.goatcounter;
+  s.onload = () => { counterReady = !!(window.goatcounter && window.goatcounter.count); countView(); };
+  document.head.appendChild(s);
 }
 async function refreshState(rerender = true) {
   try {
@@ -2311,6 +2333,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeading
       $("#app").before(note);
     }
     $("#refreshBtn").title = "Tải số mới nhất";
+    loadCounter();
     await pollData();
     route();
     setInterval(pollData, 60 * 1000);
