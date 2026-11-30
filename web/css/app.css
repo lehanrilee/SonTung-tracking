@@ -736,6 +736,16 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   .ns-video { flex-direction: column; align-items: flex-start; }
   .ns-thumb img { width: 100%; max-width: 320px; height: auto; aspect-ratio: 16 / 9; }
   .ns-finish span { font-size: 10px; padding: 3px 7px; }
-  .ns-ruler span:not(:first-child):not(:last-child) b { display: none; }
+  /* Phones: the timeline spans the whole road (from --r0) instead of starting one cyclo-length in. The cyclo waits
+     at the start until the timeline reaches its front, then its front rides on the current time — at the release
+     (--p = 1) it touches the finish line, as on bigger screens. */
+  .ns-raceway { --r0: 16px; }
+  .ns-cyclo { left: max(0px, calc(var(--r0) - var(--cw) + var(--p) * (100% - var(--r0) - var(--fr) - var(--fin)))); }
+  .ns-ruler { margin-left: var(--r0); }
+  .ns-ruler b { font-size: 10.5px; }
+  .ns-ruler span:last-child b { white-space: normal; width: min-content; text-align: center; line-height: 1.25; }
   .ns-end { margin-top: 36px; }
+}
+@media (max-width: 360px) {
+  .ns-ruler span:nth-child(odd) b { display: none; } /* narrow phones: a date every other day, ending on the release */
 }
