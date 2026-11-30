@@ -771,7 +771,9 @@ class Engine:
                     seen = [p for p in (new.get("pos"), (old.get("data") or {}).get("best")) if p]
                     new["best"] = min(seen) if seen else None
                 if key == "am_charts":
-                    new["countries"] = self._apple_best(new["countries"], old.get("ref") == ref and old.get("data"))
+                    prev = old.get("data") if old.get("ref") == ref else None
+                    new["countries"] = self._apple_best(new["countries"], prev)
+                    new["vn_days"] = self._apple_vn_days(new["countries"], prev)
                 data[key] = {"ref": ref, "checked_at": now(), "data": new}
             except Exception as e:  # optional source: never break tracking
                 self.status["last_error"] = "%s: %s" % ("YouTube" if key == "yt_chart" else "kworb", e)
@@ -834,6 +836,17 @@ class Engine:
             elif r.get("best"):
                 cur[r["code"]] = dict(r, pos=None, change=None)
         return sorted(cur.values(), key=lambda r: (r["code"] != "vn", r["pos"] is None, r["pos"] or 0, r["best"]))
+
+    @staticmethod
+    def _apple_vn_days(rows: List[Dict], old: Optional[Dict]) -> Dict[str, Optional[int]]:
+        """The new song's place on Apple Music's Vietnam chart each day (Vietnam date it was seen; None = checked,
+        not on the chart). The chart changes once a day, so the latest check of a day stands."""
+        days = dict((old or {}).get("vn_days") or {})
+        vn = next((r for r in rows if r["code"] == "vn" and r.get("pos")), None)
+        day = datetime.utcfromtimestamp(now() + 7 * 3600).date().isoformat()
+        if vn or days.get(day) is None:
+            days[day] = vn["pos"] if vn else None
+        return days
 
     def _apple_vn(self, old: Dict, force: bool) -> Dict:
         """The main artist's songs on Apple Music's daily Top Songs chart for Vietnam (via kworb)."""
@@ -936,11 +949,18 @@ class Engine:
     def _social_tiktok(self, handle: str, s: Dict, force: bool) -> Dict:
         ts = now()
         prof = social.fetch_tiktok(handle)
+        # A new video (the count went up) is read right away; otherwise the latest videos every 2 hours.
+        new_video = prof["posts"] is not None and s.get("posts") is not None and prof["posts"] > s["posts"]
         s.update(checked_at=ts, name=prof["name"], followers=prof["followers"], likes=prof["likes"],
                  posts=prof["posts"], exact=prof["followers"] is not None)
-        ids = prof["video_ids"][:SOCIAL_POSTS]
-        known = {p["id"]: p for p in s.get("latest") or []}
-        if ids and (force or ts - int(s.get("posts_at") or 0) >= TT_POSTS_SECONDS or any(i not in known for i in ids)):
+        if force or new_video or ts - int(s.get("posts_at") or 0) >= TT_POSTS_SECONDS:
+            s["posts_at"] = ts
+            try:
+                ids = (prof["video_ids"] or social.tiktok_video_ids(handle))[:SOCIAL_POSTS]
+            except social.SocialError as e:
+                s["posts_error"] = str(e)[:200]
+                return s
+            known = {p["id"]: p for p in s.get("latest") or []}
             fresh = []
             for vid in ids:
                 try:
@@ -948,7 +968,8 @@ class Engine:
                 except Exception:
                     v = None
                 fresh.append(v or known.get(vid) or {"id": vid, "at": social.tt_video_time(vid), "rounded": True})
-            s.update(latest=fresh, posts_at=ts)
+                time.sleep(1)
+            s.update(latest=fresh, posts_error=None)
         return s
 
     def _social_x(self, handle: str, s: Dict, force: bool) -> Dict:

@@ -3,8 +3,8 @@ public pages (no login) — plus Apple Music charts (via kworb.net).
 
 * Facebook: the page's own HTML (exact followers, "talking about this", the newest post) and Facebook's official
   Page Plugin (the latest posts; Facebook rounds those counts to 0.1K).
-* TikTok: the profile and video pages, rendered in headless Chrome (TikTok answers plain requests with a bot
-  check): exact followers, likes and videos; each video's numbers are rounded by TikTok for logged-out viewers.
+* TikTok: the profile and video pages (headless Chrome only if TikTok answers with its bot check) and the creator
+  embed (latest videos): exact followers, likes and videos; each video's numbers are rounded by TikTok.
 * X: the FxTwitter API (exact followers and posts); X only shows recent posts to logged-in users.
 * Instagram: signed in with the owner's Instagram login (the IG_SESSION secret): exact followers, posts and the
   latest posts; without it, Instagram's public profile embed (exact post count, followers rounded by Instagram).
@@ -40,6 +40,7 @@ FB_PLUGIN = ("https://www.facebook.com/plugins/page.php?href=%s&tabs=timeline&wi
              "&small_header=true&hide_cover=true&show_facepile=false&locale=en_US")
 TT_PROFILE = "https://www.tiktok.com/@%s"
 TT_VIDEO = "https://www.tiktok.com/@%s/video/%s"
+TT_EMBED = "https://www.tiktok.com/embed/@%s"
 X_API = "https://api.fxtwitter.com/%s"
 # X's website asks for a profile's posts with this query (as of 11/2026); the feature flags go with it.
 X_TIMELINE = "https://x.com/i/api/graphql/ZFKu1DFS63hgrkLzR3Hsdw/UserOriginalsTimeline"
@@ -350,12 +351,38 @@ def parse_tt_video(dom: str) -> Optional[Dict]:
             "saves": _int(st.get("collectCount")), "rounded": True}
 
 
+# A browser opening the page (TikTok's bot check lets these through, also from GitHub's servers).
+NAVIGATE = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Site": "none", "Sec-Fetch-Dest": "document", "Sec-Fetch-User": "?1", "Upgrade-Insecure-Requests": "1"}
+
+
+def _tt_page(url: str) -> str:
+    """A TikTok page with its data: a plain request first, headless Chrome if TikTok answers with its bot check
+    (Chrome itself gets a captcha on GitHub's servers)."""
+    try:
+        status, page = http_get(url, NAVIGATE)
+        if status == 200 and "__UNIVERSAL_DATA_FOR_REHYDRATION__" in page:
+            return page
+    except SocialError:
+        pass
+    return render(url)
+
+
 def fetch_tiktok(handle: str) -> Dict:
-    return parse_tt_profile(render(TT_PROFILE % handle))
+    return parse_tt_profile(_tt_page(TT_PROFILE % handle))
+
+
+def tiktok_video_ids(handle: str) -> List[str]:
+    """The account's latest videos, newest first, from TikTok's official creator embed."""
+    status, page = http_get(TT_EMBED % handle, NAVIGATE)
+    ids = set(re.findall(r'(?:/video/|"id":"|videoId=)(\d{18,20})', page)) if status == 200 else set()
+    if not ids:
+        raise SocialError("TikTok không trả về danh sách video (HTTP %s)" % status)
+    return sorted(ids, key=lambda v: -int(v))
 
 
 def fetch_tiktok_video(handle: str, video_id: str) -> Optional[Dict]:
-    return parse_tt_video(render(TT_VIDEO % (handle, video_id)))
+    return parse_tt_video(_tt_page(TT_VIDEO % (handle, video_id)))
 
 
 # ------------------------------------------------------------------ X

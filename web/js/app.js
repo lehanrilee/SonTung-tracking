@@ -1334,6 +1334,7 @@ const NA = "N/A";
 const na = (n, f = fmt) => (isNum(n) ? f(n) : NA);
 const YT_CHART_URL = "https://music.youtube.com/playlist?list=PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM"; // Top 100 MV toàn cầu, mỗi tuần
 const YT_WORD = `<span class="c-yt">YouTube</span>`, SP_WORD = `<span class="c-sp">Spotify</span>`;
+const AM_WORD = `<span class="c-am">Apple Music</span>`;
 const nsNotes = (items) => `<div class="ns-notes">${bulletList(items)}</div>`;
 const nsEmpty = (note) => `<div class="ns-empty"><b>${NA}</b><span>${note}</span></div>`;
 // "Nguồn: …" under a table: [name, url, what it gives] or plain text.
@@ -1353,9 +1354,10 @@ function nsCountdown(d) {
       <p class="ns-when">Ra mắt lúc <b>${fmtRelease(d.release_at)}</b> (giờ Việt Nam)</p>
     </div>
     ${nsRace(d)}
-    <div class="grid g2">
+    <div class="grid g3">
       ${card(`🎬 ${YT_WORD}`, `<p class="ns-status muted">Coming soon.</p>`)}
       ${card(`🎧 ${SP_WORD}`, `<p class="ns-status muted">Coming soon.</p>`)}
+      ${card(`🎵 ${AM_WORD}`, `<p class="ns-status muted">Coming soon.</p>`)}
     </div>
     <div class="section"><h2 class="h3 ns-sec c-yt">YouTube</h2>${nsYoutube(d)}</div>
     <div class="section"><h2 class="h3 ns-sec c-sp">Spotify</h2>${nsSpotify(d)}</div>
@@ -1608,26 +1610,64 @@ function amChange(c) {
   if (/^[+-]\d+$/.test(c)) return `<span class="${c[0] === "+" ? "up" : "down"}">${c[0] === "+" ? "▲" : "▼"} ${c.slice(1)}</span>`;
   return `<span class="tag kind">${esc(c)}</span>`;
 }
+// Apple Music, laid out like Spotify: the same 8 boxes before and after the release (N/A until there is a number),
+// then the day-by-day rank in Vietnam beside the daily chart of every country.
+const vnIso = (ts) => new Date((ts + VN_OFFSET) * 1000).toISOString().slice(0, 10);
+function nsAppleDays(d, ch) {
+  const rel = d.release_at, days = (ch && ch.vn_days) || {};
+  const n = Math.min(d.days || 15, Math.max(7, Math.floor((nowSec() - rel) / 86400) + 1));
+  let prev = null;
+  return Array.from({ length: n }, (_, k) => {
+    const ts = rel + k * 86400, iso = vnIso(ts), seen = Object.prototype.hasOwnProperty.call(days, iso), pos = days[iso];
+    const change = isNum(pos) ? (isNum(prev) ? (pos < prev ? `+${prev - pos}` : pos > prev ? `-${pos - prev}` : "=") : "NEW") : null;
+    prev = isNum(pos) ? pos : null;
+    return { k, ts, iso, seen, pos, change };
+  });
+}
+function nsAppleKpis(d, a) {
+  const ch = a.charts, rows = (ch && ch.countries) || [];
+  const live = rows.filter((r) => isNum(r.pos)), vn = rows.find((r) => r.code === "vn");
+  const of = (ch && ch.of) || (a.countries || []).length || 18;
+  const days = nsAppleDays(d, ch), onChart = days.filter((x) => isNum(x.pos));
+  const week = onChart.filter((x) => x.k < 7).sort((p, q) => p.pos - q.pos)[0];
+  const bestDay = onChart.slice().sort((p, q) => p.pos - q.pos)[0];
+  const top = rows.filter((r) => isNum(r.best)).sort((p, q) => p.best - q.best)[0];
+  const weekDone = nowSec() >= d.release_at + 7 * 86400;
+  return `<div class="grid g4">
+      ${nsKpi("BXH Apple Music Việt Nam", vn && isNum(vn.pos) ? `#${vn.pos}` : NA, vn && isNum(vn.pos) ? `Top Songs hằng ngày · kiểm tra ${fmtDT(a.charts_at)}` : ch ? "Chưa vào Top 200 Việt Nam" : "Top Songs hằng ngày (Top 200)", { red: true })}
+      ${nsKpi("Thay đổi so với hôm trước", vn && isNum(vn.pos) ? amChange(vn.change) : NA, "So với BXH ngày trước đó")}
+      ${nsKpi("Hạng cao nhất tại Việt Nam", vn && isNum(vn.best) ? `#${vn.best}` : NA, bestDay ? `ngày ${fmtDate(bestDay.ts)}` : "Từ khi ra mắt")}
+      ${nsKpi("Số ngày trên BXH Việt Nam", ch ? fmt(onChart.length) : NA, `Trong ${d.days || 15} ngày đầu`)}
+      ${nsKpi("Peak BXH · 7 ngày đầu", week ? `#${week.pos}` : NA, week ? `hạng cao nhất, ngày ${fmtDate(week.ts)}${weekDone ? "" : " (chưa đủ 7 ngày)"}` : "Hạng cao nhất BXH Apple Music Việt Nam")}
+      ${nsKpi("Số quốc gia đang có mặt", ch ? fmt(live.length) : NA, `Trong ${of} quốc gia app theo dõi`)}
+      ${nsKpi("Hạng cao nhất mọi quốc gia", top ? `#${top.best}` : NA, top ? `${flagOf(amCode(top.code))} ${esc(countryName(amCode(top.code)))}` : "Trong các quốc gia app theo dõi")}
+      ${nsKpi("Kiểm tra lần cuối", a.charts_at ? fmtDT(a.charts_at) : NA, "App kiểm tra mỗi 3 giờ")}
+    </div>`;
+}
 function nsApple(d) {
   const a = d.apple || {}, ch = a.charts, rows = (ch && ch.countries) || [];
-  const live = rows.filter((r) => isNum(r.pos));
-  const vn = rows.find((r) => r.code === "vn");
   const of = (ch && ch.of) || (a.countries || []).length || 18;
   const row = (r) => `<tr class="${r.code === "vn" ? "ns-vn" : ""}"><td class="ns-country"><span class="ns-flag">${flagOf(amCode(r.code))}</span> ${esc(countryName(amCode(r.code)))}</td>
-    <td class="r num"><b>${isNum(r.pos) ? `#${r.pos}` : NA}</b></td><td class="r">${isNum(r.pos) ? amChange(r.change) : `<span class="faint">rời BXH</span>`}</td><td class="r num">${isNum(r.best) ? `#${r.best}` : NA}</td></tr>`;
+    <td class="r num"><b>${isNum(r.pos) ? `#${r.pos}` : NA}</b></td><td class="r">${isNum(r.pos) ? amChange(r.change) : r.best ? `<span class="faint">rời BXH</span>` : NA}</td><td class="r num">${isNum(r.best) ? `#${r.best}` : NA}</td></tr>`;
   const table = rows.length ? rows.map(row).join("") : row({ code: "vn" });
-  return `<div class="grid g4">
-      ${nsKpi("BXH Apple Music Việt Nam", vn && isNum(vn.pos) ? `#${vn.pos}` : NA, vn && isNum(vn.pos) ? `Top Songs hằng ngày · ${amChange(vn.change)}` : ch ? "Chưa vào Top 200 Việt Nam" : "Top Songs hằng ngày (Top 200)", { red: true })}
-      ${nsKpi("Hạng cao nhất tại Việt Nam", vn && isNum(vn.best) ? `#${vn.best}` : NA, "Từ khi ra mắt")}
-      ${nsKpi("Số quốc gia đang có mặt", ch ? fmt(live.length) : NA, `Trong ${of} quốc gia app theo dõi`)}
-      ${nsKpi("Kiểm tra lần cuối", a.charts_at ? fmtDT(a.charts_at) : NA, "App kiểm tra mỗi 3 giờ")}
-    </div>
+  const now = nowSec();
+  const dayRows = nsAppleDays(d, ch).map((x) => `<tr>
+      <td><b>Ngày ${x.k + 1}</b> <span class="faint">· ${fmtDate(x.ts)}</span></td>
+      <td class="r num"><b>${isNum(x.pos) ? `#${x.pos}` : x.seen ? `<span class="faint">Ngoài Top 200</span>` : NA}</b></td>
+      <td class="r">${x.change ? amChange(x.change) : x.ts > now ? NA : `<span class="faint">—</span>`}</td></tr>`).join("");
+  return `${nsAppleKpis(d, a)}
     ${nsSrc([["Apple Music", AM_ARTIST, "trang nghệ sĩ"], ["kworb.net", amKworb("vn"), "BXH Apple Music Top Songs hằng ngày của từng quốc gia"]])}
-    ${card(`🏆 BXH Apple Music hằng ngày <span class="faint">${ch && ch.updated ? `kworb cập nhật ${esc(ch.updated)}` : ""}</span>`,
-      `<div class="table-wrap ns-charts"><table><thead><tr><th>Quốc gia</th><th class="r">Hạng</th><th class="r">Thay đổi</th><th class="r">Cao nhất</th></tr></thead>
-        <tbody>${table}</tbody></table></div>`
-      + nsNotes(["Apple Music không công khai số lượt nghe — chỉ theo dõi được thứ hạng trên BXH.", `Các quốc gia khác hiện ở đây khi bài vào BXH Apple Music của nước đó (app theo dõi ${of} quốc gia).`])
-      + nsSrc([["kworb.net", amKworb("vn"), "Apple Music Top Songs"]]), "")}`;
+    <div class="grid g2" style="margin-top:18px">
+      ${card(`📅 Hạng mỗi ngày tại Việt Nam <span class="faint">tính từ ${fmtDT(d.release_at)}</span>`,
+        `<div class="table-wrap"><table><thead><tr><th>Ngày</th><th class="r">Hạng</th><th class="r">Thay đổi</th></tr></thead><tbody>${dayRows}</tbody></table></div>`
+        + nsNotes(["Hạng trên BXH Apple Music Việt Nam (Top 200 hằng ngày) mà app ghi nhận trong ngày đó.", "BXH ra 1 lần/ngày; bài mới thường vào BXH từ ngày thứ 2."])
+        + nsSrc([["kworb.net", amKworb("vn"), "Apple Music Top Songs Việt Nam"]]))}
+      ${card(`🏆 BXH Apple Music hằng ngày <span class="faint">${ch && ch.updated ? `kworb cập nhật ${esc(ch.updated)}` : ""}</span>`,
+        `<div class="table-wrap ns-charts"><table><thead><tr><th>Quốc gia</th><th class="r">Hạng</th><th class="r">Thay đổi</th><th class="r">Cao nhất</th></tr></thead>
+          <tbody>${table}</tbody></table></div>`
+        + nsNotes(["Apple Music không công khai số lượt nghe — chỉ theo dõi được thứ hạng trên BXH.", `Các quốc gia khác hiện ở đây khi bài vào BXH Apple Music của nước đó (app theo dõi ${of} quốc gia).`])
+        + nsSrc([["Apple Music", "https://music.apple.com/vn/browse", "BXH Top Songs từng quốc gia"], ["kworb.net", amKworb("vn")]]))}
+    </div>`;
 }
 
 /* =============================================================== social */
@@ -1694,7 +1734,8 @@ function soKpis(n) {
       nsKpi("Bài mới nhất", when(newest), newest ? `${fmt(newest.interactions)} tương tác` : "")],
     instagram: [nsKpi("Bài đăng", na(n.posts), "Tổng số bài trên trang cá nhân"),
       nsKpi("Bài mới nhất", when(newest), newest ? `${fmt(newest.interactions)} tương tác` : "")],
-    tiktok: [nsKpi("Video", na(n.posts), "Tổng số video trên kênh"), nsKpi("Tổng lượt thích", na(n.likes), "Cộng mọi video · TikTok công bố")],
+    tiktok: [nsKpi("Video", na(n.posts), isNum(n.likes) ? `Tổng số video · <b class="num">${fmt(n.likes)}</b> lượt thích cả kênh` : "Tổng số video trên kênh"),
+      nsKpi("Bài mới nhất", when(newest), newest ? `${SO_COLS.tiktok.some(([f]) => isApprox(newest[f], newest.rounded)) ? "≈ " : ""}${fmt(newest.interactions)} tương tác${isNum(newest.views) ? ` · ${isApprox(newest.views, newest.rounded) ? "≈ " : ""}${fmt(newest.views)} lượt xem` : ""}` : "")],
     x: [nsKpi("Bài đăng", na(n.posts), "Gồm cả trả lời và đăng lại"),
       nsKpi("Bài mới nhất", when(newest), newest ? `${fmt(newest.interactions)} tương tác` : "")],
   }[n.key];

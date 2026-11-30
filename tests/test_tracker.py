@@ -638,6 +638,7 @@ class NewSongTest(unittest.TestCase):
             self.assertEqual(data["yt_chart"]["data"], {"pos": 8, "best": 5, "size": 8})
             self.assertEqual([(r["code"], r["pos"], r["best"]) for r in data["am_charts"]["data"]["countries"]],
                              [("vn", 4, 3), ("jp", None, 5)])
+            self.assertEqual(list(data["am_charts"]["data"]["vn_days"].values()), [4])  # the day's latest check
             self.db.set_setting("upcoming", s["upcoming"])
             self.assertEqual(self.app.new_song({}, {})["apple"]["charts"]["countries"][0]["best"], 3)
 
@@ -865,6 +866,23 @@ class SocialTest(unittest.TestCase):
         self.assertEqual((prof["followers"], prof["likes"], prof["posts"]), (6_946_791, 86_760_244, 143))
         self.assertEqual(prof["video_ids"], ["7711978536692632853", "7000000000000000001"])  # newest first
         self.assertAlmostEqual(social.tt_video_time("7711978536692632853"), 1_795_584_933, delta=60)  # posted at
+
+    def test_tiktok_plain_request_first_chrome_only_for_the_bot_check(self):
+        from unittest import mock
+        from tracker import social
+        page = '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{}</script>'
+        with mock.patch.object(social, "http_get", return_value=(200, page)), \
+                mock.patch.object(social, "render") as chrome:
+            self.assertEqual(social._tt_page("https://www.tiktok.com/@x"), page)
+        chrome.assert_not_called()
+        with mock.patch.object(social, "http_get", return_value=(200, "<html>bot check</html>")), \
+                mock.patch.object(social, "render", return_value=page) as chrome:
+            self.assertEqual(social._tt_page("https://www.tiktok.com/@x"), page)
+        chrome.assert_called_once()
+        embed = '<a href="/@x/video/7000000000000000001">pinned</a>{"id":"7711978536692632853"} videoId=7703419284508396820'
+        with mock.patch.object(social, "http_get", return_value=(200, embed)):
+            self.assertEqual(social.tiktok_video_ids("x"), ["7711978536692632853", "7703419284508396820",
+                                                            "7000000000000000001"])
 
     def test_instagram_signed_in_queries(self):
         from tracker import social
