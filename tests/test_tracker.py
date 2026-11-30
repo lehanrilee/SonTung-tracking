@@ -799,5 +799,35 @@ class NewSongTest(unittest.TestCase):
             self.assertEqual(yt.YouTubeClient(min_interval=0).playlist_ids("PL1"), ["aaaaaaaaaaa", "bbbbbbbbbbb"])
 
 
+class PublishTest(unittest.TestCase):
+    def test_assets_linked_with_their_version(self):
+        """A deploy that changes app.css/app.js links them under a new name, so phones that kept the old
+        files load the new ones (GitHub Pages lets browsers keep them for 10 minutes)."""
+        import re
+        import shutil
+        from tracker import publish
+        from tracker.web import WEB_ROOT
+
+        def build(out, css_extra=""):
+            shutil.copytree(WEB_ROOT, out)
+            open(os.path.join(out, "config.js"), "w").write("window.ST_CONFIG = {};\n")
+            if css_extra:
+                open(os.path.join(out, "css", "app.css"), "a").write(css_extra)
+            publish._version_assets(out)
+            publish._write_private_page(out)
+            pages = [open(os.path.join(out, p), encoding="utf-8").read() for p in ("index.html", "rieng.html")]
+            return [re.findall(r'(?:href|src)="((?:css/app\.css|js/app\.js|config\.js)\?v=[0-9a-f]{10})"', p) for p in pages]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            first = build(os.path.join(tmp, "a"))
+            again = build(os.path.join(tmp, "b"))
+            changed = build(os.path.join(tmp, "c"), "\n/* new */\n")
+        self.assertEqual(len(first[0]), 3)
+        self.assertEqual(first[0], first[1])                       # rieng.html links the same files
+        self.assertEqual(first, again)                             # same files: same names (still cached)
+        self.assertNotEqual(first[0][0], changed[0][0])            # new stylesheet: new name
+        self.assertEqual(first[0][1:], changed[0][1:])
+
+
 if __name__ == "__main__":
     unittest.main()

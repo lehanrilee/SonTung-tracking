@@ -11,6 +11,7 @@ when PRIVATE_KEY is set, saved encrypted for the owner's private view
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -34,6 +35,7 @@ PUBLIC_ALERT_KINDS = ("milestone", "target", "new_song", "release", "song_milest
                       "yt_milestone", "yt_subs", "yt_total", "yt_new", "yt_release", "yt_premiere")
 PRIVATE_FIELDS = ("zone", "gap", "gap_total", "gap_lead", "overtake_days", "overtake_at", "auto", "last_error")
 PRIVATE_SETTINGS = set(TEXT_SETTINGS) | {"danger_gap", "potential_gap", "rival_milestones", "notify_macos"}
+VERSIONED_ASSETS = ("css/app.css", "js/app.js", "config.js")
 
 
 def neutral(view: Dict, main_id: str) -> Dict:
@@ -89,9 +91,27 @@ def private_bundle(app: App, ts: int) -> Dict:
             "artists": extras}
 
 
+def _version_assets(out: str) -> None:
+    """Link the stylesheet and scripts as e.g. ``css/app.css?v=<content hash>``: browsers (phones especially)
+    keep these files for a while, and a new name makes them load the new version right after a deploy."""
+    path = os.path.join(out, "index.html")
+    with open(path, encoding="utf-8") as f:
+        page = f.read()
+    for rel in VERSIONED_ASSETS:
+        with open(os.path.join(out, rel), "rb") as f:
+            tag = "%s?v=%s" % (rel, hashlib.sha1(f.read()).hexdigest()[:10])
+        linked = ['%s="%s"' % (attr, rel) for attr in ("href", "src") if '%s="%s"' % (attr, rel) in page]
+        if not linked:
+            raise RuntimeError("index.html không thấy %s" % rel)
+        for old in linked:
+            page = page.replace(old, old.replace(rel, tag))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(page)
+
+
 def _write_private_page(out: str) -> None:
     """rieng.html: same app, but it is the owner's private view (its own link and home-screen app)."""
-    with open(os.path.join(WEB_ROOT, "index.html"), encoding="utf-8") as f:
+    with open(os.path.join(out, "index.html"), encoding="utf-8") as f:
         page = f.read()
     for old, new in (('<html lang="vi" data-theme="dark">', '<html lang="vi" data-theme="dark" data-view="private">'),
                      ("<title>SƠN TÙNG M-TP's DATA TRACKING</title>",
@@ -124,6 +144,7 @@ def export_site(app: App, out: str, private_key: Optional[str] = None) -> int:
     with open(os.path.join(out, "config.js"), "w", encoding="utf-8") as f:
         f.write("window.ST_CONFIG = %s;\n" % json.dumps({"mode": "static", "refresh_minutes": CLOUD_REFRESH_MINUTES}))
     open(os.path.join(out, ".nojekyll"), "w").close()
+    _version_assets(out)
     _write_private_page(out)
     count = 0
 
