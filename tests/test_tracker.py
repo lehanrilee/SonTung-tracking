@@ -953,6 +953,33 @@ class SocialTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"X_SESSION": '{"cookie": "ct0=b"}'}):
             self.assertIsNone(social.x_session())  # not signed in
 
+    def test_tiktok_older_cached_count_and_x_follower_hiccup(self):
+        from unittest import mock
+        from tracker import engine as eng, social
+        engine = Engine(self.db, sp=None, notifier=None, settings=self.app.settings)
+        t = eng.now()
+        prof = lambda n: {"followers": n, "likes": 1, "posts": 143, "name": "Son Tung M-TP", "video_ids": []}
+        s = {"handle": "capyboiii_7", "followers": 6_946_794, "followers_at": t - 600, "checked_at": t - 600,
+             "posts": 143, "posts_at": t, "latest": [{"id": "1"}]}
+        with mock.patch.object(social, "fetch_tiktok", return_value=prof(6_945_197)):
+            s = engine._social_tiktok("capyboiii_7", s, False)
+        self.assertEqual(s["followers"], 6_946_794)  # an older cached (lower) count from TikTok: ignored
+        with mock.patch.object(social, "fetch_tiktok", return_value=prof(6_946_900)):
+            s = engine._social_tiktok("capyboiii_7", s, False)
+        self.assertEqual(s["followers"], 6_946_900)  # higher: always taken
+        s["followers_at"] = t - eng.TT_STALE_SECONDS - 1
+        with mock.patch.object(social, "fetch_tiktok", return_value=prof(6_946_000)):
+            s = engine._social_tiktok("capyboiii_7", s, False)
+        self.assertEqual(s["followers"], 6_946_000)  # lower for more than 2 hours: a real drop
+
+        x = {"handle": "sontungmtp777", "followers": 184_514, "user_id": "42", "checked_at": t - 900, "posts_at": 0}
+        with mock.patch.object(social, "fetch_x", side_effect=social.SocialError("FxTwitter trả lỗi HTTP 404")), \
+                mock.patch.object(social, "x_session", return_value={"cookie": "x"}), \
+                mock.patch.object(social, "fetch_x_posts", return_value=[{"id": "9", "likes": 5}]):
+            x = engine._social_x("sontungmtp777", x, False)
+        self.assertEqual((x["followers"], x["checked_at"], x["latest"]), (184_514, t - 900, [{"id": "9", "likes": 5}]))
+        self.assertIn("404", x["_error"])  # shown on the page; the last count stays
+
     def test_apple_chart_page(self):
         from tracker import social
         page = ('<span class="pagetitle">Vietnam Apple Music Top Songs | 03:44 EST | <a href="/charts/">All charts</a>'

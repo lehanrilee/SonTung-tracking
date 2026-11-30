@@ -45,6 +45,7 @@ SOCIAL_NAMES = {"facebook": "Facebook", "instagram": "Instagram", "tiktok": "Tik
 SOCIAL_POSTS = 5                   # the latest posts shown per network
 FB_POSTS_SECONDS = 3600            # Facebook's latest posts (its Page Plugin, headless Chrome): hourly
 TT_POSTS_SECONDS = 2 * 3600        # TikTok's latest videos (one page each, headless Chrome): every 2 hours
+TT_STALE_SECONDS = 2 * 3600        # TikTok answers now and then with an older (lower) cached follower count
 X_POSTS_SECONDS = 3600             # X's latest posts (signed in, one request): hourly
 IG_EMBED_SECONDS = 3600            # Instagram without a login: its public embed, hourly
 IG_RETRY_SECONDS = 3 * 3600        # Instagram refused the login: leave it alone for 3 hours
@@ -885,7 +886,9 @@ class Engine:
             self._status(message="Đang lấy số liệu %s…" % SOCIAL_NAMES[key])
             try:
                 new = getattr(self, "_social_" + key)(handle, dict(old, handle=handle), force)
-                new["error"] = None
+                new["error"] = new.pop("_error", None)
+                if new["error"]:
+                    new["error_at"] = now()
                 self._social_store(key, new)
             except Exception as e:  # optional source: never break tracking
                 new = dict(old, handle=handle, error=str(e)[:200], error_at=now())
@@ -951,8 +954,15 @@ class Engine:
         prof = social.fetch_tiktok(handle)
         # A new video (the count went up) is read right away; otherwise the latest videos every 2 hours.
         new_video = prof["posts"] is not None and s.get("posts") is not None and prof["posts"] > s["posts"]
-        s.update(checked_at=ts, name=prof["name"], followers=prof["followers"], likes=prof["likes"],
-                 posts=prof["posts"], exact=prof["followers"] is not None)
+        # TikTok's servers sometimes answer with an older cached count (a little lower): for 2 hours a lower
+        # reading doesn't replace a higher one; a higher reading always does.
+        followers, kept = prof["followers"], int(s.get("followers_at") or s.get("checked_at") or 0)
+        if followers is not None and (s.get("followers") or 0) > followers and ts - kept < TT_STALE_SECONDS:
+            followers = s["followers"]
+        else:
+            s["followers_at"] = ts
+        s.update(checked_at=ts, name=prof["name"], followers=followers, likes=prof["likes"],
+                 posts=prof["posts"], exact=followers is not None)
         if force or new_video or ts - int(s.get("posts_at") or 0) >= TT_POSTS_SECONDS:
             s["posts_at"] = ts
             try:
@@ -974,9 +984,14 @@ class Engine:
 
     def _social_x(self, handle: str, s: Dict, force: bool) -> Dict:
         ts = now()
-        d = social.fetch_x(handle)  # followers and post count: public, no login
-        s.update(checked_at=ts, name=d["name"], followers=d["followers"], posts=d["posts"], media=d["media"],
-                 exact=d["followers"] is not None, user_id=d.get("user_id") or s.get("user_id"))
+        try:
+            d = social.fetch_x(handle)  # followers and post count: public, no login
+            s.update(checked_at=ts, name=d["name"], followers=d["followers"], posts=d["posts"], media=d["media"],
+                     exact=d["followers"] is not None, user_id=d.get("user_id") or s.get("user_id"))
+        except social.SocialError as e:
+            if not s.get("followers"):
+                raise
+            s["_error"] = str(e)[:200]  # keep the last count; the posts below can still be read
         due = force or (ts - int(s.get("posts_at") or 0) >= X_POSTS_SECONDS and ts >= int(s.get("retry_at") or 0))
         if social.x_session() and s.get("user_id") and due:
             try:
