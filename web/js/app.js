@@ -36,8 +36,11 @@ function ago(ts) {
   if (s < 86400) return `${Math.floor(s / 3600)} giờ trước`;
   return `${Math.floor(s / 86400)} ngày trước`;
 }
-function pct(x, digits = 4) {
-  return isNum(x) ? (x * 100).toFixed(digits).replace(".", ",") + "%" : "—";
+function pct(x, digits = 2) {
+  if (!isNum(x)) return "—";
+  let s = (x * 100).toFixed(digits);
+  if (x < 1 && Number(s) >= 100) s = (100 - 10 ** -digits).toFixed(digits); // never "100%" before the target is reached
+  return s.replace(".", ",") + "%";
 }
 function isoDate(d) {
   if (!d) return "—";
