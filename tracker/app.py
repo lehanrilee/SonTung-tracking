@@ -314,6 +314,9 @@ class App:
                 continue
             pts = self.db.points("so:" + key, "followers")
             followers = d.get("followers")
+            # Only changes are stored: a count read again unchanged still counts as a point (growth 0 so far).
+            if pts and d.get("exact") and followers == pts[-1][1] and int(d.get("checked_at") or 0) > pts[-1][0]:
+                pts = pts + [(int(d["checked_at"]), followers, "check")]
             fields = SOCIAL_INTERACTIONS[key]
             posts = []
             for p in (d.get("latest") or [])[:SOCIAL_POSTS]:

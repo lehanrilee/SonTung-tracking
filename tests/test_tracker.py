@@ -979,6 +979,12 @@ class SocialTest(unittest.TestCase):
         self.assertEqual([p["interactions"] for p in n["latest"]], [10_100, 5_050])
         self.assertAlmostEqual(n["latest"][0]["er"], 0.01)
         self.assertAlmostEqual(n["er"], 0.0075)
+        self.db.record("so:x", "followers", 184_514, t - 3600)  # read again an hour later, unchanged: +0, not N/A
+        st = self.db.get_setting("social_state")
+        st["x"] = {"handle": "sontungmtp777", "followers": 184_514, "exact": True, "checked_at": t, "latest": []}
+        self.db.set_setting("social_state", st)
+        x = {n["key"]: n for n in self.app.social({}, {})["networks"]}["x"]
+        self.assertEqual((x["gain_24h"], x["span_24h"]), (0, 3600))
 
     def test_config_accepts_links_or_names(self):
         from tracker.config import _social
