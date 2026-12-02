@@ -339,6 +339,25 @@ class YouTubeClient:
             "premiere": "premiere" in date_text.lower(),
         }
 
+    def live_count(self, vid: str) -> Optional[Dict]:
+        """The count the watch page shows right now, read from the small update YouTube's own page asks for
+        while it is open (every 30 seconds in a premiere's waiting room, every 5 seconds while it runs):
+        ``kind`` "waiting" (people waiting for the premiere), "watching" (people watching it at the same
+        time) or "views" (once it is over); ``every``: seconds YouTube's page waits before asking again."""
+        r = self.call("updated_metadata", {"videoId": vid})
+        vc = _first(r, "videoViewCountRenderer") or {}
+        shown = _text(vc.get("viewCount"))
+        text = shown.lower()
+        raw = str(vc.get("originalViewCount") or "")
+        n = int(raw) if raw.isdigit() else parse_count(shown)[0]
+        waiting = "wart" in text or "waiting" in text  # German as asked ("259 warten"), English just in case
+        views = "aufruf" in text or "view" in text
+        kind = "waiting" if waiting else "watching" if vc.get("isLive") else "views" if views else None
+        if n is None or kind is None:
+            return None
+        ms = dig(_first(r, "timedContinuationData") or {}, "timeoutMs")
+        return {"kind": kind, "n": n, "every": int(ms) / 1000 if str(ms or "").isdigit() else None}
+
     def api_stats(self, ids: List[str]) -> Dict[str, Dict]:
         """Exact statistics from the official YouTube Data API (needs YOUTUBE_API_KEY).
         Errors never carry the key, the request or Google's message (it names the cloud project)."""
@@ -367,6 +386,8 @@ class YouTubeClient:
                 if live:  # a premiere or a live stream: scheduled, running or over
                     row["upcoming"] = not live.get("actualStartTime")
                     row["live"] = bool(live.get("actualStartTime")) and not live.get("actualEndTime")
+                    if row["live"] and str(live.get("concurrentViewers") or "").isdigit():
+                        row["watching"] = int(live["concurrentViewers"])  # people watching at the same time
                 out[item["id"]] = row
         return out
 

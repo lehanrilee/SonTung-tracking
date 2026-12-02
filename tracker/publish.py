@@ -11,19 +11,23 @@ when PRIVATE_KEY is set, saved encrypted for the owner's private view
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
+import queue
 import shutil
 import subprocess
 import sys
 import threading
 import time
 import traceback
+import urllib.error
+import urllib.request
 from typing import Dict, List, Optional
 
 from . import config as tracking_config
-from . import vault
+from . import ed25519, vault
 from .analytics import per_day_series
 from .app import TEXT_SETTINGS, App
 from .engine import premiere_run_at, premiere_until, watching
@@ -38,6 +42,11 @@ LIVE_SITE_WATCHING = 3 * 60  # people watching the premiere: every 3 minutes, an
 LIVE_SITE_MIN_GAP = 2 * 60   # never two builds less than 2 minutes apart
 LIVE_SITE_MAX = 8            # builds from one run at most
 PUSH_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "push-site.sh")
+# … and every count goes at once to the pages open on the website, through ntfy.sh (free, no account: 250
+# messages a day per IP address), signed with the secret LIVE_SIGN_KEY so the pages only show the tracker's numbers.
+NTFY = "https://ntfy.sh/"
+LIVE_FEED_MAX = 230          # messages from one run at most
+LIVE_FEED_BEAT = 30          # an unchanged count is sent again after 30 seconds (the page sees the feed is alive)
 
 CLOUD_REFRESH_MINUTES = 15
 PUBLIC_ALERT_KINDS = ("milestone", "target", "new_song", "release", "song_milestone",
@@ -142,8 +151,10 @@ def _write_private_page(out: str) -> None:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
 
 
-def export_site(app: App, out: str, private_key: Optional[str] = None, goatcounter: Optional[str] = None) -> int:
-    """Write the website (static files + JSON snapshots of every view) into ``out``."""
+def export_site(app: App, out: str, private_key: Optional[str] = None, goatcounter: Optional[str] = None,
+                live: Optional[Dict] = None) -> int:
+    """Write the website (static files + JSON snapshots of every view) into ``out``. ``live``: where the pages
+    listen for the premiere's live counts (live_config)."""
     s = app.settings()
     main_id = s["main_artist_id"]
     ts = now()
@@ -154,6 +165,8 @@ def export_site(app: App, out: str, private_key: Optional[str] = None, goatcount
         site = {"mode": "static", "refresh_minutes": CLOUD_REFRESH_MINUTES}
         if goatcounter:  # visitor counter of the public website (config "goatcounter": code or count URL)
             site["goatcounter"] = goatcounter if "/" in goatcounter else "https://%s.goatcounter.com/count" % goatcounter
+        if live:
+            site["live"] = live
         f.write("window.ST_CONFIG = %s;\n" % json.dumps(site))
     open(os.path.join(out, ".nojekyll"), "w").close()
     _version_assets(out)
@@ -252,8 +265,8 @@ class LiveSite:
     premiere, the website is exported and pushed every few minutes — the push in the background, so the
     counting every 10 seconds goes on."""
 
-    def __init__(self, app: App, out: str, key: Optional[str], goatcounter: Optional[str]):
-        self.site = (app, out, key, goatcounter)
+    def __init__(self, app: App, out: str, key: Optional[str], goatcounter: Optional[str], live: Optional[Dict] = None):
+        self.site = (app, out, key, goatcounter, live)
         self.at, self.status, self.started, self.count = time.time(), None, False, 0
         self.pushing: Optional[threading.Thread] = None
 
@@ -283,6 +296,87 @@ class LiveSite:
             self.pushing.join(150)
 
 
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def live_seed() -> Optional[bytes]:
+    """The tracker's signing key (secret LIVE_SIGN_KEY: 64 hex digits), None when it is not set."""
+    text = (os.environ.get("LIVE_SIGN_KEY") or "").strip()
+    if not text:
+        return None
+    try:
+        seed = bytes.fromhex(text)
+    except ValueError:
+        seed = b""
+    if len(seed) != 32:
+        print("live: LIVE_SIGN_KEY phải là 64 chữ số hex — bỏ qua số trực tiếp", flush=True)
+        return None
+    return seed
+
+
+def live_config(seed: Optional[bytes]) -> Optional[Dict]:
+    """For the website's config.js: the ntfy.sh topic the pages listen to and the key that checks the signatures."""
+    if not seed:
+        return None
+    pub = ed25519.public_key(seed)
+    return {"topic": "sontung-tracking-live-" + hashlib.sha256(pub).hexdigest()[:12], "key": _b64(pub)}
+
+
+class LiveFeed:
+    """``relay`` callback of Engine.watch_premiere: each new count of the premiere goes at once to the pages open
+    on the website (ntfy.sh), signed, in the background. Unchanged counts are sent again only every 30 seconds;
+    at most LIVE_FEED_MAX messages; if ntfy.sh refuses (its daily limit), the feed stops and the pages keep the
+    website's own updates."""
+
+    def __init__(self, seed: bytes, start: bool = True):
+        self.seed, self.topic = seed, live_config(seed)["topic"]
+        self.last, self.last_at, self.sent, self.off = None, 0.0, 0, False
+        self.queue: "queue.Queue[bytes]" = queue.Queue(maxsize=8)
+        if start:
+            threading.Thread(target=self._send_all, daemon=True).start()
+
+    def __call__(self, vid: str, rec: Dict) -> None:
+        status = rec.get("status")
+        n = rec.get("now") if status == "live" else rec.get("waiting") if status == "scheduled" else rec.get("peak")
+        state = (vid, status, n, rec.get("peak"))
+        if self.off or self.sent >= LIVE_FEED_MAX or (state == self.last and time.time() - self.last_at < LIVE_FEED_BEAT):
+            return
+        body = json.dumps({"v": vid, "s": status, "n": n, "p": rec.get("peak"), "pt": rec.get("peak_at"),
+                           "t": rec.get("checked_at")}, separators=(",", ":"))
+        msg = json.dumps({"m": body, "s": _b64(ed25519.sign(self.seed, body.encode()))}, separators=(",", ":"))
+        try:
+            self.queue.put_nowait(msg.encode())
+        except queue.Full:  # ntfy.sh slow: drop this count, the next one follows in seconds
+            return
+        self.last, self.last_at, self.sent = state, time.time(), self.sent + 1
+
+    def _send_all(self) -> None:
+        while True:
+            self._post(self.queue.get())
+
+    def _post(self, msg: bytes) -> None:
+        if self.off:
+            return
+        req = urllib.request.Request(NTFY + self.topic, data=msg, method="POST", headers={
+            "User-Agent": "SonTung-tracking (github.com/lehanrilee/SonTung-tracking)", "X-Firebase": "no"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                r.read()
+        except urllib.error.HTTPError as e:
+            print("live: ntfy.sh lỗi HTTP %s" % e.code, flush=True)
+            if e.code in (403, 429, 507):
+                self.off = True  # limit reached: stop here, the website keeps updating every few minutes
+        except (urllib.error.URLError, OSError) as e:
+            print("live: ntfy.sh không phản hồi (%s)" % e, flush=True)
+
+    def wait(self, timeout: float = 15) -> None:
+        """Give the last messages a moment to leave before the run goes on."""
+        end = time.time() + timeout
+        while not self.queue.empty() and time.time() < end:
+            time.sleep(0.2)
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Cập nhật số liệu Spotify một lần và dựng website tĩnh (chỉ xem).")
     p.add_argument("--data", default="data", help="thư mục chứa tracker.db")
@@ -304,23 +398,32 @@ def main(argv=None) -> int:
             for r in app.notifier.push("🔔 Thông báo thử", "SƠN TÙNG M-TP's DATA TRACKING đã gửi được thông báo."):
                 print("notify %s: %s %s" % (r["channel"], "OK" if r["ok"] else "LỖI", r["info"]), flush=True)
         key = os.environ.get("PRIVATE_KEY") or None
+        seed = live_seed()
+        live_cfg = live_config(seed)
         if not args.no_update:
             premiere_end = premiere_until(app.settings().get("upcoming"), started)
             if premiere_end:
                 # The release is close: follow the YouTube premiere first (people watching at the same time,
-                # every 10 seconds) until it is over, so it is never cut between two runs. On GitHub Actions
-                # the website shows these counts every few minutes meanwhile.
-                live = LiveSite(app, args.out, key, cfg.get("goatcounter")) if os.environ.get("LIVE_SITE") == "1" \
-                    else None
+                # every 5 seconds) until it is over, so it is never cut between two runs. Meanwhile every count
+                # goes at once to the pages open on the website (LIVE_SIGN_KEY) and, on GitHub Actions, the
+                # website itself is published every few minutes.
+                site = LiveSite(app, args.out, key, cfg.get("goatcounter"), live_cfg) \
+                    if os.environ.get("LIVE_SITE") == "1" else None
+                feed = LiveFeed(seed) if seed else None
+                if feed:
+                    print("live: số trực tiếp qua ntfy.sh/%s" % feed.topic, flush=True)
                 try:
-                    pr = app.engine.watch_premiere(until=premiere_end, publish=live)
+                    pr = app.engine.watch_premiere(until=premiere_end, publish=site, relay=feed)
                     print("premiere: %s%s" % (pr.get("status") or "chưa có",
                                              " — peak %s người xem" % pr["peak"] if pr.get("peak") else ""),
                           flush=True)
                 except Exception:  # whatever happens, this run's numbers are still saved and published
                     traceback.print_exc()
-                if live:
-                    live.wait()
+                if feed:
+                    feed.wait()
+                    print("live: đã gửi %d số%s" % (feed.sent, " (ntfy.sh ngừng nhận)" if feed.off else ""), flush=True)
+                if site:
+                    site.wait()
             app.engine.run_cycle(force=args.full)
             st = app.engine.status
             print("update: %s — %s%s" % (st.get("state"), st.get("message"),
@@ -352,8 +455,8 @@ def main(argv=None) -> int:
             if run_at and os.environ.get("GITHUB_ENV"):
                 with open(os.environ["GITHUB_ENV"], "a") as f:
                     f.write("PREMIERE_RUN_AT=%d\n" % run_at)
-        print("site: %d file dữ liệu → %s%s" % (export_site(app, args.out, key, cfg.get("goatcounter")), args.out,
-                                               " (kèm bản riêng đã mã hoá)" if key else ""), flush=True)
+        print("site: %d file dữ liệu → %s%s" % (export_site(app, args.out, key, cfg.get("goatcounter"), live_cfg),
+                                               args.out, " (kèm bản riêng đã mã hoá)" if key else ""), flush=True)
     finally:
         app.db.close()
     return 0

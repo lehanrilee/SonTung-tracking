@@ -37,7 +37,11 @@ NEW_SONG_SP_MARKS = tuple(range(1_000_000, 100_000_001, 1_000_000))  # Spotify g
 WATCH_LEAD, WATCH_SECONDS = 15 * 60, 6 * 3600  # the new MV's views minute by minute: 15 min before to 6 h after
 PREMIERE_LEAD = 25 * 60            # update runs starting from 25 min before the release follow its premiere first
 PREMIERE_MAX = 20 * 60             # … until it is over, 20 minutes after the start at the latest
-PREMIERE_EVERY = 10                # seconds between counts of the people watching the premiere
+# Counted at the pace YouTube's own watch page asks for the count: people waiting every 30 seconds, people
+# watching every 5 seconds — and every 5 seconds from 1 minute before the start, so it is caught at once.
+PREMIERE_EVERY = 5
+PREMIERE_WAIT_EVERY = 30
+PREMIERE_START_LEAD = 60
 PREMIERE_DONE = ("over", "missed", "none")
 YT_CHART_PLAYLIST = "PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM"  # YouTube Music: Top 100 music videos, global, weekly
 SOCIAL_ORDER = ("facebook", "instagram", "tiktok", "x", "threads")
@@ -608,12 +612,15 @@ class Engine:
         before it starts, people watching at the same time while it runs (with the peak), and once the
         premiere is over whether it was caught ("over"), missed ("missed") or never was one ("none")."""
         rec = dict(self.db.get_setting("premiere", {}) or {})
-        if rec.get("vid") != vid or (res.get("upcoming") and rec.get("status") == "live"):
-            rec = {"vid": vid}  # new video, or its waiting room once taken for a running premiere: start over
+        rel = release_ts(s.get("upcoming"))
+        # New video, or — before the release — its waiting room once taken for a running premiere: start over.
+        if rec.get("vid") != vid or (res.get("upcoming") and rec.get("status") == "live" and (rel is None or ts < rel)):
+            rec = {"vid": vid}
         old = rec.get("status")
         if old in PREMIERE_DONE or not res.get("available", True):
             return rec
-        rel = release_ts(s.get("upcoming"))
+        if res.get("upcoming") and old == "live":
+            return rec  # a stray "waiting" from YouTube once the premiere runs: keep the running record
         if res.get("live") and res.get("watching") is not None:
             n = int(res["watching"])
             rec.update(status="live", now=n, now_at=ts, live_to=ts, count=int(rec.get("count") or 0) + 1)
@@ -1054,13 +1061,46 @@ class Engine:
                                     dedupe="x_login:%s" % date.today().isoformat())
         return s
 
-    def watch_premiere(self, until: float, publish: Optional[Callable[[Dict], None]] = None) -> Dict:
-        """Follow the new MV's YouTube premiere from now until it is over (``until`` at the latest): the people
-        waiting every minute, then — from 5 minutes before the start — the people watching at the same time
-        every 10 seconds, so the peak is caught. ``publish`` gets the record after every count (the website
-        shows it every few minutes: publish.LiveSite). Returns the premiere record."""
+    def _premiere_look(self, vid: str, quick: bool) -> Tuple[Optional[Dict], Optional[float], bool]:
+        """One look at the premiere, as a watch-page result for _premiere_sample, plus the seconds YouTube's own
+        page waits before its next look and whether the small update worked. First that small update (``quick``:
+        it has worked so far); the watch page once the premiere looks over or when the update fails; while it runs,
+        the official API (never blocked) as the last resort for the people watching."""
+        lc = None
+        if quick and hasattr(self.yt, "live_count"):
+            try:
+                lc = self.yt.live_count(vid)
+            except Exception as e:
+                print("premiere: %s" % e, flush=True)
+        base = {"id": vid, "available": True, "views": None}
+        if lc and lc["kind"] == "waiting":
+            return dict(base, upcoming=True, live=False, waiting=lc["n"]), lc.get("every"), True
+        if lc and lc["kind"] == "watching":
+            return dict(base, upcoming=False, live=True, watching=lc["n"]), lc.get("every"), True
+        try:
+            return self.yt.video(vid), None, lc is not None  # "views": the watch page says whether it is over
+        except Exception as e:
+            print("premiere: %s" % e, flush=True)
+        if getattr(self.yt, "api_key", None):
+            try:
+                row = self.yt.api_stats([vid]).get(vid) or {}
+            except Exception as e:
+                print("premiere: %s" % e, flush=True)
+                row = {}
+            if row.get("live") and row.get("watching") is not None:
+                return dict(base, upcoming=False, live=True, watching=row["watching"]), None, lc is not None
+        return None, None, lc is not None
+
+    def watch_premiere(self, until: float, publish: Optional[Callable[[Dict], None]] = None,
+                       relay: Optional[Callable[[str, Dict], None]] = None) -> Dict:
+        """Follow the new MV's YouTube premiere from now until it is over (``until`` at the latest), at the pace
+        YouTube's own watch page asks for the count: the people waiting every 30 seconds, then — from 1 minute
+        before the start — the people watching at the same time every 5 seconds, so the peak is caught.
+        After every count, ``relay`` gets it at once (the website's open pages: publish.LiveFeed) and
+        ``publish`` the whole record (the website itself, every few minutes: publish.LiveSite).
+        Returns the premiere record."""
         rec: Dict = {}
-        last_scan = 0.0
+        last_scan, quick, misses = 0.0, True, 0
         while self.yt:
             t = time.time()
             s = self.settings()
@@ -1077,6 +1117,7 @@ class Engine:
                     print("premiere: %s" % e, flush=True)
                 s = self.settings()
                 vid = (s.get("upcoming") or {}).get("yt_id")
+            every = None
             if not vid:
                 if t < rel - 600 or t > rel + 180:
                     break  # no premiere on the channel: nothing to wait for
@@ -1085,23 +1126,34 @@ class Engine:
                 if done.get("vid") == vid and done.get("status") in PREMIERE_DONE:
                     rec = done
                     break
-                try:
-                    res = self.yt.video(vid)
-                except Exception as e:
-                    print("premiere: %s" % e, flush=True)
-                    res = None
+                res, every, worked = self._premiere_look(vid, quick)
+                misses = 0 if worked else misses + 1
+                if quick and misses >= 3:
+                    quick = False  # the small update keeps failing: the watch page from now on
+                    print("premiere: đọc trang video thay cho bản cập nhật nhỏ", flush=True)
                 if res:
                     rec = self._premiere_sample(vid, res, now(), s)
+                    if rec:  # the website can wait; the counting goes on
+                        try:
+                            if relay:
+                                relay(vid, rec)  # the website's open pages, within a second
+                        except Exception as e:
+                            print("premiere: %s" % e, flush=True)
+                        try:
+                            if publish:
+                                publish(rec)  # the website itself, every few minutes
+                        except Exception as e:
+                            print("premiere: %s" % e, flush=True)
                     if rec.get("status") in PREMIERE_DONE:
                         break
                     if t < rel and res.get("views") is not None and not (res.get("live") or res.get("upcoming")):
                         break  # already public: no premiere to wait for
-                    if publish and rec:
-                        try:
-                            publish(rec)
-                        except Exception as e:  # the website can wait; the counting goes on
-                            print("premiere: %s" % e, flush=True)
-            step = PREMIERE_EVERY if t >= rel - 300 else 60
+            if rec.get("status") == "live":
+                step = max(PREMIERE_EVERY, every or PREMIERE_EVERY)
+            elif t >= rel - PREMIERE_START_LEAD:
+                step = PREMIERE_EVERY
+            else:
+                step = max(PREMIERE_EVERY, min(every or PREMIERE_WAIT_EVERY, PREMIERE_WAIT_EVERY))
             time.sleep(max(0.0, min(t + step, until) - time.time()))
         return rec
 

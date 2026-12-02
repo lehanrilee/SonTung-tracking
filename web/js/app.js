@@ -1342,8 +1342,8 @@ const nsSrc = (parts) => `<div class="src ns-src">Nguồn: ${parts.filter(Boolea
   : `<a href="${esc(p[1])}" target="_blank" rel="noopener">${esc(p[0])} ↗</a>${p[2] ? ` (${p[2]})` : ""}`)).join(" · ")}</div>`;
 const YT_CHANNEL = "https://www.youtube.com/@Sontungmtp";
 // One metric box: the same boxes before and after the release, "N/A" until there is a number.
-const nsKpi = (label, value, note = "", { red = false, faint = true } = {}) =>
-  `<div class="card ${red ? "card-red " : ""}kpi"><small>${label}</small><div class="v num">${value}</div><div class="d${faint ? " faint" : ""}">${note}</div></div>`;
+const nsKpi = (label, value, note = "", { red = false, faint = true, id = "" } = {}) =>
+  `<div ${id ? `id="${id}" ` : ""}class="card ${red ? "card-red " : ""}kpi"><small>${label}</small><div class="v num">${value}</div><div class="d${faint ? " faint" : ""}">${note}</div></div>`;
 const nsMarkList = (d, kind) => (d.marks && d.marks[kind]) || [];
 const tungSpotify = () => spotifyArtist((S.state && S.state.main && S.state.main.id) || "5dfZ5uSmzR7VQK0udbAVpf");
 function nsCountdown(d) {
@@ -1365,12 +1365,12 @@ function nsCountdown(d) {
 }
 // People watching the premiere at the same time (counted every 10 seconds while it runs): the peak.
 function nsPremiere(y) {
-  const p = (y && y.premiere) || {};
-  if (isNum(p.peak)) return nsKpi("Peak công chiếu", fmt(p.peak), `người xem cùng lúc · ${fmtDT(p.peak_at, true)}${p.status === "live" ? " · đang công chiếu" : ""}`);
+  const p = (y && y.premiere) || {}, id = { id: "nsPeakKpi" };
+  if (isNum(p.peak)) return nsKpi("Peak công chiếu", fmt(p.peak), `người xem cùng lúc · ${fmtDT(p.peak_at, true)}${p.status === "live" ? " · đang công chiếu" : ""}`, id);
   return nsKpi("Peak công chiếu", NA, p.status === "none" ? "MV ra mắt không qua công chiếu"
     : p.status === "missed" ? "Không đếm được lúc công chiếu"
     : isNum(p.waiting) ? `<b class="num">${fmt(p.waiting)}</b> người đang chờ · ${fmtDT(p.waiting_at)}`
-    : "Người xem cùng lúc cao nhất khi MV công chiếu");
+    : "Người xem cùng lúc cao nhất khi MV công chiếu", id);
 }
 // The views charts: always drawn — empty frames (N/A) until the MV is out, then filled in (afterNewSong).
 // On phones each chart keeps a readable width and scrolls sideways instead of squeezing its labels.
@@ -1395,10 +1395,10 @@ function nsLiveRow(d, v) {
     : `<div class="ns-lc-off"><b>${NA}</b><span>Bộ đếm bật lúc <b>${fmtDT(rel)}</b>, khi MV công chiếu</span></div>`;
   const live = p.status === "live", after = ["over", "missed", "none"].includes(p.status);
   const head = live ? ["Người xem cùng lúc", p.now, p.now_at] : after ? ["Peak công chiếu", p.peak, p.peak_at] : ["Người đang chờ công chiếu", p.waiting, p.waiting_at];
-  // New counts reach the website every ~15 minutes; from 25 minutes before the premiere the run that follows it
-  // publishes every ~6 minutes, every ~3 minutes once it runs (publish.LiveSite).
+  // Before the premiere new counts reach this card with the website (~15 minutes); from 25 minutes before it they
+  // come live, a second after the app reads YouTube (liveOpen) — the website itself also every ~3–6 minutes.
   const t = nowSec(), lead = fmtDT(rel - 1500).slice(0, 5), day = fmtDate(rel).slice(0, 5);
-  const every = after ? "" : t >= rel ? "~3 phút/lần" : t >= rel - 1500 ? "~6 phút/lần" : "~15 phút/lần";
+  const every = after || t >= rel - 1500 ? "" : "~15 phút/lần";
   return `<div class="grid g2" style="margin-top:18px">
       <div class="card card-red live-subs ns-lc">
         <h3 class="card-title"><i class="live-dot"></i>Lượt xem trực tiếp <span class="faint">nhảy số mỗi 2–3 giây</span></h3>
@@ -1407,13 +1407,14 @@ function nsLiveRow(d, v) {
           "YouTube đôi lúc tạm dừng bộ đếm để kiểm tra lượt xem: số đứng yên rồi nhảy vọt.",
           "Ô “Lượt xem” và các mốc là số app tự đếm trên trang video (mỗi phút trong 6 giờ đầu)."])}
       </div>
-      <div class="card ns-prem">
-        <h3 class="card-title">🎬 Phòng chờ &amp; công chiếu <span class="faint">${head[2] ? `cập nhật ${fmtDT(head[2], true)}${every ? ` · ${every}` : ""}` : ""}</span></h3>
+      <div class="card ns-prem" id="nsPrem">
+        <h3 class="card-title">🎬 Phòng chờ &amp; công chiếu <span class="faint ns-prem-at">${head[2] ? `cập nhật ${fmtDT(head[2], true)}${every ? ` · ${every}` : ""}` : ""}</span></h3>
         <div class="ns-prem-now"><b class="num">${na(head[1])}</b><span>${head[0]}</span></div>
+        <div class="ns-prem-peak faint">${live && isNum(p.peak) ? `Peak <b class="num">${fmt(p.peak)}</b> người xem cùng lúc · ${fmtDT(p.peak_at, true)}` : ""}</div>
         <div class="chart-box sm"><canvas id="nsPremiereChart"></canvas></div>
-        ${nsNotes([`Người đang chờ: số người trong phòng chờ công chiếu trên YouTube. App đếm ~15 phút/lần; từ ${lead} ngày ${day} đếm mỗi phút, từ ${fmtDT(rel - 300).slice(0, 5)} mỗi 10 giây.`,
-          "Người xem cùng lúc: trong lúc công chiếu, app đếm mỗi 10 giây.",
-          `Website hiện số mới ~15 phút/lần; từ ${lead} ngày ${day} ~6 phút/lần, lúc công chiếu ~3 phút/lần. Trang tự tải số mới, không cần tải lại.`])}
+        ${nsNotes([`Từ ${lead} ngày ${day} số ở ô này chạy <b>trực tiếp</b>: app đọc YouTube đúng nhịp trang YouTube tự cập nhật — người đang chờ ~30 giây/lần, người xem cùng lúc ~5 giây/lần — và gửi ngay tới trang này (~1 giây sau). Trước đó: ~15 phút/lần.`,
+          "Người đang chờ: số người trong phòng chờ công chiếu trên YouTube. Người xem cùng lúc: số người xem cùng lúc khi MV công chiếu; peak là số cao nhất.",
+          "Số trực tiếp có chữ ký số của app: trang chỉ hiện số đúng do app gửi."])}
         ${nsSrc([["YouTube", ytWatch(v.id), "trang chờ công chiếu"]])}
       </div>
     </div>`;
@@ -1614,19 +1615,111 @@ async function pageNewSong() {
     <figure class="ns-stage ns-end" aria-hidden="true"><img src="assets/newsong-end.jpg" alt="" loading="lazy"></figure>
   </section>`;
 }
+/* Live counts of the premiere. From 25 minutes before it, the update run reads YouTube at YouTube's own pace
+   (people waiting every 30 seconds, people watching every 5 seconds) and sends each count, signed, through ntfy.sh
+   (publish.LiveFeed). The New Songs page listens only then and shows each count about a second after it was read;
+   the Ed25519 signature (public key in config.js) proves it comes from the app. */
+const LIVE = { es: null, vid: null, key: null, rec: null, pts: { waiting: [], watching: [] }, chart: null, framed: false };
+const PREMIERE_OVER = ["over", "missed", "none"];
+const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+function liveWindow(d) {
+  const y = d && d.youtube, v = y && y.video, p = (y && y.premiere) || {}, t = nowSec();
+  return !!(CFG.live && v && d.release_at && t >= d.release_at - 1500 && t < d.release_at + 1800
+    && !PREMIERE_OVER.includes(p.status) && !(LIVE.rec && LIVE.vid === v.id && PREMIERE_OVER.includes(LIVE.rec.s)));
+}
+async function liveOpen(d) {
+  const vid = d.youtube.video.id;
+  if (LIVE.es && LIVE.vid === vid) return;
+  liveClose();
+  try {
+    LIVE.key = LIVE.key || await crypto.subtle.importKey("raw", b64u(CFG.live.key), { name: "Ed25519" }, false, ["verify"]);
+  } catch (e) {
+    return; // this browser can't check the signatures: the website's own updates only
+  }
+  if (LIVE.vid !== vid) Object.assign(LIVE, { vid, rec: null, pts: { waiting: [], watching: [] } });
+  const since = Math.max(d.release_at - 1800, nowSec() - 3600); // the counts already sent, then the new ones
+  LIVE.es = new EventSource(`https://ntfy.sh/${encodeURIComponent(CFG.live.topic)}/sse?since=${since}`);
+  LIVE.es.onmessage = (e) => liveMessage(e.data);
+}
+function liveClose() {
+  if (LIVE.es) LIVE.es.close();
+  LIVE.es = null;
+}
+async function liveMessage(data) {
+  let r;
+  try {
+    const m = JSON.parse(data);
+    if (m.event !== "message" || !LIVE.key) return;
+    const signed = JSON.parse(m.message);
+    if (!(await crypto.subtle.verify({ name: "Ed25519" }, LIVE.key, b64u(signed.s), new TextEncoder().encode(signed.m)))) return;
+    r = JSON.parse(signed.m);
+  } catch (e) {
+    return; // not a count signed by the app: ignored
+  }
+  if (r.v !== LIVE.vid || !isNum(r.t) || (LIVE.rec && r.t <= LIVE.rec.t)) return;
+  LIVE.rec = r;
+  if (isNum(r.n) && (r.s === "scheduled" || r.s === "live")) LIVE.pts[r.s === "live" ? "watching" : "waiting"].push([r.t, r.n]);
+  if (PREMIERE_OVER.includes(r.s)) liveClose();
+  liveShow();
+}
+// The waiting room and the premiere on one chart: the website's counts plus the live ones received since. Once the
+// premiere runs, it zooms in from 30 minutes before it: the waiting room filling up, then the viewers.
+function premiereSeries(d) {
+  const pp = (d.youtube && d.youtube.premiere_points) || {}, mine = LIVE.vid === (d.youtube.video || {}).id;
+  const merge = (a, b) => {
+    const seen = new Set(a.map((p) => p[0]));
+    return a.concat(mine ? b.filter((p) => !seen.has(p[0])) : []).sort((x, y) => x[0] - y[0]);
+  };
+  const watching = merge(pp.watching || [], LIVE.pts.watching);
+  const waiting = merge(pp.waiting || [], LIVE.pts.waiting).filter((p) => !watching.length || p[0] >= d.release_at - 1800);
+  return [{ name: "Người đang chờ", points: waiting, color: "#8a8a93" },
+    { name: "Người xem cùng lúc", points: watching, color: "#e50914", main: true }];
+}
+// Put the latest live count on the page (the premiere card, the Peak box, the chart) when it is newer than the
+// website's own numbers.
+function liveShow() {
+  const r = LIVE.rec, d = S.nsData, card = $("#nsPrem");
+  if (!r || !d || !card || r.v !== ((d.youtube || {}).video || {}).id) return;
+  const p = d.youtube.premiere || {};
+  if (r.t <= Math.max(p.now_at || 0, p.waiting_at || 0, p.peak_at || 0, p.ended_at || 0)) return;
+  const live = r.s === "live", over = PREMIERE_OVER.includes(r.s);
+  card.querySelector(".ns-prem-now b").textContent = na(r.n);
+  card.querySelector(".ns-prem-now span").textContent = live ? "Người xem cùng lúc" : over ? "Peak công chiếu" : "Người đang chờ công chiếu";
+  card.querySelector(".ns-prem-at").innerHTML = over ? `cập nhật ${fmtDT(r.t, true)}` : `<i class="live-dot"></i>trực tiếp · số lúc ${fmtDT(r.t, true)}`;
+  card.querySelector(".ns-prem-peak").innerHTML = live && isNum(r.p) ? `Peak <b class="num">${fmt(r.p)}</b> người xem cùng lúc · ${fmtDT(r.pt, true)}` : "";
+  const kpi = $("#nsPeakKpi");
+  if (kpi) {
+    kpi.querySelector(".v").textContent = (live || over) && isNum(r.p) ? fmt(r.p) : NA;
+    kpi.querySelector(".d").innerHTML = (live || over) && isNum(r.p) ? `người xem cùng lúc · ${fmtDT(r.pt, true)}${live ? " · đang công chiếu" : ""}`
+      : isNum(r.n) && !over ? `<b class="num">${fmt(r.n)}</b> người đang chờ · ${fmtDT(r.t)}` : kpi.querySelector(".d").innerHTML;
+  }
+  const ch = LIVE.chart, series = premiereSeries(d);
+  if (!ch || !ch.canvas || !ch.canvas.isConnected) return;
+  if (LIVE.framed && series[0].points.length + series[1].points.length >= 2) {
+    S.charts = S.charts.filter((c) => c !== ch); // enough counts for a real chart now: draw it instead of the frame
+    ch.destroy();
+    LIVE.chart = lineChart($("#nsPremiereChart"), series);
+    LIVE.framed = false;
+  } else if (!LIVE.framed) {
+    series.forEach((s, i) => { ch.data.datasets[i].data = s.points.map((p) => ({ x: p[0] * 1000, y: p[1] })); });
+    ch.update("none");
+  }
+}
 function afterNewSong() {
   tickCountdown();
   const d = S.nsData;
   if ($(".ns-lc")) fitLiveCounter();
-  const pp = d && d.youtube && d.youtube.premiere_points, pc = $("#nsPremiereChart");
-  if (pc && pp) {
-    // Once the premiere runs, zoom in from 30 minutes before it: the waiting room filling up, then the viewers.
-    const watching = pp.watching || [], waiting = (pp.waiting || []).filter((p) => !watching.length || p[0] >= d.release_at - 1800);
-    const series = [{ name: "Người đang chờ", points: waiting, color: "#8a8a93" },
-      { name: "Người xem cùng lúc", points: watching, color: "#e50914", main: true }];
-    if (waiting.length + watching.length >= 2) lineChart(pc, series);
-    else lineChart(pc, series.map((x) => ({ ...x, points: [] })), { frame: { min: d.release_at - 6 * 3600, max: d.release_at + 1800, step: 3600, yMax: 10000 } });
+  const pc = $("#nsPremiereChart");
+  LIVE.chart = null;
+  if (pc && d && d.youtube && d.youtube.premiere_points) {
+    const series = premiereSeries(d);
+    LIVE.framed = series[0].points.length + series[1].points.length < 2;
+    LIVE.chart = !LIVE.framed ? lineChart(pc, series)
+      : lineChart(pc, series.map((x) => ({ ...x, points: [] })), { frame: { min: d.release_at - 6 * 3600, max: d.release_at + 1800, step: 3600, yMax: 10000 } });
   }
+  if (liveWindow(d)) liveOpen(d);
+  else liveClose();
+  liveShow();
   if (!d || !$("#nsViews")) return;
   // Before the first numbers the charts are empty frames: the first 24 hours, 24 hourly and 15 daily slots.
   const pts = nsSeries(d), rel = d.release_at;
@@ -2409,6 +2502,7 @@ function route() {
     history.replaceState(null, "", "#/");
   }
   S.page = page;
+  if (page !== "newsong") liveClose(); // the premiere's live counts are only listened to on New Songs
   $$("#tabs a").forEach((a) => a.classList.toggle("active", a.dataset.page === S.page));
   render(false);
   if (window.scrollY > $(".cover").offsetHeight) window.scrollTo({ top: $(".cover").offsetHeight - 2 });

@@ -80,6 +80,8 @@ jobs:
           X_SESSION: ${{ secrets.X_SESSION }}
           # While a run follows a YouTube premiere, it also publishes the website every few minutes.
           LIVE_SITE: "1"
+          # … and sends each count at once to the pages open on the website (ntfy.sh), signed with this key.
+          LIVE_SIGN_KEY: ${{ secrets.LIVE_SIGN_KEY }}
         run: >-
           python3 -m tracker.publish --data data --out site --config config/tracking.json
           ${{ inputs.full && '--full' || '' }} ${{ inputs.test_notify && '--test-notify' || '' }}

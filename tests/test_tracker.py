@@ -680,7 +680,7 @@ class NewSongTest(unittest.TestCase):
         self.assertIn("1.000.000", ms[0][0])
         self.assertIn("31 phút sau khi ra mắt", ms[0][1])
 
-    def test_premiere_peak_every_10_seconds(self):
+    def test_premiere_peak_every_5_seconds(self):
         import http.client
         from unittest import mock
         from tracker import engine as eng
@@ -728,11 +728,11 @@ class NewSongTest(unittest.TestCase):
             self.assertEqual((rec["status"], rec["peak"], rec["peak_at"]), ("over", 50_000, rel + 120))
             self.assertEqual(rec["live_from"], rel)
             self.assertEqual(clock[0], rel + 300)                   # stopped as soon as it was over
-            self.assertEqual(sorted(set(shown)), ["live", "scheduled"])  # every count went to the website too
+            self.assertEqual(sorted(set(shown)), ["live", "over", "scheduled"])  # every count went to the website too
             calls = yt.calls
             engine.watch_premiere(until=rel + 20 * 60)              # the next run: nothing left to follow
             self.assertEqual(yt.calls, calls)
-        self.assertEqual(self.db.get_setting("premiere")["waiting"], 4990)  # last count before the start
+        self.assertEqual(self.db.get_setting("premiere")["waiting"], 4995)  # last count before the start
         pa = [(t, b) for k, t, b in notes.alerts if k == "yt_premiere"]
         self.assertEqual(len(pa), 1)
         self.assertIn("peak 50.000 người xem cùng lúc", pa[0][0])
@@ -764,6 +764,88 @@ class NewSongTest(unittest.TestCase):
             for t in range(1500, 3000, 10):     # running, counted every 10 seconds
                 count(t, "live")
         self.assertEqual(built, [360, 720, 1080, 1440, 1560, 1740, 1920, 2100])
+
+    def test_premiere_live_counts_at_youtubes_pace(self):
+        """With YouTube's small update: people waiting every 30 seconds, every 5 seconds from 1 minute before the
+        start and while it runs; each count goes to the live feed at once; a stray "waiting" once it runs keeps
+        the record; the watch page confirms the end."""
+        from unittest import mock
+        from tracker import engine as eng
+        rel = 1_800_000_000
+        clock, looks, sent = [rel - 600.0], [], []
+
+        class Yt:
+            api_key = None
+
+            def live_count(self, vid):
+                t = clock[0] - rel
+                looks.append(t)
+                if t < 0:
+                    return {"kind": "waiting", "n": int(3000 + t), "every": 30.0}
+                if t == 20:  # YouTube's servers disagree for a moment
+                    return {"kind": "waiting", "n": 2999, "every": 30.0}
+                if t < 200:
+                    return {"kind": "watching", "n": int(40_000 - abs(t - 90) * 10), "every": 5.0}
+                return {"kind": "views", "n": 1_500_000, "every": 5.0}
+
+            def video(self, vid):
+                return {"id": vid, "available": True, "views": 1_500_000, "upcoming": False, "live": False,
+                        "premiere": True}
+
+        up = {"title": "SUPERCAR", "release_at": self.iso(rel), "yt_id": "SUPERCAR_01"}
+        s = dict(DEFAULT_SETTINGS, main_artist_id=ME, upcoming=up)
+        engine = Engine(self.db, sp=None, notifier=mock.Mock(), settings=lambda: s, yt=Yt())
+        with mock.patch.object(eng, "now", lambda: int(clock[0])), \
+                mock.patch.object(eng.time, "time", lambda: clock[0]), \
+                mock.patch.object(eng.time, "sleep", lambda sec: clock.__setitem__(0, clock[0] + sec)):
+            rec = engine.watch_premiere(until=rel + 20 * 60, relay=lambda vid, r: sent.append(r["status"]))
+        self.assertEqual(looks[:3], [-600, -570, -540])                       # YouTube's own 30 seconds
+        at = looks.index(-60)
+        self.assertEqual(looks[at:at + 3], [-60, -55, -50])                    # 5 seconds from 1 minute before
+        self.assertEqual((rec["status"], rec["peak"], rec["peak_at"], rec["live_from"]), ("over", 40_000, rel + 90, rel))
+        self.assertNotIn("scheduled", sent[sent.index("live"):])              # the stray "waiting" changed nothing
+        self.assertEqual(sent[-1], "over")
+
+    def test_live_feed_signed_and_within_ntfy_limits(self):
+        """Each new count is signed; unchanged ones go again only after 30 seconds; at most LIVE_FEED_MAX;
+        ntfy.sh's daily limit stops the feed without stopping the run."""
+        import json
+        from unittest import mock
+        from tracker import ed25519, publish as pub
+        seed, clock = bytes(range(32)), [1000.0]
+        feed = pub.LiveFeed(seed, start=False)
+        rec = {"status": "scheduled", "waiting": 300, "checked_at": 1000}
+        with mock.patch.object(pub.time, "time", lambda: clock[0]):
+            feed("SUPERCAR_01", rec)
+            feed("SUPERCAR_01", rec)                       # unchanged: not sent again…
+            clock[0] += 31
+            feed("SUPERCAR_01", rec)                       # …until 30 seconds later
+            feed("SUPERCAR_01", dict(rec, status="live", now=5000, peak=5000, peak_at=1031, checked_at=1031))
+            feed.sent = pub.LIVE_FEED_MAX
+            feed("SUPERCAR_01", dict(rec, status="live", now=6000, peak=6000, peak_at=1036, checked_at=1036))
+        msgs = [json.loads(feed.queue.get_nowait()) for _ in range(feed.queue.qsize())]
+        self.assertEqual([json.loads(m["m"])["n"] for m in msgs], [300, 300, 5000])
+        self.assertEqual(json.loads(msgs[-1]["m"]), {"v": "SUPERCAR_01", "s": "live", "n": 5000, "p": 5000,
+                                                     "pt": 1031, "t": 1031})
+        self.assertEqual(pub._b64(ed25519.sign(seed, msgs[-1]["m"].encode())), msgs[-1]["s"])
+        self.assertTrue(pub.live_config(seed)["topic"].startswith("sontung-tracking-live-"))
+        limit = pub.urllib.error.HTTPError(pub.NTFY, 429, "Too Many Requests", None, None)
+        with mock.patch.object(pub.urllib.request, "urlopen", side_effect=limit):
+            feed._post(b"{}")
+        self.assertTrue(feed.off)
+
+    def test_ed25519_matches_rfc8032(self):
+        from tracker import ed25519
+        for sk, pk, msg, sig in (
+                ("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+                 "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
+                 "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"),
+                ("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+                 "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72",
+                 "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00")):
+            seed = bytes.fromhex(sk)
+            self.assertEqual(ed25519.public_key(seed).hex(), pk)
+            self.assertEqual(ed25519.sign(seed, bytes.fromhex(msg)).hex(), sig)
 
     def test_waiting_room_read_as_released_is_repaired(self):
         """Before the release a waiting room was once taken for a running premiere and, with the official API's
@@ -844,6 +926,32 @@ class NewSongTest(unittest.TestCase):
             v = client.video("SUPERCAR_01")
         self.assertEqual((v["live"], v["watching"], v["views"], v["premiere"], v["published"]),
                          (False, None, 2_000_000, True, "2026-12-03"))
+
+    def test_live_count_from_youtubes_small_update(self):
+        """The count YouTube's own watch page keeps refreshing — people waiting, watching, or the views — and
+        how long YouTube's page waits before asking again."""
+        import json
+        from unittest import mock
+        from tracker import youtube as yt
+
+        def update(view_count, ms):
+            return 200, json.dumps({"continuation": {"timedContinuationData": {"timeoutMs": ms}}, "actions": [
+                {"updateViewershipAction": {"viewCount": {"videoViewCountRenderer": view_count}}}]})
+        client = yt.YouTubeClient(min_interval=0)
+        for vc, ms, want in (
+                ({"viewCount": {"simpleText": "259 warten"}, "isLive": True, "originalViewCount": "259"}, 30000,
+                 ("waiting", 259, 30.0)),
+                ({"viewCount": {"simpleText": "259 waiting"}, "isLive": True, "originalViewCount": "259"}, 30000,
+                 ("waiting", 259, 30.0)),  # never taken for a running premiere, whatever the language
+                ({"viewCount": {"runs": [{"text": "Aktuell "}, {"text": "10.019"}, {"text": " Zuschauer"}]},
+                  "isLive": True, "originalViewCount": "10019"}, 5000, ("watching", 10019, 5.0)),
+                ({"viewCount": {"simpleText": "1.500.000 Aufrufe"}, "originalViewCount": "1500000"}, 5000,
+                 ("views", 1_500_000, 5.0))):
+            with mock.patch.object(yt, "_request", return_value=update(vc, ms)):
+                r = client.live_count("SUPERCAR_01")
+            self.assertEqual((r["kind"], r["n"], r["every"]), want)
+        with mock.patch.object(yt, "_request", return_value=(200, json.dumps({"actions": []}))):
+            self.assertIsNone(client.live_count("SUPERCAR_01"))  # nothing to read: the watch page takes over
 
     def test_release_marks_first_week_and_campaign_end(self):
         from tracker.util import now

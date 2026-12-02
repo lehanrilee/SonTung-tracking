@@ -31,11 +31,13 @@ GitHub Actions ([`.github/workflows/update.yml`](.github/workflows/update.yml)) 
 
 Lịch của GitHub chạy thất thường (có lúc vài giờ không chạy), nên **mỗi lần chạy tự hẹn lần kế tiếp sau ~15 phút**. Các lần chạy không bị chồng lên nhau: mỗi lúc chỉ có tối đa 1 lần đang chờ, lần mới thay lần cũ.
 
-Quanh giờ ra mắt bài mới (từ 15 phút trước tới 6 giờ sau `upcoming.release_at`), mỗi lần chạy đếm lượt xem MV mới **mỗi phút** tới phút thứ ~12 rồi hẹn lần kế tiếp **ngay lập tức** (`WATCH_RELEASE`), để biết chính xác MV đạt từng mốc sau bao nhiêu phút. Nếu MV **công chiếu** (Premiere), lần chạy bắt đầu trong vòng 25 phút trước giờ ra mắt theo dõi buổi công chiếu trước tiên — đếm số người đang chờ mỗi phút, từ 5 phút trước giờ công chiếu đếm số người xem cùng lúc **mỗi 10 giây** cho tới khi công chiếu xong (tối đa 20 phút sau giờ ra mắt) để có **peak công chiếu** — rồi mới cập nhật như thường (lần chạy đó có thể kéo dài tới ~50 phút). Lần chạy này được hẹn đúng **25 phút trước giờ công chiếu** (`PREMIERE_RUN_AT`), và trong lúc theo dõi vẫn **đăng website giữa chừng** (`LIVE_SITE`, `scripts/push-site.sh`): ~6 phút/lần khi mọi người đang chờ, ngay khi buổi công chiếu bắt đầu rồi ~3 phút/lần (tối đa 8 lần — GitHub Pages cho dựng website khoảng 10 lần/giờ, mỗi lần ~30 giây).
+Quanh giờ ra mắt bài mới (từ 15 phút trước tới 6 giờ sau `upcoming.release_at`), mỗi lần chạy đếm lượt xem MV mới **mỗi phút** tới phút thứ ~12 rồi hẹn lần kế tiếp **ngay lập tức** (`WATCH_RELEASE`), để biết chính xác MV đạt từng mốc sau bao nhiêu phút. Nếu MV **công chiếu** (Premiere), lần chạy bắt đầu trong vòng 25 phút trước giờ ra mắt theo dõi buổi công chiếu trước tiên — đọc YouTube **đúng nhịp trang YouTube tự cập nhật**: số người đang chờ ~30 giây/lần, từ 1 phút trước giờ công chiếu và trong lúc công chiếu số người xem cùng lúc **~5 giây/lần** (bản cập nhật nhỏ `updated_metadata` mà chính trang YouTube hỏi; lỗi thì đọc trang video, rồi YouTube Data API) cho tới khi công chiếu xong (tối đa 20 phút sau giờ ra mắt) để có **peak công chiếu** — rồi mới cập nhật như thường (lần chạy đó có thể kéo dài tới ~50 phút). Lần chạy này được hẹn đúng **25 phút trước giờ công chiếu** (`PREMIERE_RUN_AT`). Trong lúc theo dõi:
+- mỗi số mới được gửi **ngay** tới các trang đang mở website qua [ntfy.sh](https://ntfy.sh) (miễn phí, không cần tài khoản; ~1 giây), kèm **chữ ký số Ed25519** (secret `LIVE_SIGN_KEY`) — trang chỉ hiện số có chữ ký đúng của app, ai gửi số giả lên kênh ntfy đều bị bỏ qua. Số không đổi chỉ gửi lại sau 30 giây; tối đa 230 tin/lần chạy (ntfy.sh cho 250 tin/ngày mỗi địa chỉ IP); ntfy.sh từ chối thì ngừng gửi, website vẫn cập nhật như dưới;
+- website cũng được **đăng giữa chừng** (`LIVE_SITE`, `scripts/push-site.sh`): ~6 phút/lần khi mọi người đang chờ, ngay khi buổi công chiếu bắt đầu rồi ~3 phút/lần (tối đa 8 lần — GitHub Pages cho dựng website khoảng 10 lần/giờ, mỗi lần ~30 giây).
 
 Trên tab New Songs, hàng **Trực tiếp** của YouTube có:
 - **Lượt xem trực tiếp**: bộ đếm của [Livecounts.io](https://livecounts.io/) (khung nhúng chính thức), đọc lượt xem công khai của YouTube mỗi 2–3 giây ngay trong trình duyệt người xem — bật từ giờ ra mắt;
-- **Phòng chờ & công chiếu**: số người đang chờ trong phòng chờ công chiếu (app đếm ~15 phút/lần, mỗi phút từ 25 phút trước giờ công chiếu, mỗi 10 giây từ 5 phút trước), rồi số người xem cùng lúc khi công chiếu (mỗi 10 giây), kèm biểu đồ. Không nhảy số từng giây như ô Lượt xem trực tiếp: website hiện số mới ~15 phút/lần, từ 25 phút trước giờ công chiếu ~6 phút/lần, lúc công chiếu ~3 phút/lần (ghi cạnh giờ cập nhật của ô).
+- **Phòng chờ & công chiếu**: số người đang chờ trong phòng chờ công chiếu, rồi số người xem cùng lúc khi công chiếu và peak, kèm biểu đồ. Từ 25 phút trước giờ công chiếu số chạy **trực tiếp** (ghi "trực tiếp · số lúc …"): người đang chờ ~30 giây/lần, người xem cùng lúc ~5 giây/lần — đúng nhịp trang YouTube tự cập nhật — tới trang ~1 giây sau khi app đọc. Trước đó: ~15 phút/lần theo website. Ô **Peak công chiếu** cũng cập nhật trực tiếp.
 
 Chạy tay: tab **Actions → Cập nhật dữ liệu & website → Run workflow** (có tuỳ chọn *đếm lại toàn bộ* và *gửi thông báo thử*).
 
@@ -72,7 +74,9 @@ Sau đó chỉ cần `https://lehanrilee.github.io/SonTung-tracking/rieng.html` 
 
 ## Khoá YouTube (không hiện ở đâu trên website)
 
-Secret `YOUTUBE_API_KEY` (khoá miễn phí của YouTube Data API v3, tạo tại [Google Cloud Console](https://console.cloud.google.com/apis/credentials)) chỉ dùng trên máy cập nhật của GitHub để lấy **số bình luận đầy đủ của MV trên 1 triệu bình luận** (trang video của YouTube chỉ hiện "1,2 Tr"). Khoá không được ghi vào website, cơ sở dữ liệu hay thông báo lỗi; GitHub cũng tự che mọi secret trong log. Không có khoá, mọi số khác vẫn chính xác như thường.
+Secret `YOUTUBE_API_KEY` (khoá miễn phí của YouTube Data API v3, tạo tại [Google Cloud Console](https://console.cloud.google.com/apis/credentials)) chỉ dùng trên máy cập nhật của GitHub để lấy **số bình luận đầy đủ của MV trên 1 triệu bình luận** (trang video của YouTube chỉ hiện "1,2 Tr"), và số người xem cùng lúc khi công chiếu nếu trang YouTube không đọc được. Khoá không được ghi vào website, cơ sở dữ liệu hay thông báo lỗi; GitHub cũng tự che mọi secret trong log. Không có khoá, mọi số khác vẫn chính xác như thường.
+
+Secret `LIVE_SIGN_KEY` (64 chữ số hex, khoá bí mật Ed25519) ký các số trực tiếp lúc công chiếu; website chỉ chứa khoá công khai tương ứng (trong `config.js`) để kiểm tra chữ ký. Tạo khoá mới: `python3 -c "import secrets; print(secrets.token_hex(32))"` rồi cập nhật secret — lần dựng website kế tiếp tự dùng khoá công khai mới. Không có secret: không có số trực tiếp, website vẫn cập nhật như thường.
 
 ## Đăng nhập Instagram & X (không hiện ở đâu trên website)
 
@@ -115,6 +119,7 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 | Viberate Popularity (Top 10 Việt Nam) | [Viberate](https://www.viberate.com/music-charts/top-artists-from-vietnam/) | 6 giờ/lần |
 | YouTube: lượt xem, lượt thích, bình luận từng MV; subscribers | **YouTube** (trang video công khai; bình luận trên 1 triệu từ YouTube Data API) | ~15 phút/lần; cả kênh 3 giờ/lần |
 | Subscribers trực tiếp (**ước tính**) | [Livecounts.io](https://livecounts.io/youtube-live-subscriber-counter/UClyA28-01x4z60eWQ2kiNbA) (khung nhúng chính thức, chạy trong trình duyệt người xem) | ~5 giây/lần |
+| New Songs: người đang chờ / người xem cùng lúc khi MV công chiếu | **YouTube** (bản cập nhật nhỏ của trang video, app đọc trên máy cập nhật của GitHub) → trang web qua [ntfy.sh](https://ntfy.sh), có chữ ký số | trực tiếp từ 25 phút trước giờ công chiếu: ~30 giây/lần (chờ), ~5 giây/lần (công chiếu) |
 | New Songs: thịnh hành YouTube từng nước, ngày nhiều view nhất, BXH Spotify hằng ngày từng nước | [kworb.net](https://kworb.net/) (trang video YouTube và trang bài hát Spotify) | thịnh hành 1 giờ/lần, còn lại 3 giờ/lần |
 | New Songs: BXH YouTube toàn cầu | [YouTube Music · Top 100 MV toàn cầu](https://music.youtube.com/playlist?list=PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM) (hạng tuần này) + kworb.net (hạng cao nhất, số tuần) | 3 giờ/lần (BXH ra 1 lần/tuần) |
 | Social: Facebook | trang Facebook công khai (follower, "đang nói về trang", số chính xác của bài mới nhất) + [Page Plugin](https://developers.facebook.com/docs/plugins/page-plugin/) chính thức của Facebook (5 bài gần nhất, số đã làm tròn như "71,4K") | ~15 phút/lần; bài đăng 1 giờ/lần |
@@ -167,6 +172,7 @@ tracker/               backend (Python thuần)
   publish.py           cập nhật 1 lần + dựng website tĩnh (bản public)
   config.py            áp dụng config/tracking.json
   vault.py             mã hoá bản riêng và dữ liệu trên nhánh data
+  ed25519.py           chữ ký số cho các số trực tiếp lúc công chiếu
   analytics.py, viberate.py, mmv.py, app.py, web.py, db.py, notifier.py
 web/                   giao diện (HTML/CSS/JS + Chart.js), font trong web/fonts
 .github/workflows/     tự cập nhật & đăng website
