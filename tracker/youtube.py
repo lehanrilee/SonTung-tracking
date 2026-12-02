@@ -315,8 +315,8 @@ class YouTubeClient:
             return {"id": vid, "available": False}
         vc = dig(primary, "viewCount", "videoViewCountRenderer") or {}
         views_text = _text(vc.get("viewCount"))
-        waiting = "wart" in views_text.lower()  # "123 Personen warten": premiere not started yet
-        live = bool(vc.get("isLive"))           # "Aktuell 1.479 Zuschauer": a premiere (or live stream) running
+        waiting = "wart" in views_text.lower()  # "123 warten": premiere not started yet (YouTube marks it isLive too)
+        live = bool(vc.get("isLive")) and not waiting  # "Aktuell 1.479 Zuschauer": a premiere (or live stream) running
         views = parse_count(views_text)[0] if "aufruf" in views_text.lower() else None
         raw = str(vc.get("originalViewCount") or "")
         people = int(raw) if raw.isdigit() and int(raw) > 0 else parse_count(views_text)[0]
@@ -346,7 +346,8 @@ class YouTubeClient:
         if not self.api_key:
             return out
         for i in range(0, len(ids), 50):
-            q = urllib.parse.urlencode({"part": "statistics", "id": ",".join(ids[i:i + 50]), "key": self.api_key})
+            q = urllib.parse.urlencode({"part": "statistics,liveStreamingDetails", "id": ",".join(ids[i:i + 50]),
+                                        "key": self.api_key})
             try:
                 status, text = _request(DATA_API + "?" + q)
             except (urllib.error.URLError, OSError):
@@ -360,8 +361,13 @@ class YouTubeClient:
                                    % (status, " (%s)" % re.sub(r"[^A-Za-z]", "", reason) if reason else ""))
             for item in json.loads(text).get("items") or []:
                 st = item.get("statistics") or {}
-                out[item["id"]] = {k: int(st[f]) for k, f in (("views", "viewCount"), ("likes", "likeCount"),
-                                                              ("comments", "commentCount")) if st.get(f)}
+                row = {k: int(st[f]) for k, f in (("views", "viewCount"), ("likes", "likeCount"),
+                                                  ("comments", "commentCount")) if st.get(f)}
+                live = item.get("liveStreamingDetails") or {}
+                if live:  # a premiere or a live stream: scheduled, running or over
+                    row["upcoming"] = not live.get("actualStartTime")
+                    row["live"] = bool(live.get("actualStartTime")) and not live.get("actualEndTime")
+                out[item["id"]] = row
         return out
 
 

@@ -427,6 +427,8 @@ class Engine:
         keep_case = names + ([up["title"]] if up.get("title") else [])
         hide = {v for v in (video_id(x) for x in conf.get("hide") or []) if v}
         add = [v for v in (video_id(x) for x in conf.get("add") or []) if v]
+        if up.get("yt_fixed") and up.get("yt_id") and up["yt_id"] not in add:
+            add.append(up["yt_id"])  # the new song's video, set in the config: tracked even off the channel
         had_videos = bool(self.db.yt_videos())
         fresh = set()
         for v in listed:
@@ -467,10 +469,12 @@ class Engine:
         for r, res in zip(due, results):
             api = exact.get(r["id"]) or {}
             if res.get("error") and api.get("views") is not None:  # watch page failed: official numbers
+                upcoming = bool(api.get("upcoming"))  # a scheduled premiere: no views yet, whatever the API says
                 res = {"id": r["id"], "available": True, "title": r["title"], "channel_id": r["channel_id"],
-                       "published": r["published"], "views": api["views"], "likes": api.get("likes"),
-                       "comments": api.get("comments"), "comments_exact": api.get("comments") is not None,
-                       "live": False, "upcoming": False}
+                       "published": r["published"], "views": None if upcoming else api["views"],
+                       "likes": api.get("likes"), "comments": api.get("comments"),
+                       "comments_exact": api.get("comments") is not None, "live": bool(api.get("live")),
+                       "upcoming": upcoming, "source": "api"}
             if res.get("error"):
                 failed += 1
                 continue
@@ -528,7 +532,7 @@ class Engine:
         comments, exact = res["comments"], res["comments_exact"]
         if api.get("comments") is not None and not exact:
             comments, exact = api["comments"], True  # "1,2 Mio." on the page: exact number from the Data API
-        fields = dict(views=res["views"] if res["views"] is not None else row["views"],
+        fields = dict(views=None if res["upcoming"] else res["views"] if res["views"] is not None else row["views"],
                       likes=res["likes"] if res["likes"] is not None else row["likes"],
                       comments=comments if comments is not None else row["comments"],
                       comments_exact=1 if exact or comments is None else 0,
@@ -541,13 +545,17 @@ class Engine:
         main_id = s["main_artist_id"]
         up_title = norm_title(up.get("title"))
         campaign = in_campaign(up, ts)
-        if row["kind"] and up_title and campaign and norm_title(row["song"]).startswith(up_title):
+        fixed = up.get("yt_id") if up.get("yt_fixed") else None  # the video set in the config
+        ours = vid == fixed if fixed else bool(row["kind"] and up_title and norm_title(row["song"]).startswith(up_title))
+        if ours and campaign:
             if not row["pinned"]:
                 row["pinned"] = fields["pinned"] = 1
             if up.get("yt_id") != vid:
                 up["yt_id"] = vid
                 self.db.set_setting("upcoming", up)
-            if res["views"] is not None and not res["upcoming"]:
+            rel = release_ts(up)
+            # Numbers from the official API alone (the watch page failed) never announce a release early.
+            if res["views"] is not None and not res["upcoming"] and (res.get("source") != "api" or ts >= (rel or 0)):
                 self.notifier.alert("yt_release", "success", "🚗 %s đã lên YouTube!" % row["song"],
                                     "Bắt đầu đếm view từ %s%s" % (fmt_time(), " — mỗi phút trong 6 giờ đầu"
                                                                   if watching(up, ts) else ""),
@@ -589,8 +597,8 @@ class Engine:
         before it starts, people watching at the same time while it runs (with the peak), and once the
         premiere is over whether it was caught ("over"), missed ("missed") or never was one ("none")."""
         rec = dict(self.db.get_setting("premiere", {}) or {})
-        if rec.get("vid") != vid:
-            rec = {"vid": vid}
+        if rec.get("vid") != vid or (res.get("upcoming") and rec.get("status") == "live"):
+            rec = {"vid": vid}  # new video, or its waiting room once taken for a running premiere: start over
         old = rec.get("status")
         if old in PREMIERE_DONE or not res.get("available", True):
             return rec
@@ -601,10 +609,12 @@ class Engine:
             rec.setdefault("live_from", ts)
             if n > int(rec.get("peak") or -1):
                 rec.update(peak=n, peak_at=ts)
+            self.db.record_bucketed("y:" + vid, "watching", n, ts, PREMIERE_EVERY)
         elif res.get("upcoming"):
             rec["status"] = "scheduled"
             if res.get("waiting") is not None:
                 rec.update(waiting=int(res["waiting"]), waiting_at=ts)
+                self.db.record_bucketed("y:" + vid, "waiting", int(res["waiting"]), ts, 60)
         elif res.get("views") is not None and (old == "live" or (rel is not None and ts >= rel)):
             was = rec.get("live_from") or old == "scheduled" or res.get("premiere")
             rec.update(status="over" if rec.get("live_from") else "missed" if was else "none", ended_at=ts)
@@ -754,6 +764,8 @@ class Engine:
         rel = release_ts(up)
         if rel is not None and now() > rel + NEW_SONG_DAYS * 86400:
             self._end_campaign(up, rel)
+        if rel is not None and now() < rel - WATCH_LEAD:
+            self._undo_early_release(up)
         if rel is None or not rel <= now() <= rel + NEW_SONG_DAYS * 86400:
             return
         data = dict(self.db.get_setting("new_song_data", {}) or {})
@@ -785,6 +797,19 @@ class Engine:
         ids = self.yt.playlist_ids(YT_CHART_PLAYLIST)
         pos = ids.index(vid) + 1 if vid in ids else None
         return {"pos": pos, "best": pos, "size": len(ids)}
+
+    def _undo_early_release(self, up: Dict) -> None:
+        """Before the release, while the new song's video is still a scheduled premiere: no "đã lên YouTube"
+        alert and no view counts can exist yet. Any left by a misread waiting room are removed, so the release
+        is announced and counted from its real start."""
+        vid = up.get("yt_id")
+        row = self.db.yt_video(vid) if vid else None
+        if not row or not row["upcoming"]:
+            return
+        self.db.x("DELETE FROM alerts WHERE dedupe IN (?, ?)", ("yt:release:%s" % vid, "yt:new:%s" % vid))
+        self.db.x("DELETE FROM series WHERE entity=? AND metric='views'", ("y:" + vid,))
+        if row["views"] is not None:
+            self.db.upsert_yt_video(vid, views=None, last_change_at=None)
 
     def _end_campaign(self, up: Dict, rel: int) -> None:
         """15 days after the release the new-song campaign is over: its Spotify track and MV are unpinned

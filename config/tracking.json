@@ -19,7 +19,8 @@
   "upcoming": {
     "title": "SUPERCAR",
     "release_at": "2026-12-03T20:00:00+07:00",
-    "logo": "supercar"
+    "logo": "supercar",
+    "youtube": "https://www.youtube.com/watch?v=KIvToUOc2Tc"
   },
   "goatcounter": "https://sontungdatatracking.goatcounter.com/count",
   "youtube": {

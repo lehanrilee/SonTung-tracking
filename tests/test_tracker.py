@@ -737,6 +737,56 @@ class NewSongTest(unittest.TestCase):
             self.db.set_setting("premiere", {})
             self.assertEqual(engine._premiere_sample("SUPERCAR_01", dict(done, premiere=False), rel + 600, s)["status"], "none")
 
+    def test_waiting_room_read_as_released_is_repaired(self):
+        """Before the release a waiting room was once taken for a running premiere and, with the official API's
+        few views, for a release: the record, the alert and the views are undone; the release is announced once,
+        at the real start."""
+        from unittest import mock
+        from tracker import engine as eng
+        from tracker.util import now
+        t = now()
+        rel, vid = t + 22 * 3600, "SUPERCAR_01"
+        up = {"title": "SUPERCAR", "release_at": self.iso(rel), "yt_id": vid, "yt_fixed": True}
+        self.db.set_setting("upcoming", up)
+        s = self.app.settings()
+
+        class Notes:
+            alerts = []
+
+            def alert(self, kind, level, title, body="", dedupe=None, **k):
+                self.alerts.append(kind)
+                self_db.add_alert(kind, level, title, body, dedupe)
+        self_db = self.db
+        engine = Engine(self.db, sp=None, notifier=Notes(), settings=self.app.settings)
+        self.db.upsert_yt_video(vid, channel_id="UC", title="SUPERCAR | OFFICIAL MUSIC VIDEO", song="SUPERCAR",
+                                kind="mv", tab="videos", active=1, upcoming=0, views=31, pinned=1)
+        self.db.record("y:" + vid, "views", 31, t - 3600)
+        self.db.add_alert("yt_release", "success", "🚗 SUPERCAR đã lên YouTube!", "", "yt:release:" + vid)
+        self.db.set_setting("premiere", {"vid": vid, "status": "live", "peak": 380, "live_from": t - 7200, "count": 6})
+
+        page = {"id": vid, "available": True, "title": "SUPERCAR", "channel_id": "UC", "published": "2026-12-03",
+                "views": None, "likes": 3994, "comments": None, "comments_exact": False, "live": False,
+                "upcoming": True, "watching": None, "waiting": 321, "premiere": True}
+        engine._yt_store(dict(self.db.yt_video(vid)), page, {}, s, t, dict(up), [], [], fresh=False)
+        rec = self.db.get_setting("premiere")
+        self.assertEqual((rec["status"], rec["waiting"], rec.get("peak"), rec.get("live_from")), ("scheduled", 321, None, None))
+        engine._check_new_song(False)
+        self.assertEqual(self.db.q("SELECT COUNT(*) AS n FROM alerts")[0]["n"], 0)
+        self.assertEqual(self.db.points("y:" + vid, "views"), [])
+        self.assertEqual((self.db.yt_video(vid)["views"], self.db.yt_video(vid)["upcoming"]), (None, 1))
+        self.assertEqual([p[1] for p in self.db.points("y:" + vid, "waiting")], [321])
+
+        # The watch page failed and the official API alone says 31 views, nothing about a premiere: no release yet.
+        api = {"id": vid, "available": True, "title": "SUPERCAR", "channel_id": "UC", "published": "2026-12-03",
+               "views": 31, "likes": 3994, "comments": None, "comments_exact": False, "live": False,
+               "upcoming": False, "source": "api"}
+        engine._yt_store(dict(self.db.yt_video(vid)), api, {}, s, t, dict(up), [], [], fresh=False)
+        self.assertNotIn("yt_release", Notes.alerts)
+        with mock.patch.object(eng, "now", return_value=rel + 300):  # the real release, read on the watch page
+            engine._yt_store(dict(self.db.yt_video(vid)), dict(page, views=1_234, upcoming=False, waiting=None),
+                             {}, s, rel + 300, dict(up), [], [], fresh=False)
+        self.assertEqual(Notes.alerts.count("yt_release"), 1)
+
     def test_video_page_of_a_premiere(self):
         import http.client
         import json
@@ -750,8 +800,9 @@ class NewSongTest(unittest.TestCase):
 
         client = yt.YouTubeClient(min_interval=0)
         cut = http.client.IncompleteRead(b"")  # a response cut off half-way: retried, not a crash
-        with mock.patch.object(yt, "_request", side_effect=[cut, (200, page(
-                {"viewCount": {"runs": [{"text": "4.321"}, {"text": " Personen warten"}]}}, "Premiere geplant"))]), \
+        with mock.patch.object(yt, "_request", side_effect=[cut, (200, page(  # YouTube marks the waiting room live
+                {"viewCount": {"runs": [{"text": "4.321"}, {"text": "\xa0warten"}]}, "isLive": True,
+                 "originalViewCount": "4321"}, "Premiere am 03.12.2026"))]), \
                 mock.patch.object(yt.time, "sleep"):
             v = client.video("SUPERCAR_01")
         self.assertEqual((v["upcoming"], v["live"], v["waiting"], v["watching"], v["views"]), (True, False, 4321, None, None))

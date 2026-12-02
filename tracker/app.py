@@ -23,7 +23,7 @@ from .seeds import (DEFAULT_RIVALS, DEFAULT_SETTINGS, MAIN_ARTIST, MAIN_COLOR, R
 from .spotify import SpotifyClient, SpotifyError
 from .util import is_bare_id, norm_title, now
 from .web import ApiError
-from .youtube import YouTubeClient
+from .youtube import YouTubeClient, video_id
 
 NUMERIC_SETTINGS = {
     "refresh_minutes": (5, 1440), "pool_refresh_hours": (6, 168), "viberate_refresh_hours": (1, 168),
@@ -275,6 +275,9 @@ class App:
                 "premiere": {k: pr.get(k) for k in ("status", "peak", "peak_at", "now", "now_at", "waiting",
                                                     "waiting_at", "live_from", "live_to", "count")}
                 if pr.get("vid") == vid else None,
+                # People in the premiere's waiting room, then watching it at the same time (every 10 seconds).
+                "premiere_points": {m: [[p[0], p[1]] for p in self.db.points("y:" + vid, m)]
+                                    for m in ("waiting", "watching")},
                 "trending": trending.get("data"), "trending_at": trending.get("checked_at"),
                 "stats": stats.get("data"), "stats_at": stats.get("checked_at"),
                 "chart": chart.get("data"), "chart_at": chart.get("checked_at"),
@@ -799,6 +802,14 @@ class App:
                     up["yt_id"] = None
                 up.update(title=title, release_at=release_at,
                           logo=re.sub(r"[^a-z0-9-]", "", str((value or {}).get("logo") or "").lower()) or None)
+                link = str((value or {}).get("youtube") or "").strip()
+                if link:  # the video given by the owner (premiere link): followed instead of guessing by title
+                    vid = video_id(link)
+                    if not vid:
+                        raise ApiError(400, "upcoming.youtube: “%s” không phải link/ID video YouTube" % link)
+                    up.update(yt_id=vid, yt_fixed=True)
+                elif up.get("yt_fixed"):
+                    up["yt_fixed"] = False
                 v = up
             else:
                 continue
