@@ -43,7 +43,6 @@ PREMIERE_EVERY = 5
 PREMIERE_WAIT_EVERY = 30
 PREMIERE_START_LEAD = 60
 PREMIERE_DONE = ("over", "missed", "none")
-YT_CHART_PLAYLIST = "PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM"  # YouTube Music: Top 100 music videos, global, weekly
 SOCIAL_ORDER = ("facebook", "instagram", "tiktok", "x", "threads")
 SOCIAL_NAMES = {"facebook": "Facebook", "instagram": "Instagram", "tiktok": "TikTok", "x": "X", "threads": "Threads"}
 SOCIAL_POSTS = 5                   # the latest posts shown per network
@@ -789,7 +788,7 @@ class Engine:
         data = dict(self.db.get_setting("new_song_data", {}) or {})
         jobs = (("yt_trending", up.get("yt_id"), 3600, kworb.fetch_video_trending),
                 ("yt_stats", up.get("yt_id"), 3 * 3600, kworb.fetch_video_stats),
-                ("yt_chart", up.get("yt_id") if self.yt else None, 3 * 3600, self._yt_chart_pos),
+                ("yt_daily", up.get("yt_id"), 3 * 3600, kworb.fetch_daily_chart),
                 ("sp_charts", up.get("track_id"), 3 * 3600, kworb.fetch_track_countries),
                 ("am_charts", up.get("title"), APPLE_SECONDS, self._apple_new_song))
         for key, ref, every, fetch in jobs:
@@ -798,23 +797,20 @@ class Engine:
                 continue
             try:
                 new = fetch(ref)
-                if key == "yt_chart" and old.get("ref") == ref:  # keep the best week seen so far
-                    seen = [p for p in (new.get("pos"), (old.get("data") or {}).get("best")) if p]
-                    new["best"] = min(seen) if seen else None
+                if key == "yt_daily":  # the best place so far on the 24-hour chart, and when it was reached
+                    prev = (old.get("data") or {}) if old.get("ref") == ref else {}
+                    if new.get("pos") and (not prev.get("best") or new["pos"] < prev["best"]):
+                        new.update(best=new["pos"], best_at=new.get("at") or now())
+                    else:
+                        new.update(best=prev.get("best"), best_at=prev.get("best_at"))
                 if key == "am_charts":
                     prev = old.get("data") if old.get("ref") == ref else None
                     new["countries"] = self._apple_best(new["countries"], prev)
                     new["vn_days"] = self._apple_vn_days(new["countries"], prev)
                 data[key] = {"ref": ref, "checked_at": now(), "data": new}
             except Exception as e:  # optional source: never break tracking
-                self.status["last_error"] = "%s: %s" % ("YouTube" if key == "yt_chart" else "kworb", e)
+                self.status["last_error"] = "kworb: %s" % e
         self.db.set_setting("new_song_data", data)
-
-    def _yt_chart_pos(self, vid: str) -> Dict:
-        """The new MV's place on YouTube's weekly global Top 100 music videos (a YouTube Music playlist)."""
-        ids = self.yt.playlist_ids(YT_CHART_PLAYLIST)
-        pos = ids.index(vid) + 1 if vid in ids else None
-        return {"pos": pos, "best": pos, "size": len(ids)}
 
     def _undo_early_release(self, up: Dict) -> None:
         """Before the release, while the new song's video is still a scheduled premiere: no "đã lên YouTube"

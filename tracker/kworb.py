@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html as htmllib
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 
 from .spotify import _http
@@ -91,6 +92,36 @@ def fetch_track_daily(track_id: str) -> List[Tuple[str, int]]:
 # --------------------------------------------------------------- a new release
 VIDEO_URL = "https://kworb.net/youtube/video/%s.html"
 TRENDING_VIDEO_URL = "https://kworb.net/youtube/trending/video/%s.html"
+# The 500 most viewed music videos worldwide in the past 24 hours, remade by kworb a few times a day. YouTube's own
+# daily chart (charts.youtube.com) only answers real browsers (reCAPTCHA), so this is the daily global ranking.
+DAILY_CHART_URL = "https://kworb.net/youtube/"
+try:  # kworb writes the list's time in New York; its label says "EDT" even in winter, so the zone decides
+    from zoneinfo import ZoneInfo
+    _NEW_YORK = ZoneInfo("America/New_York")
+except Exception:  # no time zone data: fall back to the label
+    _NEW_YORK = None
+_US_EASTERN = {"EDT": -4, "EST": -5}
+
+
+def parse_daily_chart(page: str, video_id: str) -> Dict:
+    """A video's place among the most viewed music videos worldwide in the past 24 hours (``pos``, None when it is
+    not on the list), its views in those 24 hours, the list's size and when kworb made it (``at``)."""
+    m = re.search(r"past 24 hours \| (\d{4}-\d\d-\d\d \d\d:\d\d) ([A-Z]{2,4})", page)
+    at = None
+    if m:
+        made = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M")
+        zone = _NEW_YORK or timezone(timedelta(hours=_US_EASTERN.get(m.group(2), -5)))
+        at = int(made.replace(tzinfo=zone).timestamp())
+    rows = re.findall(r'<tr><td>(\d+)</td><td>[^<]*</td><td class="text"><div><a href="(?:video/|https://www\.youtube\.com/'
+                      r'watch\?v=)([A-Za-z0-9_-]{11})[^"]*">[^<]*</a></div></td>\s*<td>([\d,]+)</td>', page)
+    if not rows:
+        raise KworbError("kworb: không đọc được BXH 24 giờ của YouTube")
+    hit = next((r for r in rows if r[1] == video_id), None)
+    return {"pos": int(hit[0]) if hit else None, "views": _num(hit[2]) if hit else None, "size": len(rows), "at": at}
+
+
+def fetch_daily_chart(video_id: str) -> Dict:
+    return parse_daily_chart(_get(DAILY_CHART_URL), video_id)
 
 
 def parse_track_countries(page: str) -> Dict:

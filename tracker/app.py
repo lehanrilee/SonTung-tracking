@@ -265,7 +265,7 @@ class App:
                 i = next(k for k, p in enumerate(pts) if p[0] >= day_end)
                 first24h = {"views": int(round(interpolate(pts, day_end))),
                             "within": 0 if pts[i][0] == day_end else pts[i][0] - pts[i - 1][0]}
-            trending, stats, chart = snap("yt_trending", vid), snap("yt_stats", vid), snap("yt_chart", vid)
+            trending, stats, chart = snap("yt_trending", vid), snap("yt_stats", vid), snap("yt_daily", vid)
             pr = self.db.get_setting("premiere", {}) or {}
             out["youtube"] = {
                 "video": self._yt_view(row, pts, s),
@@ -276,7 +276,7 @@ class App:
                 "premiere": {k: pr.get(k) for k in ("status", "peak", "peak_at", "now", "now_at", "waiting",
                                                     "waiting_at", "live_from", "live_to", "count")}
                 if pr.get("vid") == vid else None,
-                # People in the premiere's waiting room, then watching it at the same time (every 10 seconds).
+                # People in the premiere's waiting room, then watching it at the same time (every 5 seconds).
                 "premiere_points": {m: [[p[0], p[1]] for p in self.db.points("y:" + vid, m)]
                                     for m in ("waiting", "watching")},
                 "trending": trending.get("data"), "trending_at": trending.get("checked_at"),

@@ -552,6 +552,17 @@ class NewSongTest(unittest.TestCase):
         self.assertEqual((st["best_day"], st["likes"], st["chart_peak"], st["chart_weeks"], st["daily"]),
                          ({"views": 6123456, "date": "2026-12-04"}, 480000, 7, 1, [["2026-12-04", 6123456]]))
         self.assertIsNone(kworb.parse_video_stats(None))
+        # The daily global chart: 500 most viewed music videos in the past 24 hours (new entries link to YouTube).
+        # kworb labels the time "EDT" even in winter: it is New York time (10:15 on 2 December = 15:15 UTC).
+        daily = ('<span>Most viewed videos in the past 24 hours | 2026-12-02 10:15 EDT</span><table>'
+                 '<tr> <th></th><th></th><th class="text">Video</th> <th>Views</th> <th>Likes</th> </tr>'
+                 '<tr><td>1</td><td>+16</td><td class="text"><div><a href="video/b68HETiNO98.html">A &#124; B</a></div>'
+                 '</td> <td>18,155,487</td> <td>3,174</td> </tr>'
+                 '<tr><td>2</td><td>NEW</td><td class="text"><div><a href="https://www.youtube.com/watch?v=SUPERCAR_01">'
+                 'SON TUNG M-TP | SUPERCAR</a></div></td> <td>9,876,543</td> <td>812,345</td> </tr></table>')
+        self.assertEqual(kworb.parse_daily_chart(daily, "SUPERCAR_01"),
+                         {"pos": 2, "views": 9_876_543, "size": 2, "at": 1796224500})
+        self.assertEqual(kworb.parse_daily_chart(daily, "OTHER_VIDEO")["pos"], None)
 
     def test_milestone_times(self):
         pts = [(1000, 50_000), (1060, 120_000), (4600, 900_000), (8200, 1_300_000)]
@@ -596,11 +607,7 @@ class NewSongTest(unittest.TestCase):
         from tracker import engine as eng, kworb, social
         from tracker.util import now
 
-        class Yt:
-            ids = ["x%010d" % i for i in range(4)] + ["SUPERCAR_01"]
-
-            def playlist_ids(self, playlist_id):
-                return list(self.ids)
+        daily = {"pos": 5, "views": 9_000_000, "size": 500, "at": 1000}  # SUPERCAR on the 24-hour chart
 
         apple = {"vn": 3, "jp": 5}  # where SUPERCAR stands on each country's Apple Music chart
 
@@ -613,10 +620,10 @@ class NewSongTest(unittest.TestCase):
 
         s = dict(DEFAULT_SETTINGS, upcoming={"title": "SUPERCAR", "release_at": self.iso(now() + 3600),
                                              "yt_id": "SUPERCAR_01", "track_id": "T" * 22})
-        yt = Yt()
-        engine = Engine(self.db, sp=None, notifier=None, settings=lambda: s, yt=yt)
+        engine = Engine(self.db, sp=None, notifier=None, settings=lambda: s, yt=None)
         with mock.patch.object(kworb, "fetch_video_trending", return_value={"overall": [], "music": []}), \
                 mock.patch.object(kworb, "fetch_video_stats", return_value={"chart_peak": 7}), \
+                mock.patch.object(kworb, "fetch_daily_chart", side_effect=lambda vid: dict(daily)), \
                 mock.patch.object(kworb, "fetch_track_countries", return_value={"date": None, "countries": []}), \
                 mock.patch.object(social, "fetch_apple_chart", side_effect=apple_chart), \
                 mock.patch.object(eng, "APPLE_PAUSE", 0):
@@ -625,17 +632,17 @@ class NewSongTest(unittest.TestCase):
             s["upcoming"]["release_at"] = self.iso(now() - 3600)
             engine._check_new_song(False)
             data = self.db.get_setting("new_song_data")
-            self.assertEqual(set(data), {"yt_trending", "yt_stats", "yt_chart", "sp_charts", "am_charts"})
-            self.assertEqual(data["yt_chart"]["data"], {"pos": 5, "best": 5, "size": 5})
+            self.assertEqual(set(data), {"yt_trending", "yt_stats", "yt_daily", "sp_charts", "am_charts"})
+            self.assertEqual(data["yt_daily"]["data"], dict(daily, best=5, best_at=1000))
             am = data["am_charts"]["data"]
             self.assertEqual([(r["code"], r["pos"], r["best"]) for r in am["countries"]], [("vn", 3, 3), ("jp", 5, 5)])
             self.assertEqual((am["checked"], am["of"], am["updated"]), (18, 18, "03:44 EST"))
-            yt.ids = ["y%010d" % i for i in range(7)] + ["SUPERCAR_01"]  # dropped to #8: the best week stays #5
+            daily.update(pos=8, views=7_000_000, at=2000)  # dropped to #8 the next time: the best stays #5
             apple.clear()
             apple["vn"] = 4  # down to #4 in Vietnam, out of Japan's chart: the best positions stay
             engine._check_new_song(True)
             data = self.db.get_setting("new_song_data")
-            self.assertEqual(data["yt_chart"]["data"], {"pos": 8, "best": 5, "size": 8})
+            self.assertEqual(data["yt_daily"]["data"], dict(daily, best=5, best_at=1000))
             self.assertEqual([(r["code"], r["pos"], r["best"]) for r in data["am_charts"]["data"]["countries"]],
                              [("vn", 4, 3), ("jp", None, 5)])
             self.assertEqual(list(data["am_charts"]["data"]["vn_days"].values()), [4])  # the day's latest check
