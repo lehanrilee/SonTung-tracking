@@ -670,6 +670,14 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .ns-page .ns-notes b { color: var(--muted); }
 .ns-notes li + li { margin-top: 2px; }
 .ns-empty { padding: 8px 2px; }
+/* New Songs, live on YouTube: the view counter (Livecounts.io embed) and the premiere's waiting room / viewers */
+.ns-lc .ls-row { min-height: 96px; }
+.ns-lc-off { display: grid; place-items: center; gap: 6px; text-align: center; }
+.ns-lc-off > b { font-size: 26px; font-weight: 800; }
+.ns-lc-off span { font-size: 13px; color: var(--muted); }
+.ns-prem-now { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: -4px 0 10px; }
+.ns-prem-now b { font-size: clamp(26px, 3vw, 34px); font-weight: 800; color: var(--red-2); }
+.ns-prem-now span { color: var(--muted); font-size: 14px; }
 .ns-empty b { display: block; font-size: 20px; font-weight: 800; }
 .ns-empty span { display: block; margin-top: 4px; font-size: 12px; color: var(--faint); }
 .ns-src { font-size: 12px; line-height: 1.6; }

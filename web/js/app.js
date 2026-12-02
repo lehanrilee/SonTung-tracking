@@ -1385,6 +1385,34 @@ const nsViewsCard = (d, watch, updated = "") => `<div class="card" style="margin
     ${nsChart("nsDays", "sm", 1000)}
     ${nsSrc([["YouTube", watch, "app tự đếm lượt xem"]])}
   </div>`;
+// Live on YouTube, side by side: views jumping every 2–3 seconds (Livecounts.io's official embed, from the release on)
+// and the premiere's waiting room, then the people watching it at the same time (counted by the app).
+function nsLiveRow(d, v) {
+  if (!v) return "";
+  const y = d.youtube || {}, p = y.premiere || {}, rel = d.release_at, on = nowSec() >= rel;
+  const lcPage = `https://livecounts.io/youtube-live-view-counter/${encodeURIComponent(v.id)}`;
+  const counter = on ? `<div class="lc-frame" data-keep="lcv:${esc(v.id)}"><span class="lc-wait">Đang tải…</span><iframe src="https://livecounts.io/embed/youtube-live-view-counter/${encodeURIComponent(v.id)}" title="Lượt xem trực tiếp — Livecounts.io" scrolling="no" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe></div>`
+    : `<div class="ns-lc-off"><b>${NA}</b><span>Bộ đếm bật lúc <b>${fmtDT(rel)}</b>, khi MV công chiếu</span></div>`;
+  const live = p.status === "live", after = ["over", "missed", "none"].includes(p.status);
+  const head = live ? ["Người xem cùng lúc", p.now, p.now_at] : after ? ["Peak công chiếu", p.peak, p.peak_at] : ["Người đang chờ công chiếu", p.waiting, p.waiting_at];
+  return `<div class="grid g2" style="margin-top:18px">
+      <div class="card card-red live-subs ns-lc">
+        <h3 class="card-title"><i class="live-dot"></i>Lượt xem trực tiếp <span class="faint">nhảy số mỗi 2–3 giây</span></h3>
+        <div class="ls-row">${counter}</div>
+        ${nsNotes([`Lượt xem công khai trên YouTube, do <a href="${lcPage}" target="_blank" rel="noopener">Livecounts.io ↗</a> đọc liên tục — để xem số chạy trực tiếp.`,
+          "YouTube đôi lúc tạm dừng bộ đếm để kiểm tra lượt xem: số đứng yên rồi nhảy vọt.",
+          "Ô “Lượt xem” và các mốc là số app tự đếm trên trang video (mỗi phút trong 6 giờ đầu)."])}
+      </div>
+      <div class="card ns-prem">
+        <h3 class="card-title">🎬 Phòng chờ &amp; công chiếu <span class="faint">${head[2] ? `cập nhật ${fmtDT(head[2], true)}` : ""}</span></h3>
+        <div class="ns-prem-now"><b class="num">${na(head[1])}</b><span>${head[0]}</span></div>
+        <div class="chart-box sm"><canvas id="nsPremiereChart"></canvas></div>
+        ${nsNotes(["Người đang chờ: số người trong phòng chờ công chiếu trên YouTube — app đếm ~15 phút/lần, mỗi phút từ 25 phút trước giờ công chiếu.",
+          "Người xem cùng lúc: trong lúc công chiếu, app đếm mỗi 10 giây."])}
+        ${nsSrc([["YouTube", ytWatch(v.id), "trang chờ công chiếu"]])}
+      </div>
+    </div>`;
+}
 // Spotify: the same 8 boxes before and after the release. Spotify mostly tells its story in the first 7 days
 // (Peak 24h, best rank, streams), then the milestones go on until the campaign ends (day 15).
 function nsSpotifyKpis(d, sp) {
@@ -1437,7 +1465,7 @@ function nsYoutubeTodo(d) {
     </div>` : ""}
     <div class="grid g4">
       ${nsKpi("Lượt xem", NA, `Trong 1 giờ qua: ${NA}`, { red: true })}
-      ${nsKpi("Lượt thích", NA, `Tỉ lệ người xem bấm thích: ${NA}`)}
+      ${nsKpi("Lượt thích", na(v && v.likes), v && isNum(v.likes) ? "Trên trang chờ công chiếu · số chính xác" : `Tỉ lệ người xem bấm thích: ${NA}`)}
       ${nsKpi("Bình luận", NA, "Số đầy đủ, không làm tròn")}
       ${nsKpi("Mốc kế tiếp", na(marks[0]), "Mốc đầu tiên sau khi ra mắt")}
       ${nsPremiere(y)}
@@ -1447,6 +1475,7 @@ function nsYoutubeTodo(d) {
     </div>
     ${nsSrc([["YouTube", watch, "lượt xem, lượt thích, bình luận, người xem công chiếu"], ["kworb.net", "https://kworb.net/youtube/trending/vn.html", "thịnh hành"],
       ["YouTube Music", YT_CHART_URL, "Top 100 MV toàn cầu"]])}
+    ${nsLiveRow(d, v)}
     <div class="grid g2" style="margin-top:18px">
       ${card(`🏁 Các mốc lượt xem <span class="faint">tính từ ${fmtDT(d.release_at)}</span>`, `<div class="table-wrap"><table><thead><tr><th>Mốc</th><th>Đạt lúc</th><th class="r">Sau khi ra mắt</th></tr></thead>
         <tbody>${nsTodoRows(marks)}</tbody></table></div>`
@@ -1504,6 +1533,7 @@ function nsYoutube(d) {
     </div>
     ${nsSrc([["YouTube", watch, "lượt xem, lượt thích, bình luận, người xem công chiếu"], ["kworb.net", kwTrend, "thịnh hành"], ["kworb.net", kwVideo, "BXH"],
       ["YouTube Music", YT_CHART_URL, "Top 100 MV toàn cầu"]])}
+    ${nsLiveRow(d, v)}
     <div class="grid g2" style="margin-top:18px">
       ${card(`🏁 Các mốc lượt xem <span class="faint">tính từ ${fmtDT(d.release_at)}</span>`, nsMarks(y.milestones, v.views, marks, "lượt xem")
         + nsSrc([["YouTube", watch, "app tự đếm lượt xem: mỗi phút trong 6 giờ đầu, sau đó ~15 phút/lần"]]))}
@@ -1582,6 +1612,16 @@ async function pageNewSong() {
 function afterNewSong() {
   tickCountdown();
   const d = S.nsData;
+  if ($(".ns-lc")) fitLiveCounter();
+  const pp = d && d.youtube && d.youtube.premiere_points, pc = $("#nsPremiereChart");
+  if (pc && pp) {
+    // Once the premiere runs, zoom in from 30 minutes before it: the waiting room filling up, then the viewers.
+    const watching = pp.watching || [], waiting = (pp.waiting || []).filter((p) => !watching.length || p[0] >= d.release_at - 1800);
+    const series = [{ name: "Người đang chờ", points: waiting, color: "#8a8a93" },
+      { name: "Người xem cùng lúc", points: watching, color: "#e50914", main: true }];
+    if (waiting.length + watching.length >= 2) lineChart(pc, series);
+    else lineChart(pc, series.map((x) => ({ ...x, points: [] })), { frame: { min: d.release_at - 6 * 3600, max: d.release_at + 1800, step: 3600, yMax: 10000 } });
+  }
   if (!d || !$("#nsViews")) return;
   // Before the first numbers the charts are empty frames: the first 24 hours, 24 hourly and 15 daily slots.
   const pts = nsSeries(d), rel = d.release_at;

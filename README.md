@@ -33,6 +33,10 @@ Lịch của GitHub chạy thất thường (có lúc vài giờ không chạy),
 
 Quanh giờ ra mắt bài mới (từ 15 phút trước tới 6 giờ sau `upcoming.release_at`), mỗi lần chạy đếm lượt xem MV mới **mỗi phút** tới phút thứ ~12 rồi hẹn lần kế tiếp **ngay lập tức** (`WATCH_RELEASE`), để biết chính xác MV đạt từng mốc sau bao nhiêu phút. Nếu MV **công chiếu** (Premiere), lần chạy bắt đầu trong vòng 25 phút trước giờ ra mắt theo dõi buổi công chiếu trước tiên — đếm số người xem cùng lúc **mỗi 10 giây** cho tới khi công chiếu xong (tối đa 20 phút sau giờ ra mắt) để có **peak công chiếu** — rồi mới cập nhật như thường (lần chạy đó có thể kéo dài tới ~50 phút).
 
+Trên tab New Songs, hàng **Trực tiếp** của YouTube có:
+- **Lượt xem trực tiếp**: bộ đếm của [Livecounts.io](https://livecounts.io/) (khung nhúng chính thức), đọc lượt xem công khai của YouTube mỗi 2–3 giây ngay trong trình duyệt người xem — bật từ giờ ra mắt;
+- **Phòng chờ & công chiếu**: số người đang chờ trong phòng chờ công chiếu (app đếm ~15 phút/lần, mỗi phút từ 25 phút trước giờ công chiếu), rồi số người xem cùng lúc khi công chiếu (mỗi 10 giây), kèm biểu đồ.
+
 Chạy tay: tab **Actions → Cập nhật dữ liệu & website → Run workflow** (có tuỳ chọn *đếm lại toàn bộ* và *gửi thông báo thử*).
 
 ## Thay đổi nội dung theo dõi
@@ -42,7 +46,7 @@ Chỉ chủ repo thay đổi được, bằng cách sửa `config/tracking.json`
 | Mục | Ý nghĩa |
 |---|---|
 | `settings` | mốc thông báo (`milestone_step`, `song_milestone_step`, `new_song_step`; YouTube: `yt_milestone_step`, `yt_new_step`, `yt_subs_step`, `yt_total_step`), mục tiêu (`target`), số nghệ sĩ so sánh (`auto_rival_top`), ngưỡng cảnh báo riêng (`danger_gap`, `potential_gap`)… |
-| `upcoming` | bài sắp phát hành: `title`, `release_at` (giờ Việt Nam, dạng `2026-12-03T20:00:00+07:00`), `logo` (tên logo trong `web/assets/logo-<logo>-white.png` / `-black.png`, VD `supercar`; bỏ trống thì hiện tên bài) |
+| `upcoming` | bài sắp phát hành: `title`, `release_at` (giờ Việt Nam, dạng `2026-12-03T20:00:00+07:00`), `logo` (tên logo trong `web/assets/logo-<logo>-white.png` / `-black.png`, VD `supercar`; bỏ trống thì hiện tên bài), `youtube` (link MV / link công chiếu; bỏ trống thì app tự tìm MV theo tên bài trên kênh) |
 | `youtube` | `channel`: ID kênh (`UC…`); `add`: link MV muốn theo dõi thêm (VD MV đăng ở kênh khác); `hide`: link video không muốn theo dõi |
 | `songs` / `unpin_songs` | link Spotify bài hát/album cần ghim theo dõi / bỏ ghim |
 | `rivals` / `hide_rivals` | link nghệ sĩ luôn đưa vào / bỏ khỏi nhóm so sánh |
