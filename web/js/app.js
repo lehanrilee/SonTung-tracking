@@ -1395,6 +1395,10 @@ function nsLiveRow(d, v) {
     : `<div class="ns-lc-off"><b>${NA}</b><span>Bộ đếm bật lúc <b>${fmtDT(rel)}</b>, khi MV công chiếu</span></div>`;
   const live = p.status === "live", after = ["over", "missed", "none"].includes(p.status);
   const head = live ? ["Người xem cùng lúc", p.now, p.now_at] : after ? ["Peak công chiếu", p.peak, p.peak_at] : ["Người đang chờ công chiếu", p.waiting, p.waiting_at];
+  // New counts reach the website every ~15 minutes; from 25 minutes before the premiere the run that follows it
+  // publishes every ~6 minutes, every ~3 minutes once it runs (publish.LiveSite).
+  const t = nowSec(), lead = fmtDT(rel - 1500).slice(0, 5), day = fmtDate(rel).slice(0, 5);
+  const every = after ? "" : t >= rel ? "~3 phút/lần" : t >= rel - 1500 ? "~6 phút/lần" : "~15 phút/lần";
   return `<div class="grid g2" style="margin-top:18px">
       <div class="card card-red live-subs ns-lc">
         <h3 class="card-title"><i class="live-dot"></i>Lượt xem trực tiếp <span class="faint">nhảy số mỗi 2–3 giây</span></h3>
@@ -1404,11 +1408,12 @@ function nsLiveRow(d, v) {
           "Ô “Lượt xem” và các mốc là số app tự đếm trên trang video (mỗi phút trong 6 giờ đầu)."])}
       </div>
       <div class="card ns-prem">
-        <h3 class="card-title">🎬 Phòng chờ &amp; công chiếu <span class="faint">${head[2] ? `cập nhật ${fmtDT(head[2], true)}` : ""}</span></h3>
+        <h3 class="card-title">🎬 Phòng chờ &amp; công chiếu <span class="faint">${head[2] ? `cập nhật ${fmtDT(head[2], true)}${every ? ` · ${every}` : ""}` : ""}</span></h3>
         <div class="ns-prem-now"><b class="num">${na(head[1])}</b><span>${head[0]}</span></div>
         <div class="chart-box sm"><canvas id="nsPremiereChart"></canvas></div>
-        ${nsNotes(["Người đang chờ: số người trong phòng chờ công chiếu trên YouTube — app đếm ~15 phút/lần, mỗi phút từ 25 phút trước giờ công chiếu.",
-          "Người xem cùng lúc: trong lúc công chiếu, app đếm mỗi 10 giây."])}
+        ${nsNotes([`Người đang chờ: số người trong phòng chờ công chiếu trên YouTube. App đếm ~15 phút/lần; từ ${lead} ngày ${day} đếm mỗi phút, từ ${fmtDT(rel - 300).slice(0, 5)} mỗi 10 giây.`,
+          "Người xem cùng lúc: trong lúc công chiếu, app đếm mỗi 10 giây.",
+          `Website hiện số mới ~15 phút/lần; từ ${lead} ngày ${day} ~6 phút/lần, lúc công chiếu ~3 phút/lần. Trang tự tải số mới, không cần tải lại.`])}
         ${nsSrc([["YouTube", ytWatch(v.id), "trang chờ công chiếu"]])}
       </div>
     </div>`;

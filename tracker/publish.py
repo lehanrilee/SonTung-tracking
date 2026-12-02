@@ -15,7 +15,9 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
+import threading
 import time
 import traceback
 from typing import Dict, List, Optional
@@ -24,11 +26,18 @@ from . import config as tracking_config
 from . import vault
 from .analytics import per_day_series
 from .app import TEXT_SETTINGS, App
-from .engine import premiere_until, watching
+from .engine import premiere_run_at, premiere_until, watching
 from .util import now
 from .web import WEB_ROOT
 
 WATCH_RUN_SECONDS = 12 * 60  # around a release, one update run counts views until 12 minutes in
+# While a run follows a YouTube premiere (up to ~45 minutes), the website gets its counts every few minutes instead
+# of only at the end. GitHub Pages builds the site in ~30 seconds and allows about 10 builds an hour.
+LIVE_SITE_WAITING = 6 * 60   # people waiting: every 6 minutes
+LIVE_SITE_WATCHING = 3 * 60  # people watching the premiere: every 3 minutes, and as soon as it starts
+LIVE_SITE_MIN_GAP = 2 * 60   # never two builds less than 2 minutes apart
+LIVE_SITE_MAX = 8            # builds from one run at most
+PUSH_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "push-site.sh")
 
 CLOUD_REFRESH_MINUTES = 15
 PUBLIC_ALERT_KINDS = ("milestone", "target", "new_song", "release", "song_milestone",
@@ -226,6 +235,54 @@ def export_site(app: App, out: str, private_key: Optional[str] = None, goatcount
     return count
 
 
+def push_site(out: str) -> bool:
+    """Publish the folder ``out`` as the gh-pages branch, as the workflow does (scripts/push-site.sh)."""
+    try:
+        r = subprocess.run(["bash", PUSH_SCRIPT, os.path.abspath(out)], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        print("live site: LỖI %s" % e, flush=True)
+        return False
+    print("live site: %s" % ("đã đăng lúc %s" % time.strftime("%H:%M:%S") if r.returncode == 0
+                             else "LỖI %s" % (r.stderr or r.stdout).strip()[-300:]), flush=True)
+    return r.returncode == 0
+
+
+class LiveSite:
+    """``publish`` callback of Engine.watch_premiere on GitHub Actions (LIVE_SITE=1): while the run follows the
+    premiere, the website is exported and pushed every few minutes — the push in the background, so the
+    counting every 10 seconds goes on."""
+
+    def __init__(self, app: App, out: str, key: Optional[str], goatcounter: Optional[str]):
+        self.site = (app, out, key, goatcounter)
+        self.at, self.status, self.started, self.count = time.time(), None, False, 0
+        self.pushing: Optional[threading.Thread] = None
+
+    def __call__(self, rec: Dict) -> None:
+        status = rec.get("status")
+        if status == "live" and self.status != "live":
+            self.started = True  # the premiere has just begun: on the website right away
+        self.status = status
+        since = time.time() - self.at
+        due = since >= (LIVE_SITE_WATCHING if status == "live" else LIVE_SITE_WAITING)
+        if not (due or (self.started and since >= LIVE_SITE_MIN_GAP)) or self.count >= LIVE_SITE_MAX:
+            return
+        if self.pushing and self.pushing.is_alive():
+            return
+        self.at, self.started, self.count = time.time(), False, self.count + 1
+        try:
+            export_site(*self.site)
+        except Exception:
+            traceback.print_exc()
+            return
+        self.pushing = threading.Thread(target=push_site, args=(self.site[1],), daemon=True)
+        self.pushing.start()
+
+    def wait(self) -> None:
+        """Let the last push finish before the site folder is written again."""
+        if self.pushing:
+            self.pushing.join(150)
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Cập nhật số liệu Spotify một lần và dựng website tĩnh (chỉ xem).")
     p.add_argument("--data", default="data", help="thư mục chứa tracker.db")
@@ -246,18 +303,24 @@ def main(argv=None) -> int:
         if args.test_notify:
             for r in app.notifier.push("🔔 Thông báo thử", "SƠN TÙNG M-TP's DATA TRACKING đã gửi được thông báo."):
                 print("notify %s: %s %s" % (r["channel"], "OK" if r["ok"] else "LỖI", r["info"]), flush=True)
+        key = os.environ.get("PRIVATE_KEY") or None
         if not args.no_update:
             premiere_end = premiere_until(app.settings().get("upcoming"), started)
             if premiere_end:
                 # The release is close: follow the YouTube premiere first (people watching at the same time,
-                # every 10 seconds) until it is over, so it is never cut between two runs.
+                # every 10 seconds) until it is over, so it is never cut between two runs. On GitHub Actions
+                # the website shows these counts every few minutes meanwhile.
+                live = LiveSite(app, args.out, key, cfg.get("goatcounter")) if os.environ.get("LIVE_SITE") == "1" \
+                    else None
                 try:
-                    pr = app.engine.watch_premiere(until=premiere_end)
+                    pr = app.engine.watch_premiere(until=premiere_end, publish=live)
                     print("premiere: %s%s" % (pr.get("status") or "chưa có",
                                              " — peak %s người xem" % pr["peak"] if pr.get("peak") else ""),
                           flush=True)
                 except Exception:  # whatever happens, this run's numbers are still saved and published
                     traceback.print_exc()
+                if live:
+                    live.wait()
             app.engine.run_cycle(force=args.full)
             st = app.engine.status
             print("update: %s — %s%s" % (st.get("state"), st.get("message"),
@@ -282,7 +345,13 @@ def main(argv=None) -> int:
                 if os.environ.get("GITHUB_ENV"):
                     with open(os.environ["GITHUB_ENV"], "a") as f:
                         f.write("WATCH_RELEASE=1\n")
-        key = os.environ.get("PRIVATE_KEY") or None
+            # A premiere coming up and this run did not follow it: the workflow books the run that does for
+            # 25 minutes before (right away if that has passed).
+            run_at = None if premiere_end else premiere_run_at(app.settings().get("upcoming"),
+                                                               app.db.get_setting("premiere", {}), time.time())
+            if run_at and os.environ.get("GITHUB_ENV"):
+                with open(os.environ["GITHUB_ENV"], "a") as f:
+                    f.write("PREMIERE_RUN_AT=%d\n" % run_at)
         print("site: %d file dữ liệu → %s%s" % (export_site(app, args.out, key, cfg.get("goatcounter")), args.out,
                                                " (kèm bản riêng đã mã hoá)" if key else ""), flush=True)
     finally:

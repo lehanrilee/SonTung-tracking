@@ -78,6 +78,8 @@ jobs:
           # Instagram and X: the owner's logins (cookies), so the Social tab gets exact numbers and the latest posts.
           IG_SESSION: ${{ secrets.IG_SESSION }}
           X_SESSION: ${{ secrets.X_SESSION }}
+          # While a run follows a YouTube premiere, it also publishes the website every few minutes.
+          LIVE_SITE: "1"
         run: >-
           python3 -m tracker.publish --data data --out site --config config/tracking.json
           ${{ inputs.full && '--full' || '' }} ${{ inputs.test_notify && '--test-notify' || '' }}
@@ -94,12 +96,7 @@ jobs:
           git push --force origin "$commit:refs/heads/data"
 
       - name: Đăng website (nhánh gh-pages)
-        run: |
-          export GIT_INDEX_FILE="$RUNNER_TEMP/site.index"
-          git -C site --work-tree=. add --all .
-          tree=$(git write-tree)
-          commit=$(git commit-tree "$tree" -m "Website lúc $(date '+%H:%M %d/%m/%Y')")
-          git push --force origin "$commit:refs/heads/gh-pages"
+        run: bash scripts/push-site.sh site
 
       - name: Giữ lịch tự chạy luôn bật
         if: github.event_name == 'schedule'
@@ -119,6 +116,12 @@ jobs:
         run: |
           started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
           wait=$(( 900 - ($(date +%s) - $(date -d "$started" +%s)) ))
+          # A YouTube premiere coming up (PREMIERE_RUN_AT, set by the publish step): the run that follows it
+          # starts 25 minutes before — earlier than usual, or right away if that time has passed.
+          if [ -n "${PREMIERE_RUN_AT:-}" ]; then
+            early=$(( PREMIERE_RUN_AT - $(date +%s) ))
+            if [ "$early" -lt "$wait" ]; then wait=$(( early > 0 ? early : 0 )); fi
+          fi
           # Release window (WATCH_RELEASE set by the publish step): the next run starts right away so the
           # new MV's views keep being counted every minute.
           if [ "${WATCH_RELEASE:-0}" = "1" ]; then wait=0; fi

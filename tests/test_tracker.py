@@ -714,14 +714,21 @@ class NewSongTest(unittest.TestCase):
         self.assertIsNone(eng.premiere_until(up, rel - 26 * 60))    # too early: the next run follows it
         self.assertEqual(eng.premiere_until(up, rel - 25 * 60), rel + 20 * 60)
         self.assertIsNone(eng.premiere_until(up, rel + 20 * 60))
+        # The workflow books the run that follows it for 25 minutes before (right away once that has passed).
+        self.assertEqual(eng.premiere_run_at(up, {}, rel - 86400), rel - 25 * 60)
+        self.assertEqual(eng.premiere_run_at(up, {"vid": "SUPERCAR_01", "status": "scheduled"}, rel - 60), rel - 25 * 60)
+        self.assertIsNone(eng.premiere_run_at(up, {"vid": "SUPERCAR_01", "status": "over"}, rel + 60))
+        self.assertIsNone(eng.premiere_run_at(up, {}, rel + 20 * 60))
         engine = Engine(self.db, sp=None, notifier=notes, settings=lambda: s, yt=yt)
+        shown = []
         with mock.patch.object(eng, "now", lambda: int(clock[0])), \
                 mock.patch.object(eng.time, "time", lambda: clock[0]), \
                 mock.patch.object(eng.time, "sleep", lambda sec: clock.__setitem__(0, clock[0] + sec)):
-            rec = engine.watch_premiere(until=rel + 20 * 60)
+            rec = engine.watch_premiere(until=rel + 20 * 60, publish=lambda r: shown.append(r["status"]))
             self.assertEqual((rec["status"], rec["peak"], rec["peak_at"]), ("over", 50_000, rel + 120))
             self.assertEqual(rec["live_from"], rel)
             self.assertEqual(clock[0], rel + 300)                   # stopped as soon as it was over
+            self.assertEqual(sorted(set(shown)), ["live", "scheduled"])  # every count went to the website too
             calls = yt.calls
             engine.watch_premiere(until=rel + 20 * 60)              # the next run: nothing left to follow
             self.assertEqual(yt.calls, calls)
@@ -736,6 +743,27 @@ class NewSongTest(unittest.TestCase):
             self.assertEqual(engine._premiere_sample("SUPERCAR_01", dict(done, premiere=True), rel + 600, s)["status"], "missed")
             self.db.set_setting("premiere", {})
             self.assertEqual(engine._premiere_sample("SUPERCAR_01", dict(done, premiere=False), rel + 600, s)["status"], "none")
+
+    def test_live_site_while_following_the_premiere(self):
+        """The run that follows the premiere puts its counts on the website every 6 minutes while people wait,
+        right away when it starts, then every 3 minutes — at most 8 site builds."""
+        from unittest import mock
+        from tracker import publish as pub
+        clock, built = [0.0], []
+        with mock.patch.object(pub.time, "time", lambda: clock[0]), \
+                mock.patch.object(pub, "export_site", lambda *a: built.append(int(clock[0]))), \
+                mock.patch.object(pub, "push_site", lambda out: True):
+            live = pub.LiveSite(None, "site", None, None)
+
+            def count(t, status):
+                clock[0] = t
+                live({"status": status})
+                live.wait()
+            for t in range(0, 1500, 60):        # waiting, counted every minute; the premiere starts at 1500
+                count(t, "scheduled")
+            for t in range(1500, 3000, 10):     # running, counted every 10 seconds
+                count(t, "live")
+        self.assertEqual(built, [360, 720, 1080, 1440, 1560, 1740, 1920, 2100])
 
     def test_waiting_room_read_as_released_is_repaired(self):
         """Before the release a waiting room was once taken for a running premiere and, with the official API's

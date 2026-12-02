@@ -85,6 +85,17 @@ def premiere_until(up: Optional[Dict], ts: float) -> Optional[int]:
     return rel + PREMIERE_MAX
 
 
+def premiere_run_at(up: Optional[Dict], rec: Optional[Dict], ts: float) -> Optional[int]:
+    """When the next update run should start at the latest so the release's premiere is followed from 25 minutes
+    before (the workflow books it then, or right away when that time has passed). None: nothing left to follow."""
+    rel, rec = release_ts(up), rec or {}
+    if rel is None or ts >= rel + PREMIERE_MAX:
+        return None
+    if rec.get("status") in PREMIERE_DONE and rec.get("vid") and rec.get("vid") == (up or {}).get("yt_id"):
+        return None
+    return rel - PREMIERE_LEAD
+
+
 def fmt_num(n: Optional[int]) -> str:
     return "—" if n is None else "{:,}".format(int(n)).replace(",", ".")
 
@@ -1043,10 +1054,11 @@ class Engine:
                                     dedupe="x_login:%s" % date.today().isoformat())
         return s
 
-    def watch_premiere(self, until: float) -> Dict:
+    def watch_premiere(self, until: float, publish: Optional[Callable[[Dict], None]] = None) -> Dict:
         """Follow the new MV's YouTube premiere from now until it is over (``until`` at the latest): the people
         waiting every minute, then — from 5 minutes before the start — the people watching at the same time
-        every 10 seconds, so the peak is caught. Returns the premiere record."""
+        every 10 seconds, so the peak is caught. ``publish`` gets the record after every count (the website
+        shows it every few minutes: publish.LiveSite). Returns the premiere record."""
         rec: Dict = {}
         last_scan = 0.0
         while self.yt:
@@ -1084,6 +1096,11 @@ class Engine:
                         break
                     if t < rel and res.get("views") is not None and not (res.get("live") or res.get("upcoming")):
                         break  # already public: no premiere to wait for
+                    if publish and rec:
+                        try:
+                            publish(rec)
+                        except Exception as e:  # the website can wait; the counting goes on
+                            print("premiere: %s" % e, flush=True)
             step = PREMIERE_EVERY if t >= rel - 300 else 60
             time.sleep(max(0.0, min(t + step, until) - time.time()))
         return rec
