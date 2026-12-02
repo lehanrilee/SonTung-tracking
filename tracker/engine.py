@@ -40,8 +40,8 @@ PREMIERE_MAX = 20 * 60             # … until it is over, 20 minutes after the 
 PREMIERE_EVERY = 10                # seconds between counts of the people watching the premiere
 PREMIERE_DONE = ("over", "missed", "none")
 YT_CHART_PLAYLIST = "PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM"  # YouTube Music: Top 100 music videos, global, weekly
-SOCIAL_ORDER = ("facebook", "instagram", "tiktok", "x")
-SOCIAL_NAMES = {"facebook": "Facebook", "instagram": "Instagram", "tiktok": "TikTok", "x": "X"}
+SOCIAL_ORDER = ("facebook", "instagram", "tiktok", "x", "threads")
+SOCIAL_NAMES = {"facebook": "Facebook", "instagram": "Instagram", "tiktok": "TikTok", "x": "X", "threads": "Threads"}
 SOCIAL_POSTS = 5                   # the latest posts shown per network
 FB_POSTS_SECONDS = 3600            # Facebook's latest posts (its Page Plugin, headless Chrome): hourly
 TT_POSTS_SECONDS = 2 * 3600        # TikTok's latest videos (one page each, headless Chrome): every 2 hours
@@ -895,9 +895,9 @@ class Engine:
 
     # ------------------------------------------------------------------ social
     def _check_social(self, force: bool) -> None:
-        """Social tab: the main artist's followers and latest posts on Facebook, Instagram, TikTok and X, and his
-        songs on Apple Music's Vietnam chart. Every source is optional: an error is kept for the page and the
-        last numbers stay."""
+        """Social tab: the main artist's followers and latest posts on Facebook, Instagram, TikTok, X and Threads,
+        and his songs on Apple Music's Vietnam chart. Every source is optional: an error is kept for the page and
+        the last numbers stay."""
         handles = self.settings().get("social") or {}
         state = dict(self.db.get_setting("social_state", {}) or {})
         for key in SOCIAL_ORDER:
@@ -1005,6 +1005,19 @@ class Engine:
                 fresh.append(v or known.get(vid) or {"id": vid, "at": social.tt_video_time(vid), "rounded": True})
                 time.sleep(1)
             s.update(latest=fresh, posts_error=None)
+        return s
+
+    def _social_threads(self, handle: str, s: Dict, force: bool) -> Dict:
+        """Threads' public profile page, every run (one request): exact followers and the latest posts."""
+        ts = now()
+        d = social.fetch_threads(handle)
+        s.update(checked_at=ts, name=d["name"] or s.get("name"), followers=d["followers"],
+                 followers_text=None if d["followers"] is not None else d["followers_text"],
+                 posts=d["posts"], exact=d["followers"] is not None)
+        if d["latest"]:
+            s.update(latest=d["latest"][:SOCIAL_POSTS], posts_at=ts, posts_error=None)
+        else:
+            s["posts_error"] = "Threads không trả về bài đăng"
         return s
 
     def _social_x(self, handle: str, s: Dict, force: bool) -> Dict:

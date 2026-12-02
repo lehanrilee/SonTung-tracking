@@ -35,10 +35,11 @@ NUMERIC_SETTINGS = {
 BOOL_SETTINGS = {"rival_milestones", "notify_macos", "notify_sound"}
 TEXT_SETTINGS = {"telegram_token", "telegram_chat_id", "discord_webhook"}
 SOCIAL_URL = {"facebook": "https://www.facebook.com/%s", "instagram": "https://www.instagram.com/%s/",
-              "tiktok": "https://www.tiktok.com/@%s", "x": "https://x.com/%s"}
+              "tiktok": "https://www.tiktok.com/@%s", "x": "https://x.com/%s", "threads": "https://www.threads.com/@%s"}
 # What counts as an interaction on a post (engagement rate = interactions ÷ followers).
 SOCIAL_INTERACTIONS = {"facebook": ("reactions", "comments", "shares"), "instagram": ("likes", "comments"),
-                       "tiktok": ("likes", "comments", "shares"), "x": ("likes", "reposts", "replies", "quotes")}
+                       "tiktok": ("likes", "comments", "shares"), "x": ("likes", "reposts", "replies", "quotes"),
+                       "threads": ("likes", "replies", "reposts", "quotes", "shares")}
 
 
 def _gain(pts, seconds: int, t: int):

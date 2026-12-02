@@ -610,7 +610,7 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .so-page .c-fb { color: #4c8dff; }
 .so-page .c-ig { color: #ff3d7f; }
 .so-page .c-tt { color: #25f4ee; }
-.so-page .c-x { color: var(--text); }
+.so-page .c-x, .so-page .c-th { color: var(--text); }
 [data-theme="light"] .so-page .c-fb { color: #1265d6; }
 [data-theme="light"] .so-page .c-ig { color: #d4145a; }
 [data-theme="light"] .so-page .c-tt { color: #0a8f8b; }
@@ -632,17 +632,11 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .so-facebook svg { color: #1877f2; }
 .so-instagram svg { color: #ff0069; }
 .so-tiktok svg { color: var(--text); }
-.so-x svg { color: var(--text); }
+.so-x svg, .so-threads svg { color: var(--text); }
 .so-apple svg { color: #fa243c; }
-@media (max-width: 560px) {
-  .so-switch { grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 6px; margin: 26px 0 0; }
-  .so-logo { padding: 12px 2px 9px; gap: 7px; font-size: 10.5px; border-radius: 12px; }
-  .so-logo svg { width: 28px; height: 28px; }
-}
-@media (max-width: 360px) {
-  .so-switch { gap: 5px; }
-  .so-logo { padding: 12px 2px; }
-  .so-logo span { display: none; } /* icons only: the chosen platform's name heads the section below */
+@media (max-width: 560px) { /* phones: 2 rows of 3 logos, names always readable */
+  .so-switch { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 26px 0 0; }
+  .so-logo { padding: 12px 4px 10px; gap: 7px; font-size: 12px; border-radius: 12px; }
   .so-logo svg { width: 28px; height: 28px; }
 }
 /* ER rating: Low · Average · Good · Very good · Excellent */

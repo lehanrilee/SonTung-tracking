@@ -29,6 +29,7 @@ DEFAULT_SETTINGS = {
         "instagram": "sontungmtp",
         "tiktok": "capyboiii_7",
         "x": "sontungmtp777",
+        "threads": "sontungmtp",
     },
     "yt_new_step": 1_000_000,       # new / pinned music videos under 10M views: every +1M
     "yt_subs_step": 1_000_000,      # subscribers: 12M, 13M…

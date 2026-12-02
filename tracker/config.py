@@ -76,11 +76,12 @@ SOCIAL_LINKS = {
     "instagram": r"instagram\.com/([A-Za-z0-9._]+)",
     "tiktok": r"tiktok\.com/@([A-Za-z0-9._]+)",
     "x": r"(?:x|twitter)\.com/([A-Za-z0-9_]+)",
+    "threads": r"threads\.(?:com|net)/@?([A-Za-z0-9._]+)",
 }
 
 
 def _social(raw: Dict) -> Dict:
-    """{"facebook": page link or name, "instagram": …, "tiktok": …, "x": …}; empty = not tracked."""
+    """{"facebook": page link or name, "instagram": …, "tiktok": …, "x": …, "threads": …}; empty = not tracked."""
     out = {}
     for key, pattern in SOCIAL_LINKS.items():
         entry = str((raw or {}).get(key) or "").strip()

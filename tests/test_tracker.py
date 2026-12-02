@@ -1031,6 +1031,27 @@ class SocialTest(unittest.TestCase):
         self.assertEqual((x["followers"], x["checked_at"], x["latest"]), (184_514, t - 900, [{"id": "9", "likes": 5}]))
         self.assertIn("404", x["_error"])  # shown on the page; the last count stays
 
+    def test_threads_profile_page(self):
+        from tracker import social
+
+        def thread(code, at, likes, user="sontungmtp"):
+            post = {"code": code, "taken_at": at, "like_count": likes, "caption": {"text": "Hi"}, "user": {"username": user},
+                    "text_post_app_info": {"direct_reply_count": 247, "repost_count": 373, "quote_count": 33,
+                                           "reshare_count": 69, "pinned_post_info": {"is_pinned_to_profile": False}}}
+            follow_up = {"post": dict(post, code=code + "x", like_count=1)}  # the author's own follow-up: not a post
+            return {"thread_items": [{"post": post}, follow_up]}
+        data = {"user": {"username": "sontungmtp", "full_name": "Sơn Tùng M-TP", "follower_count": 821_238},
+                "edges": [thread("NEW", 200, 2923), thread("REPOST", 150, 9, user="someone"), thread("OLD", 100, 6135)]}
+        page = ('<meta content="821.2K Followers &#x2022; 21 Threads. See the latest conversations." name="description">'
+                '<script type="application/json" data-sjs>%s</script>' % json.dumps(data))
+        d = social.parse_threads(page, "sontungmtp")
+        self.assertEqual((d["followers"], d["posts"], d["name"]), (821_238, 21, "Sơn Tùng M-TP"))
+        self.assertEqual([p["id"] for p in d["latest"]], ["NEW", "OLD"])
+        self.assertEqual((d["latest"][0]["likes"], d["latest"][0]["replies"], d["latest"][0]["shares"]), (2923, 247, 69))
+        self.assertEqual(d["latest"][0]["url"], "https://www.threads.com/@sontungmtp/post/NEW")
+        rounded = social.parse_threads('<meta name="description" content="821.2K Followers • 21 Threads.">', "sontungmtp")
+        self.assertEqual((rounded["followers"], rounded["followers_text"], rounded["latest"]), (None, "821.2K", []))
+
     def test_apple_chart_page(self):
         from tracker import social
         page = ('<span class="pagetitle">Vietnam Apple Music Top Songs | 03:44 EST | <a href="/charts/">All charts</a>'
@@ -1051,7 +1072,7 @@ class SocialTest(unittest.TestCase):
             "handle": "sontungmtp", "followers": 1_010_000, "exact": True, "checked_at": t,
             "latest": [{"id": "A", "likes": 9_000, "comments": 1_100}, {"id": "B", "likes": 4_900, "comments": 150}]}})
         nets = {x["key"]: x for x in self.app.social({}, {})["networks"]}
-        self.assertEqual(list(nets), ["facebook", "instagram", "tiktok", "x"])  # every account, N/A until read
+        self.assertEqual(list(nets), ["facebook", "instagram", "tiktok", "x", "threads"])  # every account, N/A until read
         n = nets["instagram"]
         self.assertEqual((n["key"], n["gain_24h"], n["gain_7d"]), ("instagram", 3_000, 9_000))  # 7 days ago: 1.001.000 (interpolated)
         self.assertEqual([p["interactions"] for p in n["latest"]], [10_100, 5_050])
@@ -1067,8 +1088,10 @@ class SocialTest(unittest.TestCase):
     def test_config_accepts_links_or_names(self):
         from tracker.config import _social
         self.assertEqual(_social({"facebook": "https://www.facebook.com/MTP.Fan", "instagram": "@sontungmtp",
-                                  "tiktok": "https://www.tiktok.com/@capyboiii_7?lang=vi", "x": "https://x.com/sontungmtp777"}),
-                         {"facebook": "MTP.Fan", "instagram": "sontungmtp", "tiktok": "capyboiii_7", "x": "sontungmtp777"})
+                                  "tiktok": "https://www.tiktok.com/@capyboiii_7?lang=vi", "x": "https://x.com/sontungmtp777",
+                                  "threads": "https://www.threads.com/@sontungmtp"}),
+                         {"facebook": "MTP.Fan", "instagram": "sontungmtp", "tiktok": "capyboiii_7", "x": "sontungmtp777",
+                          "threads": "sontungmtp"})
 
 
 class PublishTest(unittest.TestCase):

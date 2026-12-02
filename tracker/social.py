@@ -5,7 +5,8 @@ public pages (no login) — plus Apple Music charts (via kworb.net).
   Page Plugin (the latest posts; Facebook rounds those counts to 0.1K).
 * TikTok: the profile and video pages (headless Chrome only if TikTok answers with its bot check) and the creator
   embed (latest videos): exact followers, likes and videos; each video's numbers are rounded by TikTok.
-* X: the FxTwitter API (exact followers and posts); X only shows recent posts to logged-in users.
+* X: the FxTwitter API (exact followers and posts) and, signed in (X_SESSION), the latest posts.
+* Threads: the public profile page (exact followers, threads and the latest posts' numbers).
 * Instagram: signed in with the owner's Instagram login (the IG_SESSION secret): exact followers, posts and the
   latest posts; without it, Instagram's public profile embed (exact post count, followers rounded by Instagram).
 """
@@ -42,6 +43,7 @@ TT_PROFILE = "https://www.tiktok.com/@%s"
 TT_VIDEO = "https://www.tiktok.com/@%s/video/%s"
 TT_EMBED = "https://www.tiktok.com/embed/@%s"
 X_API = "https://api.fxtwitter.com/%s"
+THREADS_PAGE = "https://www.threads.com/@%s"
 # X's website asks for a profile's posts with this query (as of 11/2026); the feature flags go with it.
 X_TIMELINE = "https://x.com/i/api/graphql/ZFKu1DFS63hgrkLzR3Hsdw/UserOriginalsTimeline"
 X_TIMELINE_FEATURES = {
@@ -501,6 +503,69 @@ def fetch_x_posts(handle: str, user_id: str) -> List[Dict]:
     if status != 200 or not isinstance(data, dict) or not data.get("data"):
         raise SocialError("X đã đổi cách lấy bài đăng (HTTP %s)" % status)
     return parse_x_timeline(data, user_id, handle)
+
+
+# ------------------------------------------------------------------ Threads
+def _dicts(obj):
+    if isinstance(obj, dict):
+        yield obj
+        for v in obj.values():
+            yield from _dicts(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _dicts(v)
+
+
+def parse_threads(page: str, username: str) -> Dict:
+    """Threads' public profile page: exact followers, the number of threads ("821.2K Followers • 21 Threads")
+    and the latest posts it carries for visitors who aren't signed in (4 or so), each with exact likes,
+    replies, reposts, quotes and shares."""
+    desc = ""
+    for tag in re.findall(r"<meta\b[^>]*>", page):
+        if re.search(r'(?:name|property)="(?:og:)?description"', tag):
+            m = re.search(r'content="([^"]*)"', tag)
+            if m:
+                desc = htmllib.unescape(m.group(1))
+                break
+    f_text = re.search(r"([\d.,]+[KMB]?) Followers", desc)
+    p_text = re.search(r"([\d.,]+) Threads", desc)
+    out = {"followers": None, "followers_text": f_text.group(1) if f_text else None, "name": None,
+           "posts": _int(p_text.group(1)) if p_text else None, "latest": []}
+    posts: Dict[str, Dict] = {}
+    for block in re.findall(r'<script type="application/json"[^>]*>(.*?)</script>', page, re.S):
+        if "follower_count" not in block and "thread_items" not in block:
+            continue
+        try:
+            data = json.loads(block)
+        except ValueError:
+            continue
+        for o in _dicts(data):
+            if out["followers"] is None and o.get("username") == username and isinstance(o.get("follower_count"), int):
+                out.update(followers=o["follower_count"], name=o.get("full_name"))
+            items = o.get("thread_items")
+            if not isinstance(items, list) or not items or not isinstance(items[0], dict):
+                continue
+            p = items[0].get("post") or {}  # a thread's first post; the next items are the author's follow-ups
+            tp = p.get("text_post_app_info") or {}
+            if not p.get("code") or (p.get("user") or {}).get("username") != username or p["code"] in posts:
+                continue  # also skips reposts of other accounts' posts
+            posts[p["code"]] = {
+                "id": p["code"], "url": "https://www.threads.com/@%s/post/%s" % (username, p["code"]),
+                "at": p.get("taken_at"), "text": ((p.get("caption") or {}).get("text") or "")[:280],
+                "likes": p.get("like_count"), "replies": tp.get("direct_reply_count"),
+                "reposts": tp.get("repost_count"), "quotes": tp.get("quote_count"), "shares": tp.get("reshare_count"),
+                "pinned": bool((tp.get("pinned_post_info") or {}).get("is_pinned_to_profile")), "rounded": False}
+    if out["followers"] is None and not out["followers_text"]:
+        raise SocialError("Threads không trả về hồ sơ")
+    out["latest"] = sorted(posts.values(), key=lambda x: -(x["at"] or 0))
+    return out
+
+
+def fetch_threads(username: str) -> Dict:
+    status, page = http_get(THREADS_PAGE % username, NAVIGATE)
+    if status != 200:
+        raise SocialError("Threads trả lỗi HTTP %s" % status)
+    return parse_threads(page, username)
 
 
 # ------------------------------------------------------------------ Instagram
