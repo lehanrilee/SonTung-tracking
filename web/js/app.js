@@ -1926,11 +1926,11 @@ function soPosts(n) {
 }
 function soNotes(n) {
   const notes = [];
-  if (n.key === "facebook") notes.push("Facebook làm tròn số của các bài cũ hơn (VD 71,4K) — hiện kèm dấu ≈; bài mới nhất có số chính xác.", "Ngày đăng là gần đúng: Facebook chỉ hiện “2 ngày trước”.", "Danh sách bài cập nhật mỗi giờ.");
+  if (n.key === "facebook") notes.push("Facebook làm tròn số của các bài cũ hơn (VD 71,4K) — hiện kèm dấu ≈; bài mới nhất có số chính xác.", "Ngày đăng là gần đúng: Facebook chỉ hiện “2 ngày trước”.", "Danh sách bài cập nhật mỗi 30 phút; bài mới hiện ngay ở lần cập nhật kế tiếp (~15 phút).");
   if (n.key === "tiktok") notes.push("Lượt xem, lượt thích, chia sẻ: TikTok làm tròn (VD 154,3K) — hiện kèm dấu ≈. Bình luận và lượt lưu là số chính xác.", "Danh sách video cập nhật mỗi 2 giờ; tổng tương tác = lượt thích + bình luận + chia sẻ.");
   if (n.key === "instagram") notes.push(n.source === "embed" ? "Chưa đọc được bằng tài khoản đăng nhập: follower là số Instagram làm tròn." : "Số chính xác, cập nhật ~15 phút/lần; tổng tương tác = lượt thích + bình luận.", "Collab: bài đăng chung với tài khoản khác, có hiện trên trang của Sơn Tùng. Ghim: bài được ghim đầu trang.");
   if (n.key === "threads") notes.push(`Số chính xác, cập nhật ~15 phút/lần${n.latest.length && n.latest.length < 5 ? `; Threads chỉ hiện ${n.latest.length} bài gần nhất cho người xem chưa đăng nhập` : ""}.`, "Tổng tương tác = lượt thích + trả lời + đăng lại + trích dẫn + chia sẻ.");
-  if (n.key === "x") notes.push("Số chính xác; danh sách bài cập nhật mỗi giờ (không tính bài đăng lại và bài trả lời).", "Tổng tương tác = lượt thích + đăng lại + trả lời + trích dẫn. Lượt lưu và lượt xem không tính vào ER.");
+  if (n.key === "x") notes.push("Số chính xác; danh sách bài cập nhật mỗi 30 phút (không tính bài đăng lại và bài trả lời).", "Tổng tương tác = lượt thích + đăng lại + trả lời + trích dẫn. Lượt lưu và lượt xem không tính vào ER.");
   if (n.posts_error && n.latest.length) notes.push("Lần đọc bài đăng gần nhất chưa thành công — đang hiện số của lần trước.");
   notes.push(erScale(n.key));
   return nsNotes(notes.filter(Boolean));
@@ -2018,7 +2018,7 @@ async function pageSocial() {
         "Ngưỡng dành cho tài khoản lớn, hàng trăm nghìn tới hàng triệu follower (tài khoản càng lớn, ER bình thường càng thấp)",
         ...Object.keys(ER_SCALE).map(erScale),
       ]],
-      "5 bài gần nhất: tính theo thời gian đăng (bài ghim cũ hơn không tính). Bài mới: Facebook, X mỗi giờ; TikTok mỗi 2 giờ; Instagram, Threads ~15 phút/lần.",
+      "5 bài gần nhất: tính theo thời gian đăng (bài ghim cũ hơn không tính). Bài mới: Facebook, TikTok, Instagram, Threads hiện ở lần cập nhật kế tiếp (~15 phút); X mỗi 30 phút. Số của từng bài: Facebook, X mỗi 30 phút; TikTok mỗi 2 giờ; Instagram, Threads ~15 phút/lần.",
       "<b>≈</b>: số đã được nền tảng làm tròn. <b>N/A</b>: chưa có số liệu.",
     ])}
   </section>`;

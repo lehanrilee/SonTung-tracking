@@ -48,10 +48,11 @@ PREMIERE_DONE = ("over", "missed", "none")
 SOCIAL_ORDER = ("facebook", "instagram", "tiktok", "x", "threads")
 SOCIAL_NAMES = {"facebook": "Facebook", "instagram": "Instagram", "tiktok": "TikTok", "x": "X", "threads": "Threads"}
 SOCIAL_POSTS = 5                   # the latest posts shown per network
-FB_POSTS_SECONDS = 3600            # Facebook's latest posts (its Page Plugin, headless Chrome): hourly
+FB_POSTS_SECONDS = 30 * 60         # Facebook's latest posts (its Page Plugin, headless Chrome): every 30 minutes,
+FB_NEW_POST_SECONDS = 10 * 60      # … and right away (10 minutes apart at most) when a new post shows on the page
 TT_POSTS_SECONDS = 2 * 3600        # TikTok's latest videos (one page each, headless Chrome): every 2 hours
 TT_STALE_SECONDS = 2 * 3600        # TikTok answers now and then with an older (lower) cached follower count
-X_POSTS_SECONDS = 3600             # X's latest posts (signed in, one request): hourly
+X_POSTS_SECONDS = 30 * 60          # X's latest posts (signed in, one request): every 30 minutes
 IG_EMBED_SECONDS = 3600            # Instagram without a login: its public embed, hourly
 IG_RETRY_SECONDS = 3 * 3600        # Instagram refused the login: leave it alone for 3 hours
 APPLE_SECONDS = 3 * 3600           # Apple Music charts (via kworb) change about once a day
@@ -957,13 +958,19 @@ class Engine:
         page = social.fetch_facebook(handle)
         s.update(checked_at=ts, name=page["name"], followers=page["followers"], talking=page["talking"], exact=True)
         posts = s.get("latest") or []
-        if force or not posts or ts - int(s.get("posts_at") or 0) >= FB_POSTS_SECONDS:
+        since = ts - int(s.get("posts_at") or 0)
+        due, merged = force or not posts or since >= FB_POSTS_SECONDS, False
+        if not due and page.get("latest"):
+            merged = social.merge_fb_latest(posts, page.get("latest"))  # the newest post's exact numbers, every run
+            # The page's newest numbers fit no listed post: most likely a new post — read the list right away.
+            due = not merged and since >= FB_NEW_POST_SECONDS
+        if due:
             try:
                 s.update(latest=social.fetch_facebook_posts(handle, page["name"], page.get("latest")), posts_error=None)
             except Exception as e:
                 s["posts_error"] = str(e)[:200]
             s["posts_at"] = ts
-        elif social.merge_fb_latest(posts, page.get("latest")):  # the newest post's exact numbers, every run
+        elif merged:
             s["latest"] = posts
         return s
 

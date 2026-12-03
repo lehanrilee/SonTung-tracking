@@ -1105,6 +1105,31 @@ class SocialTest(unittest.TestCase):
         self.assertEqual((posts[0]["reactions"], posts[0]["shares"], posts[0]["rounded"]), (71_460, 1_039, False))
         self.assertFalse(social.merge_fb_latest(posts, {"reactions": 120, "comments": 4, "shares": 0}))  # a new post
 
+    def test_new_facebook_post_listed_at_the_next_run(self):
+        """3/12: a new post (22.2K reactions) waited for the hourly list while the newest listed one had 67.5K.
+        Page numbers that fit no listed post now mean a new post: the list is read again right away."""
+        from unittest import mock
+        from tracker import engine as eng, social
+        newest = {"id": "p1", "at": 1, "text": "Cảm xúc", "reactions": 67_507, "comments": 3_130, "shares": 544,
+                  "rounded": False}
+        engine = Engine(self.db, sp=None, notifier=None, settings=lambda: dict(DEFAULT_SETTINGS))
+        reads = []
+
+        def plugin(handle, name, latest):
+            reads.append(latest)
+            return [dict(newest, id="p2", text="Còn 3 tiếng nữa thôi", reactions=22_200, rounded=True), newest]
+
+        for page_latest, expect_read in (({"reactions": 67_600, "comments": 3_131, "shares": 545}, False),  # same post
+                                         ({"reactions": 22_210, "comments": 900, "shares": 283}, True)):   # a new one
+            s = {"latest": [dict(newest)], "posts_at": eng.now() - 20 * 60}  # listed 20 minutes ago
+            page = {"name": "M-TP", "followers": 14_494_903, "talking": 660_000, "latest": page_latest}
+            reads.clear()
+            with mock.patch.object(social, "fetch_facebook", return_value=page), \
+                    mock.patch.object(social, "fetch_facebook_posts", side_effect=plugin):
+                out = engine._social_facebook("MTP.Fan", s, False)
+            self.assertEqual(bool(reads), expect_read)
+            self.assertEqual(out["latest"][0]["text"], "Còn 3 tiếng nữa thôi" if expect_read else "Cảm xúc")
+
     def test_tiktok_pages(self):
         from tracker import social
         data = {"__DEFAULT_SCOPE__": {"webapp.user-detail": {"userInfo": {
