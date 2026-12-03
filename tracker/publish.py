@@ -35,6 +35,9 @@ from .util import now
 from .web import WEB_ROOT
 
 WATCH_RUN_SECONDS = 12 * 60  # around a release, one update run counts views until 12 minutes in
+# The release's first 24 hours (after the first 6): kworb every 5 minutes until ~14 minutes into a run — the next run
+# starts ~15 minutes after this one, so the checks keep a ~5-minute pace from run to run.
+KWORB_RUN_SECONDS = 14 * 60
 # While a run follows a YouTube premiere (up to ~45 minutes), the website gets its counts every few minutes instead
 # of only at the end. GitHub Pages builds the site in ~30 seconds and allows about 10 builds an hour.
 LIVE_SITE_WAITING = 6 * 60   # people waiting: every 6 minutes
@@ -470,7 +473,7 @@ def main(argv=None) -> int:
                         f.write("WATCH_RELEASE=1\n")
             elif first_day(up):
                 try:
-                    checks = app.engine.watch_kworb(until=started + WATCH_RUN_SECONDS,
+                    checks = app.engine.watch_kworb(until=started + KWORB_RUN_SECONDS,
                                                     publish=ranks.changed if ranks else None)
                     print("kworb: kiểm tra thịnh hành & BXH 24 giờ %d lần (mỗi 5 phút)" % checks, flush=True)
                 except Exception:
