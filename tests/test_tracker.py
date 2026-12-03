@@ -621,6 +621,24 @@ class NewSongTest(unittest.TestCase):
                          {"pos": 2, "views": 9_876_543, "size": 2, "at": 1796224500})
         self.assertEqual(kworb.parse_daily_chart(daily, "OTHER_VIDEO")["pos"], None)
 
+    def test_kworb_reads_a_page_again_only_when_changed(self):
+        """Within a run kworb is asked whether a page changed (If-Modified-Since): "304" keeps the copy already
+        read. The page's Last-Modified is when kworb made the trending lists."""
+        from unittest import mock
+        from tracker import kworb
+        lm = "Thu, 03 Dec 2026 18:10:19 GMT"
+        sent, replies = [], [(200, self.TRENDING, {"last-modified": lm}), (304, "", {}), (404, "", {})]
+
+        def http(url, headers, data=None, timeout=None):
+            sent.append(headers.get("If-Modified-Since"))
+            return replies.pop(0)
+        with mock.patch.object(kworb, "_http", side_effect=http), mock.patch.dict(kworb._COPIES, clear=True):
+            first = kworb.fetch_video_trending("SUPERCAR_01")
+            self.assertEqual(([x["code"] for x in first["overall"]], first["at"]), (["vn", "kh"], 1796321419))
+            self.assertEqual(kworb.fetch_video_trending("SUPERCAR_01"), first)      # 304: unchanged
+            self.assertEqual(kworb.fetch_video_trending("SUPERCAR_01"), {"overall": [], "music": [], "at": None})
+        self.assertEqual(sent, [None, lm, lm])
+
     def test_milestone_times(self):
         pts = [(1000, 50_000), (1060, 120_000), (4600, 900_000), (8200, 1_300_000)]
         ms = {m["mark"]: m for m in analytics.milestone_times(pts, 940, [10_000, 100_000, 1_000_000, 5_000_000])}
@@ -733,7 +751,8 @@ class NewSongTest(unittest.TestCase):
         engine = Engine(self.db, sp=None, notifier=notes, settings=lambda: s, yt=Yt())
         with mock.patch.object(eng, "now", lambda: int(clock[0])), \
                 mock.patch.object(eng.time, "time", lambda: clock[0]), \
-                mock.patch.object(eng.time, "sleep", lambda sec: clock.__setitem__(0, clock[0] + sec)):
+                mock.patch.object(eng.time, "sleep", lambda sec: clock.__setitem__(0, clock[0] + sec)), \
+                mock.patch.object(eng.Engine, "_kworb_now", lambda *a, **k: 0):
             taken = engine.watch_release(until=clock[0] + 5 * 60)
         self.assertEqual(taken, 5)
         self.assertEqual([v for _, v, _ in self.db.points("y:SUPERCAR_01", "views")],
@@ -743,6 +762,53 @@ class NewSongTest(unittest.TestCase):
         self.assertEqual(len(ms), 1)                               # 1M — 2M is not a mark of the new MV
         self.assertIn("1.000.000", ms[0][0])
         self.assertIn("31 phút sau khi ra mắt", ms[0][1])
+
+    def test_kworb_every_5_minutes_in_the_first_day(self):
+        """The release's first 24 hours: kworb's trending ranks and 24-hour chart every 5 minutes — within the
+        views loop of the first 6 hours, then in each run's idle time — and the website published as soon as
+        they change, unless the run's own update follows within 3 minutes. Then hourly again."""
+        from unittest import mock
+        from tracker import engine as eng, kworb
+        rel = 1_800_000_000
+        clock, asked, shown = [rel + 30 * 60.0], [], []
+
+        def trending(vid):
+            t = int(clock[0] - rel)
+            asked.append(t)
+            return {"overall": [{"code": "vn", "country": "Vietnam", "pos": 1 if t < 2200 else 2 if t < 25500 else 3}],
+                    "music": [], "at": None}
+
+        def publish():
+            shown.append(int(clock[0] - rel))
+            return True
+
+        class Yt:
+            def video(self, vid):
+                return {"id": vid, "views": 1_000_000, "upcoming": False}
+
+        s = dict(DEFAULT_SETTINGS, main_artist_id=ME,
+                 upcoming={"title": "SUPERCAR", "release_at": self.iso(rel), "yt_id": "SUPERCAR_01"})
+        self.db.upsert_yt_video("SUPERCAR_01", title="SUPERCAR MV", song="SUPERCAR", kind="mv", tab="videos", pinned=1)
+        engine = Engine(self.db, sp=None, notifier=None, settings=lambda: s, yt=Yt())
+        with mock.patch.object(eng, "now", lambda: int(clock[0])), \
+                mock.patch.object(eng.time, "time", lambda: clock[0]), \
+                mock.patch.object(eng.time, "sleep", lambda sec: clock.__setitem__(0, clock[0] + sec)), \
+                mock.patch.object(kworb, "fetch_video_trending", side_effect=trending), \
+                mock.patch.object(kworb, "fetch_daily_chart", return_value={"pos": 3, "views": 5, "size": 500, "at": 1}):
+            engine.watch_release(until=clock[0] + 12 * 60, publish=publish)
+            self.assertEqual(asked, [1800, 2100, 2400])  # 30 minutes after the release, then every 5 minutes
+            self.assertEqual(shown, [1800])              # #1 → #2 at 2400: 2 minutes before the run's own update
+            clock[0] = rel + 7 * 3600.0                  # a run after the first 6 hours: kworb in its idle time
+            self.assertEqual(engine.watch_kworb(until=clock[0] + 12 * 60, publish=publish), 3)
+            self.assertEqual(asked[3:], [25200, 25500, 25800])
+            self.assertEqual(shown[1:], [25200, 25500])  # the change left over, then #2 → #3
+            self.assertEqual(self.db.get_setting("new_song_data")["yt_trending"]["data"]["overall"][0]["pos"], 3)
+            clock[0] = rel + 24 * 3600 + 60.0            # after the first 24 hours: no more 5-minute checks
+            self.assertEqual(engine.watch_kworb(until=clock[0] + 12 * 60, publish=publish), 0)
+            engine._check_new_song(False, only=eng.KWORB_FAST)
+            clock[0] += 10 * 60
+            engine._check_new_song(False, only=eng.KWORB_FAST)
+            self.assertEqual(asked[6:], [86460])         # hourly again
 
     def test_premiere_peak_every_5_seconds(self):
         import http.client
@@ -828,6 +894,19 @@ class NewSongTest(unittest.TestCase):
             for t in range(1500, 3000, 10):     # running, counted every 10 seconds
                 count(t, "live")
         self.assertEqual(built, [360, 720, 1080, 1440, 1560, 1740, 1920, 2100])
+
+    def test_live_site_when_kworb_ranks_change(self):
+        """New kworb ranks go on the website at once, one extra build per run at most (Pages: ~10 builds/hour)."""
+        from unittest import mock
+        from tracker import publish as pub
+        built = []
+        with mock.patch.object(pub, "export_site", lambda *a: built.append(1)), \
+                mock.patch.object(pub, "push_site", lambda out: True):
+            site = pub.LiveSite(None, "site", None, None)
+            self.assertTrue(site.changed())
+            site.wait()
+            self.assertFalse(site.changed())  # the next change: in the run's own update at its end
+        self.assertEqual(built, [1])
 
     def test_premiere_live_counts_at_youtubes_pace(self):
         """With YouTube's small update: people waiting every 30 seconds, every 5 seconds from 1 minute before the

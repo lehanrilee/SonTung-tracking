@@ -30,7 +30,7 @@ from . import config as tracking_config
 from . import ed25519, vault
 from .analytics import per_day_series
 from .app import TEXT_SETTINGS, App
-from .engine import premiere_run_at, premiere_until, watching
+from .engine import first_day, premiere_run_at, premiere_until, watching
 from .util import now
 from .web import WEB_ROOT
 
@@ -41,6 +41,7 @@ LIVE_SITE_WAITING = 6 * 60   # people waiting: every 6 minutes
 LIVE_SITE_WATCHING = 3 * 60  # people watching the premiere: every 3 minutes, and as soon as it starts
 LIVE_SITE_MIN_GAP = 2 * 60   # never two builds less than 2 minutes apart
 LIVE_SITE_MAX = 8            # builds from one run at most
+KWORB_SITE_MAX = 1           # the new song's kworb ranks changed: one extra build per run at most (Pages: ≤ ~10/hour)
 PUSH_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "push-site.sh")
 # … and every count goes at once to the pages open on the website, through ntfy.sh (free, no account: 250
 # messages a day per IP address), signed with the secret LIVE_SIGN_KEY so the pages only show the tracker's numbers.
@@ -263,7 +264,7 @@ def push_site(out: str) -> bool:
 class LiveSite:
     """``publish`` callback of Engine.watch_premiere on GitHub Actions (LIVE_SITE=1): while the run follows the
     premiere, the website is exported and pushed every few minutes — the push in the background, so the
-    counting every 10 seconds goes on."""
+    counting every 5 seconds goes on. Its ``changed`` method does the same for the new song's kworb ranks."""
 
     def __init__(self, app: App, out: str, key: Optional[str], goatcounter: Optional[str], live: Optional[Dict] = None):
         self.site = (app, out, key, goatcounter, live)
@@ -281,14 +282,27 @@ class LiveSite:
             return
         if self.pushing and self.pushing.is_alive():
             return
-        self.at, self.started, self.count = time.time(), False, self.count + 1
+        self.started = False
+        self._build()
+
+    def changed(self) -> bool:
+        """``publish`` callback of Engine.watch_release / watch_kworb: kworb's ranks for the new song just changed —
+        on the website at once, KWORB_SITE_MAX times per run at most (the run publishes it at its end as well).
+        Returns whether the website was rebuilt."""
+        if self.count >= KWORB_SITE_MAX or (self.pushing and self.pushing.is_alive()):
+            return False
+        return self._build()
+
+    def _build(self) -> bool:
+        self.at, self.count = time.time(), self.count + 1
         try:
             export_site(*self.site)
         except Exception:
             traceback.print_exc()
-            return
+            return False
         self.pushing = threading.Thread(target=push_site, args=(self.site[1],), daemon=True)
         self.pushing.start()
+        return True
 
     def wait(self) -> None:
         """Let the last push finish before the site folder is written again."""
@@ -437,17 +451,34 @@ def main(argv=None) -> int:
                 for k, v in so.items() if k != "apple") + " · apple %d bài%s" % (
                 len((so.get("apple") or {}).get("songs") or []),
                 " LỖI: %s" % so["apple"]["error"] if (so.get("apple") or {}).get("error") else ""), flush=True)
-            if watching(app.settings().get("upcoming")):
+            up = app.settings().get("upcoming")
+            # The release's first 24 hours: kworb's trending ranks and 24-hour chart every 5 minutes; when they
+            # change, the website is published at once (GitHub Actions), not only at the end of the run.
+            ranks = LiveSite(app, args.out, key, cfg.get("goatcounter"), live_cfg) \
+                if os.environ.get("LIVE_SITE") == "1" and first_day(up) else None
+            if watching(up):
                 # Release window: count the new MV's views every minute until ~12 minutes into this run,
                 # and have the workflow book the next run right away so the counting barely pauses.
                 try:
-                    taken = app.engine.watch_release(until=started + WATCH_RUN_SECONDS)
+                    taken = app.engine.watch_release(until=started + WATCH_RUN_SECONDS,
+                                                     publish=ranks.changed if ranks else None)
                     print("watch: đếm view MV mới %d lần (mỗi phút)" % taken, flush=True)
                 except Exception:
                     traceback.print_exc()
                 if os.environ.get("GITHUB_ENV"):
                     with open(os.environ["GITHUB_ENV"], "a") as f:
                         f.write("WATCH_RELEASE=1\n")
+            elif first_day(up):
+                try:
+                    checks = app.engine.watch_kworb(until=started + WATCH_RUN_SECONDS,
+                                                    publish=ranks.changed if ranks else None)
+                    print("kworb: kiểm tra thịnh hành & BXH 24 giờ %d lần (mỗi 5 phút)" % checks, flush=True)
+                except Exception:
+                    traceback.print_exc()
+            if ranks:
+                ranks.wait()
+                if ranks.count:
+                    print("kworb: thứ hạng đổi — đã đăng website giữa lượt %d lần" % ranks.count, flush=True)
             # A premiere coming up and this run did not follow it: the workflow books the run that does for
             # 25 minutes before (right away if that has passed).
             run_at = None if premiere_end else premiere_run_at(app.settings().get("upcoming"),

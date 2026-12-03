@@ -35,6 +35,10 @@ NEW_SONG_DAYS = 15                 # the New Songs campaign: the tab follows a r
 NEW_SONG_YT_MARKS = (1_000_000,) + tuple(range(5_000_000, 200_000_001, 5_000_000))  # 1M, 5M, 10M, 15M… views
 NEW_SONG_SP_MARKS = tuple(range(1_000_000, 100_000_001, 1_000_000))  # Spotify grows gradually: every +1M streams
 WATCH_LEAD, WATCH_SECONDS = 15 * 60, 6 * 3600  # the new MV's views minute by minute: 15 min before to 6 h after
+NEW_SONG_FAST = 24 * 3600          # the release's first 24 hours: kworb's trending ranks and 24-hour chart…
+KWORB_FAST_EVERY = 5 * 60          # … every 5 minutes
+KWORB_FAST = ("yt_trending", "yt_daily")
+KWORB_PUBLISH_TAIL = 3 * 60        # ranks changed this close to the run's end: its own website update shows them
 # An artist's total rising this much in one count (2% and over 5M) is held back until the next count confirms it.
 SCAN_RISE, SCAN_RISE_MIN = 0.02, 5_000_000
 PREMIERE_LEAD = 25 * 60            # update runs starting from 25 min before the release follow its premiere first
@@ -80,6 +84,12 @@ def watching(up: Optional[Dict], ts: Optional[int] = None) -> bool:
     """True from 15 minutes before a release until 6 hours after it."""
     rel, t = release_ts(up), now() if ts is None else ts
     return rel is not None and rel - WATCH_LEAD <= t <= rel + WATCH_SECONDS
+
+
+def first_day(up: Optional[Dict], ts: Optional[int] = None) -> bool:
+    """The release's first 24 hours: kworb's trending ranks and 24-hour chart are read every 5 minutes."""
+    rel, t = release_ts(up), now() if ts is None else ts
+    return rel is not None and rel <= t < rel + NEW_SONG_FAST
 
 
 def premiere_until(up: Optional[Dict], ts: float) -> Optional[int]:
@@ -140,6 +150,9 @@ def yt_step(s: Dict, views: Optional[int], pinned, published: Optional[str]) -> 
 
 
 class Engine:
+    kworb_news = False  # the new song's kworb ranks changed since the website was last published mid-run
+    _kworb_at = 0.0     # last time kworb was asked by the 5-minute loops
+
     def __init__(self, db, sp: SpotifyClient, notifier, settings: Callable[[], Dict], yt=None):
         self.db = db
         self.sp = sp
@@ -782,26 +795,33 @@ class Engine:
             return None
 
     # -------------------------------------------------------------- new release
-    def _check_new_song(self, force: bool) -> None:
+    def _check_new_song(self, force: bool, only: Optional[Tuple[str, ...]] = None) -> bool:
         """New Songs tab: where the new release trends on YouTube and charts on Spotify (kworb, updated
-        a few times a day), while the tab follows it."""
+        a few times a day), while the tab follows it — in its first 24 hours kworb's trending ranks and 24-hour
+        chart every 5 minutes. ``only``: just these checks. Returns whether any number changed."""
         up = self.settings().get("upcoming") or {}
         rel = release_ts(up)
-        if rel is not None and now() > rel + NEW_SONG_DAYS * 86400:
+        if only is None and rel is not None and now() > rel + NEW_SONG_DAYS * 86400:
             self._end_campaign(up, rel)
-        if rel is not None and now() < rel - WATCH_LEAD:
+        if only is None and rel is not None and now() < rel - WATCH_LEAD:
             self._undo_early_release(up)
         if rel is None or not rel <= now() <= rel + NEW_SONG_DAYS * 86400:
-            return
+            return False
+        fast = first_day(up)
         data = dict(self.db.get_setting("new_song_data", {}) or {})
-        jobs = (("yt_trending", up.get("yt_id"), 3600, kworb.fetch_video_trending),
+        jobs = (("yt_trending", up.get("yt_id"), KWORB_FAST_EVERY if fast else 3600, kworb.fetch_video_trending),
                 ("yt_stats", up.get("yt_id"), 3 * 3600, kworb.fetch_video_stats),
-                ("yt_daily", up.get("yt_id"), 3 * 3600, kworb.fetch_daily_chart),
+                ("yt_daily", up.get("yt_id"), KWORB_FAST_EVERY if fast else 3 * 3600, kworb.fetch_daily_chart),
                 ("sp_charts", up.get("track_id"), 3 * 3600, kworb.fetch_track_countries),
                 ("am_charts", up.get("title"), APPLE_SECONDS, self._apple_new_song))
+        changed = False
         for key, ref, every, fetch in jobs:
+            if only and key not in only:
+                continue
             old = data.get(key) or {}
-            if not ref or (not force and old.get("ref") == ref and now() - int(old.get("checked_at") or 0) < every):
+            # 30 seconds of slack: a check every 5 minutes never slips to the next turn by a few seconds
+            if not ref or (not force and old.get("ref") == ref
+                           and now() - int(old.get("checked_at") or 0) < every - 30):
                 continue
             try:
                 new = fetch(ref)
@@ -815,10 +835,60 @@ class Engine:
                     prev = old.get("data") if old.get("ref") == ref else None
                     new["countries"] = self._apple_best(new["countries"], prev)
                     new["vn_days"] = self._apple_vn_days(new["countries"], prev)
+                new = json.loads(json.dumps(new))  # as stored: compared exactly with the last check
+                if new != old.get("data"):
+                    changed = True
+                    self.kworb_news = self.kworb_news or key in KWORB_FAST
                 data[key] = {"ref": ref, "checked_at": now(), "data": new}
             except Exception as e:  # optional source: never break tracking
                 self.status["last_error"] = "kworb: %s" % e
-        self.db.set_setting("new_song_data", data)
+        if data != (self.db.get_setting("new_song_data", {}) or {}):
+            self.db.set_setting("new_song_data", data)
+        return changed
+
+    def watch_kworb(self, until: float, publish: Optional[Callable[[], bool]] = None) -> int:
+        """In the release's first 24 hours, after its first 6 (minute by minute, see watch_release): kworb's
+        trending ranks and 24-hour chart every 5 minutes until ``until`` (time the update run would otherwise spend
+        idle); ``publish`` the website as soon as they change. Returns the number of checks."""
+        checks = 0
+        while True:
+            up = self.settings().get("upcoming") or {}
+            if not up.get("yt_id") or not first_day(up):
+                break
+            checks += self._kworb_now(publish, until)
+            at = self._kworb_next()
+            if at > until:
+                break
+            time.sleep(max(0.0, at - time.time()))
+        return checks
+
+    def _kworb_next(self) -> float:
+        """When kworb is next due: 5 minutes after its last check (done, or tried — kworb down is not asked again
+        sooner)."""
+        up = self.settings().get("upcoming") or {}
+        data = self.db.get_setting("new_song_data", {}) or {}
+        last = min(int(d.get("checked_at") or 0) if d.get("ref") == up.get("yt_id") else 0
+                   for d in (data.get(k) or {} for k in KWORB_FAST))
+        return max(last, self._kworb_at) + KWORB_FAST_EVERY
+
+    def _kworb_now(self, publish: Optional[Callable[[], bool]], until: float, slack: float = 0) -> int:
+        """Check kworb if due (``slack`` seconds early at most); when the new song's ranks changed (here or in the
+        run's own check before), ``publish`` the website — unless the run publishes it within 3 minutes anyway.
+        Returns 1 when kworb was checked."""
+        checked = 0
+        if time.time() + slack >= self._kworb_next():
+            self._kworb_at, checked = time.time(), 1
+            try:
+                self._check_new_song(False, only=KWORB_FAST)
+            except Exception as e:  # kworb can wait; the run goes on
+                print("kworb: %s" % e, flush=True)
+        if self.kworb_news and publish and until - time.time() > KWORB_PUBLISH_TAIL:
+            try:
+                if publish():
+                    self.kworb_news = False
+            except Exception:
+                traceback.print_exc()
+        return checked
 
     def _undo_early_release(self, up: Dict) -> None:
         """Before the release, while the new song's video is still a scheduled premiere: no "đã lên YouTube"
@@ -1167,9 +1237,10 @@ class Engine:
             time.sleep(max(0.0, min(t + step, until) - time.time()))
         return rec
 
-    def watch_release(self, until: float, every: int = 60) -> int:
+    def watch_release(self, until: float, every: int = 60, publish: Optional[Callable[[], bool]] = None) -> int:
         """Around a release, sample the new MV's views every minute until ``until`` (time the update run
-        would otherwise spend idle), so milestones such as 1,000,000 views are timed to the minute.
+        would otherwise spend idle), so milestones such as 1,000,000 views are timed to the minute — and kworb's
+        trending ranks and 24-hour chart every 5 minutes (``publish``: the website as soon as they change).
         Returns the number of samples taken."""
         taken, last_scan = 0, time.time()
         while self.yt and time.time() + every <= until:
@@ -1208,6 +1279,8 @@ class Engine:
                 if changed and prev is not None and row and row["kind"]:
                     self._yt_milestones(row, prev, res["views"], s)
                 taken += 1
+            if vid and first_day(up):
+                self._kworb_now(publish, until, slack=every / 2)
             time.sleep(every)
         return taken
 

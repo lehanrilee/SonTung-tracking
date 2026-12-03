@@ -1340,6 +1340,10 @@ const YT_WORD = `<span class="c-yt">YouTube</span>`, SP_WORD = `<span class="c-s
 const AM_WORD = `<span class="c-am">Apple Music</span>`;
 const nsNotes = (items) => `<div class="ns-notes">${bulletList(items)}</div>`;
 const nsEmpty = (note) => `<div class="ns-empty"><b>${NA}</b><span>${note}</span></div>`;
+// How often the app reads kworb's trending ranks and 24-hour chart: every 5 minutes in the release's first 24 hours.
+const nsKworbPace = (d, later) => (Date.now() / 1000 < d.release_at + 86400 ? "mỗi 5 phút (24 giờ đầu)" : later);
+// When kworb made the trending lists (else when the app last read them).
+const nsTrendTime = (tr, at) => (tr.at ? `kworb cập nhật ${fmtDT(tr.at)}` : `kiểm tra ${fmtDT(at)}`);
 // "Nguồn: …" under a table: [name, url, what it gives] or plain text.
 const nsSrc = (parts) => `<div class="src ns-src">Nguồn: ${parts.filter(Boolean).map((p) => (typeof p === "string" ? p
   : `<a href="${esc(p[1])}" target="_blank" rel="noopener">${esc(p[0])} ↗</a>${p[2] ? ` (${p[2]})` : ""}`)).join(" · ")}</div>`;
@@ -1479,7 +1483,7 @@ function nsYoutubeTodo(d) {
       ${nsKpi("Mốc kế tiếp", na(marks[0]), "Mốc đầu tiên sau khi ra mắt")}
       ${nsPremiere(y)}
       ${nsKpi("Lượt xem 24 giờ đầu", NA, `Có số lúc ${fmtDT(d.release_at + 86400)}`)}
-      ${nsKpi("Thịnh hành Việt Nam", NA, "kworb.net · app kiểm tra mỗi giờ")}
+      ${nsKpi("Thịnh hành Việt Nam", NA, "kworb.net · 24 giờ đầu: app kiểm tra mỗi 5 phút")}
       ${nsKpi("BXH YouTube toàn cầu", NA, "Top 500 MV toàn cầu · lượt xem 24 giờ qua · cập nhật nhiều lần mỗi ngày")}
     </div>
     ${nsSrc([["YouTube", watch, "lượt xem, lượt thích, bình luận, người xem công chiếu"], ["kworb.net", "https://kworb.net/youtube/trending/vn.html", "thịnh hành"],
@@ -1537,7 +1541,7 @@ function nsYoutube(d) {
       <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${na(next)}</div><div class="d">${isNum(next) ? `còn <b class="num">${fmt(next - v.views)}</b> lượt xem` : ""}</div></div>
       ${nsPremiere(y)}
       <div class="card kpi"><small>Lượt xem 24 giờ đầu</small><div class="v num">${f24 ? `${f24.within > 120 ? "≈ " : ""}${fmt(f24.views)}` : NA}</div><div class="d faint">${f24 ? `tới ${fmtDT(d.release_at + 86400)}` : `Có số lúc ${fmtDT(d.release_at + 86400)}`}</div></div>
-      <div class="card kpi"><small>Thịnh hành Việt Nam</small><div class="v num">${vn ? `#${vn.pos}` : NA}</div><div class="d faint">${tr ? `${vn ? "" : "Chưa vào danh sách · "}kiểm tra ${fmtDT(y.trending_at)}` : "Đang chờ kworb.net"}</div></div>
+      <div class="card kpi"><small>Thịnh hành Việt Nam</small><div class="v num">${vn ? `#${vn.pos}` : NA}</div><div class="d faint">${tr ? `${vn ? "" : "Chưa vào danh sách · "}${nsTrendTime(tr, y.trending_at)}` : "Đang chờ kworb.net"}</div></div>
       <div class="card kpi"><small>BXH YouTube toàn cầu</small><div class="v num">${yc && yc.pos ? `#${yc.pos}` : NA}</div><div class="d faint">${chartNote}</div></div>
     </div>
     ${nsSrc([["YouTube", watch, "lượt xem, lượt thích, bình luận, người xem công chiếu"], ["kworb.net", kwTrend, "thịnh hành"], ["kworb.net", kwVideo, "BXH"],
@@ -1546,10 +1550,10 @@ function nsYoutube(d) {
     <div class="grid g2" style="margin-top:18px">
       ${card(`🏁 Các mốc lượt xem <span class="faint">tính từ ${fmtDT(d.release_at)}</span>`, nsMarks(y.milestones, v.views, marks, "lượt xem")
         + nsSrc([["YouTube", watch, "app tự đếm lượt xem: mỗi phút trong 6 giờ đầu, sau đó ~15 phút/lần"]]))}
-      ${card(`🔥 Thịnh hành ${YT_WORD} <span class="faint">${tr ? `kiểm tra ${fmtDT(y.trending_at)}` : ""}</span>`, (tr
+      ${card(`🔥 Thịnh hành ${YT_WORD} <span class="faint">${tr ? nsTrendTime(tr, y.trending_at) : ""}</span>`, (tr
         ? `<div class="ns-trends"><div><h4>Tất cả video</h4>${nsTrendList(tr.overall || [])}</div><div><h4>Âm nhạc</h4>${nsTrendList(tr.music || [])}</div></div>`
-        : nsEmpty("Đang chờ kworb.net cập nhật (app kiểm tra mỗi giờ)."))
-        + nsSrc([["kworb.net", kwTrend, "danh sách thịnh hành YouTube của từng quốc gia"]]))}
+        : nsEmpty(`Đang chờ kworb.net cập nhật (app kiểm tra ${nsKworbPace(d, "mỗi giờ")}).`))
+        + nsSrc([["kworb.net", kwTrend, `danh sách thịnh hành YouTube của từng quốc gia · app kiểm tra ${nsKworbPace(d, "mỗi giờ")}${tr ? ` · lần cuối ${fmtDT(y.trending_at)}` : ""}`]]))}
     </div>
     ${nsViewsCard(d, watch, fmtDT(v.last_checked_at))}`;
 }
@@ -1593,9 +1597,9 @@ function nsLive(d) {
         "<b>≤</b>: đã vượt mốc trước lần đếm đầu tiên",
       ]],
       "Lượt xem mỗi giờ / mỗi 24 giờ: tính từ đúng giờ ra mắt, nội suy giữa các lần đếm.",
-      "Peak công chiếu: số người xem cùng lúc cao nhất khi MV công chiếu (Premiere) trên YouTube — app đếm <b>mỗi 10 giây</b> trong lúc công chiếu.",
-      "Thịnh hành YouTube (từng quốc gia) lấy từ <b>kworb.net</b>. kworb cập nhật vài lần mỗi ngày; app kiểm tra thịnh hành mỗi giờ.",
-      "BXH YouTube toàn cầu: hạng của MV trong <b>500 MV được xem nhiều nhất thế giới 24 giờ qua</b> (kworb.net làm lại nhiều lần mỗi ngày, app kiểm tra mỗi 3 giờ), kèm hạng cao nhất. BXH chính thức hằng ngày của YouTube Charts chỉ mở được bằng trình duyệt (YouTube chặn đọc tự động bằng reCAPTCHA) — có link trong phần Nguồn.",
+      "Peak công chiếu: số người xem cùng lúc cao nhất khi MV công chiếu (Premiere) trên YouTube — app đếm <b>mỗi 5 giây</b> trong lúc công chiếu.",
+      "Thịnh hành YouTube (từng quốc gia) lấy từ <b>kworb.net</b>. kworb tự cập nhật vài lần mỗi ngày (giờ không cố định); app kiểm tra <b>mỗi 5 phút trong 24 giờ đầu</b> sau khi ra mắt (thứ hạng đổi là lên web ngay), sau đó mỗi giờ.",
+      "BXH YouTube toàn cầu: hạng của MV trong <b>500 MV được xem nhiều nhất thế giới 24 giờ qua</b> (kworb.net làm lại nhiều lần mỗi ngày; app kiểm tra mỗi 5 phút trong 24 giờ đầu, sau đó mỗi 3 giờ), kèm hạng cao nhất. BXH chính thức hằng ngày của YouTube Charts chỉ mở được bằng trình duyệt (YouTube chặn đọc tự động bằng reCAPTCHA) — có link trong phần Nguồn.",
       "Spotify chỉ cập nhật số stream ~1 lần/ngày, nên mốc stream (mỗi 1.000.000) tính theo lúc Spotify hiện số mới.",
       ["Spotify 7 ngày đầu:", [
         "<b>Stream 7 ngày đầu</b>: số stream Spotify hiện lần đầu sau đủ 7 ngày kể từ giờ ra mắt",

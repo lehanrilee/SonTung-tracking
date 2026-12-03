@@ -9,6 +9,7 @@ from __future__ import annotations
 import html as htmllib
 import re
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import Dict, List, Optional, Tuple
 
 from .spotify import _http
@@ -72,13 +73,36 @@ def parse_track_daily(page: str, country: str = "VN") -> List[Tuple[str, int]]:
     return out
 
 
+_COPIES: Dict[str, Tuple[str, str]] = {}  # url -> (Last-Modified, page) of the last copy read in this run
+
+
 def _get(url: str, missing_ok: bool = False) -> Optional[str]:
-    status, page, _ = _http(url, {"Accept": "text/html"}, timeout=60)
+    """A kworb page. Read again within a run, it is only sent if kworb changed it since (If-Modified-Since):
+    checking every few minutes costs kworb next to nothing."""
+    headers = {"Accept": "text/html"}
+    if url in _COPIES:
+        headers["If-Modified-Since"] = _COPIES[url][0]
+    status, page, hdrs = _http(url, headers, timeout=60)
+    if status == 304 and url in _COPIES:
+        return _COPIES[url][1]
     if status == 404 and missing_ok:
+        _COPIES.pop(url, None)
         return None
     if status != 200:
         raise KworbError("kworb trả lỗi HTTP %s" % status)
+    if hdrs.get("last-modified"):
+        _COPIES[url] = (hdrs["last-modified"], page)
+    else:
+        _COPIES.pop(url, None)
     return page
+
+
+def page_time(url: str) -> Optional[int]:
+    """When kworb made the page last read at ``url`` (its Last-Modified), None when unknown."""
+    try:
+        return int(parsedate_to_datetime(_COPIES[url][0]).timestamp())
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
 
 
 def fetch_totals() -> Tuple[Optional[str], List[Dict]]:
@@ -192,7 +216,9 @@ def fetch_track_countries(track_id: str) -> Dict:
 
 
 def fetch_video_trending(video_id: str) -> Dict:
-    return parse_video_trending(_get(TRENDING_VIDEO_URL % video_id, missing_ok=True))
+    """Where the video trends now (see parse_video_trending), and when kworb made that list (``at``)."""
+    url = TRENDING_VIDEO_URL % video_id
+    return dict(parse_video_trending(_get(url, missing_ok=True)), at=page_time(url))
 
 
 def fetch_video_stats(video_id: str) -> Optional[Dict]:
