@@ -139,7 +139,8 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 **Tổng stream** cộng lượt nghe của *mọi bài có tên nghệ sĩ* trên Spotify:
 - tính album, single, EP của nghệ sĩ và bài góp mặt ở phát hành của người khác;
 - **không** tính album tổng hợp "Various Artists";
-- bài trùng ở nhiều phát hành chỉ tính 1 lần.
+- bài trùng ở nhiều phát hành chỉ tính 1 lần — kể cả lúc Spotify đang cập nhật lượt nghe (mỗi ngày, hoặc cập nhật bù sau đợt tạm dừng như mùa Wrapped) và một bản sao còn hiện số hôm trước: cùng tên, cùng độ dài, số lượt nghe chênh không quá 3% là cùng một bài, tính 1 lần theo số mới nhất;
+- tổng stream của một nghệ sĩ tăng vọt (hơn 2% và hơn 5.000.000) hoặc giảm hơn 1% trong một lần đếm thì **chưa được ghi, chưa báo**: lần chạy sau đếm lại, khớp thì mới nhận (sáng 03/12/2026 một lần đếm đúng lúc Spotify cập nhật đã cộng trùng bài, làm tổng của Tùng và vài nghệ sĩ nhảy vọt vài chục đến vài trăm triệu — đã sửa số và xoá các thông báo sai).
 
 Spotify liệt kê danh sách phát hành hơi khác nhau theo quốc gia (máy cập nhật trên GitHub đặt ở nước ngoài), nên website **ghi nhớ mọi phát hành từng thấy** và luôn cộng đủ — tổng stream không nhảy lên/xuống theo nơi gửi yêu cầu.
 

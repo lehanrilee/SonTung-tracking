@@ -44,6 +44,23 @@ class CatalogTest(unittest.TestCase):
         recs, _ = build_catalog(ME, rels, known_ids=["t2"])
         self.assertEqual(recs[0]["id"], "t2")
 
+    def test_copy_read_while_spotify_updates_counts_once(self):
+        """3/12: during Spotify's update (after the Wrapped pause) the album copy still showed yesterday's count,
+        so single and album were counted twice. Same title and length, counts that close: one recording, newest
+        count. A different version (other length) or a separately counted release (far count) stays apart."""
+        def song(tid, pc, ms, name="Bước Qua Mùa Cô Đơn"):
+            return dict(track(tid, name, pc, ME), duration_ms=ms)
+        single = ({"id": "s1", "date": "2020-12-10"}, [song("t1", 56_880_306, 278_823)])
+        album = ({"id": "a1", "date": "2022-09-09"}, [song("t2", 56_849_508, 278_823),
+                                                      song("t3", 56_849_000, 301_000),       # another version
+                                                      song("t4", 13_371_443, 225_830, "Em"),
+                                                      song("t5", 4_852_262, 225_830, "Em")])  # counted apart
+        recs, tot = build_catalog(ME, [single, album])
+        self.assertEqual(sorted((r["id"], r["playcount"], r["aliases"]) for r in recs),
+                         [("t1", 56_880_306, ["t2"]), ("t3", 56_849_000, []), ("t4", 13_371_443, []),
+                          ("t5", 4_852_262, [])])
+        self.assertEqual(tot["total"], 56_880_306 + 56_849_000 + 13_371_443 + 4_852_262)
+
 
 class AnalyticsTest(unittest.TestCase):
     def test_zones(self):
@@ -385,6 +402,32 @@ class RegionCatalogTest(unittest.TestCase):
         sp.listing = ["a", "b", "c"]
         scan()
         self.assertEqual(notes.kinds, ["new_song"])
+
+    def test_big_rise_waits_for_a_second_count(self):
+        """3/12: a count read while Spotify was updating jumped ~100M and set off milestone alerts. A rise of
+        over 2% (and 5M) in one count is now held back, without alerts, until the next count confirms it."""
+        class Notes:
+            kinds = []
+
+            def alert(self, kind, *a, **k):
+                self.kinds.append(kind)
+
+        sp, notes = FakeSpotify({"a": [track("t1", "Hit", 968_000_000, ME)]}), Notes()
+        s = dict(DEFAULT_SETTINGS, main_artist_id=ME, upcoming={})
+        engine = Engine(self.db, sp=sp, notifier=notes, settings=lambda: s)
+        self.db.upsert_artist(ME, name="me", role="main", in_pool=1)
+        scan = lambda: engine.scan_artist(self.db.artist(ME), s, "sig", store_tracks=False)
+        sp.listing = ["a"]
+        scan()
+        sp.albums["b"] = [track("t2", "Another song", 99_000_000, ME)]
+        sp.listing = ["a", "b"]
+        scan()
+        a = self.db.artist(ME)
+        self.assertEqual((a["total"], a["scan_state"], notes.kinds), (968_000_000, "suspect", []))
+        self.assertEqual([p[1] for p in self.db.points("a:" + ME, "total")], [968_000_000])
+        scan()  # the next count says the same: now it counts, milestones included
+        self.assertEqual(self.db.artist(ME)["total"], 1_067_000_000)
+        self.assertIn("target", notes.kinds)
 
     def test_old_database_restarts_totals_from_one_count(self):
         path = os.path.join(self.tmp.name, "old.db")

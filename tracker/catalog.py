@@ -4,12 +4,21 @@ Spotify lists the same recording on several releases (single, album,
 compilations). Those copies share one playcount, so tracks with the same title
 and the same playcount are merged and counted once - exactly how fans sum an
 artist's total Spotify streams.
+
+While Spotify updates its counts (once a day, and in big catch-ups after pauses
+such as Wrapped) one copy can briefly still show the previous count. Copies with
+the same title and length whose counts are that close are the same recording too,
+counted once with the newest (highest) count.
 """
 from __future__ import annotations
 
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .util import norm_title
+
+SAME_RECORDING_GAP = 0.03      # counts at most 3% apart (a day or two of streams)…
+SAME_LENGTH_MS = 1500          # … and the same length (within 1.5 s)
+UNKNOWN_LENGTH_GAP = 0.005     # length unknown: counts at most 0.5% apart
 
 
 def role_of(artist_id: str, track_artists: Sequence[dict]) -> Optional[str]:
@@ -20,6 +29,19 @@ def role_of(artist_id: str, track_artists: Sequence[dict]) -> Optional[str]:
     if ids[0] == artist_id:
         return "solo" if len(ids) == 1 else "lead"
     return "feature"
+
+
+def _same_recording(top: int, pc: int, kept: List[dict], entries: List[dict]) -> bool:
+    """Is a copy counted ``pc`` the recording already counted ``top`` (the highest, newest count)?"""
+    if pc <= 0 or top <= 0:
+        return False
+    lengths = [e["track"].get("duration_ms") for e in kept if e["track"].get("duration_ms")]
+    other = [e["track"].get("duration_ms") for e in entries if e["track"].get("duration_ms")]
+    if lengths and other:
+        if not any(abs(a - b) <= SAME_LENGTH_MS for a in lengths for b in other):
+            return False
+        return top - pc <= top * SAME_RECORDING_GAP
+    return top - pc <= top * UNKNOWN_LENGTH_GAP
 
 
 def build_catalog(artist_id: str, releases: Iterable[Tuple[dict, List[dict]]],
@@ -41,8 +63,24 @@ def build_catalog(artist_id: str, releases: Iterable[Tuple[dict, List[dict]]],
             groups.setdefault((norm_title(t.get("name")), pc), []).append(
                 {"track": t, "release": rel, "role": role})
 
+    # Copies read while Spotify was updating its counts: merged into the highest count.
+    by_title: Dict[str, List[Tuple[int, List[dict]]]] = {}
+    for (title, pc), entries in groups.items():
+        by_title.setdefault(title, []).append((pc, entries))
+    clusters: List[Tuple[int, List[dict]]] = []
+    for items in by_title.values():
+        kept: List[Tuple[int, List[dict]]] = []
+        for pc, entries in sorted(items, key=lambda x: -x[0]):
+            for top, members in kept:
+                if _same_recording(top, pc, members, entries):
+                    members.extend(entries)
+                    break
+            else:
+                kept.append((pc, list(entries)))
+        clusters.extend(kept)
+
     recordings = []
-    for (_title, pc), entries in groups.items():
+    for pc, entries in clusters:
         def rank(e):
             rel = e["release"]
             return (

@@ -35,6 +35,8 @@ NEW_SONG_DAYS = 15                 # the New Songs campaign: the tab follows a r
 NEW_SONG_YT_MARKS = (1_000_000,) + tuple(range(5_000_000, 200_000_001, 5_000_000))  # 1M, 5M, 10M, 15M… views
 NEW_SONG_SP_MARKS = tuple(range(1_000_000, 100_000_001, 1_000_000))  # Spotify grows gradually: every +1M streams
 WATCH_LEAD, WATCH_SECONDS = 15 * 60, 6 * 3600  # the new MV's views minute by minute: 15 min before to 6 h after
+# An artist's total rising this much in one count (2% and over 5M) is held back until the next count confirms it.
+SCAN_RISE, SCAN_RISE_MIN = 0.02, 5_000_000
 PREMIERE_LEAD = 25 * 60            # update runs starting from 25 min before the release follow its premiere first
 PREMIERE_MAX = 20 * 60             # … until it is over, 20 minutes after the start at the latest
 # Counted at the pace YouTube's own watch page asks for the count: people waiting every 30 seconds, people
@@ -288,9 +290,14 @@ class Engine:
                    if not (rel.get("appears_on") and (rel.get("type") or "").upper() == "COMPILATION")]
         known = self.db.artist_track_ids(a["id"]) if store_tracks else ()
         recs, totals = build_catalog(a["id"], results, known)
-        if a["total"] and totals["total"] < a["total"] * 0.99 and a["scan_state"] != "suspect":
-            self.db.update_artist(a["id"], scan_state="suspect",
-                                  last_error="Tổng stream giảm bất thường — sẽ kiểm tra lại ở lần sau")
+        old = a["total"]
+        rise = old and totals["total"] > old * (1 + SCAN_RISE) and totals["total"] - old > SCAN_RISE_MIN
+        if old and (totals["total"] < old * 0.99 or rise) and a["scan_state"] != "suspect":
+            # A count far from the last one (e.g. read while Spotify was updating): keep the old numbers, no
+            # alerts, and count again at the next run — only a second count confirms it.
+            self.db.update_artist(a["id"], scan_state="suspect", last_error="Tổng stream %s bất thường (%s → %s) — sẽ "
+                                  "đếm lại ở lần sau cho chắc" % ("tăng" if rise else "giảm", fmt_num(old),
+                                                                   fmt_num(totals["total"])))
             return
         ent = "a:" + a["id"]
         prev_t, ch_t = self.db.record(ent, "total", totals["total"], ts)
