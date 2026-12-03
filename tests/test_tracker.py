@@ -849,7 +849,7 @@ class NewSongTest(unittest.TestCase):
                 if t == 20:  # YouTube's servers disagree for a moment
                     return {"kind": "waiting", "n": 2999, "every": 30.0}
                 if t < 200:
-                    return {"kind": "watching", "n": int(40_000 - abs(t - 90) * 10), "every": 5.0}
+                    return {"kind": "watching", "n": int(40_000 - abs(t - 90) * 10), "every": 30.0}  # as on 3/12
                 return {"kind": "views", "n": 1_500_000, "every": 5.0}
 
             def video(self, vid):
@@ -866,6 +866,8 @@ class NewSongTest(unittest.TestCase):
         self.assertEqual(looks[:3], [-600, -570, -540])                       # YouTube's own 30 seconds
         at = looks.index(-60)
         self.assertEqual(looks[at:at + 3], [-60, -55, -50])                    # 5 seconds from 1 minute before
+        self.assertEqual(looks[looks.index(0):looks.index(0) + 4], [0, 5, 10, 15])  # and while it runs, whatever
+        # YouTube's page asks for (30 seconds for a premiere: on 3/12 that missed the last half minute)
         self.assertEqual((rec["status"], rec["peak"], rec["peak_at"], rec["live_from"]), ("over", 40_000, rel + 90, rel))
         self.assertNotIn("scheduled", sent[sent.index("live"):])              # the stray "waiting" changed nothing
         self.assertEqual(sent[-1], "over")

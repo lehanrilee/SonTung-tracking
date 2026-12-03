@@ -1369,7 +1369,7 @@ function nsCountdown(d) {
 // People watching the premiere at the same time (counted every 10 seconds while it runs): the peak.
 function nsPremiere(y) {
   const p = (y && y.premiere) || {}, id = { id: "nsPeakKpi" };
-  if (isNum(p.peak)) return nsKpi("Peak công chiếu", fmt(p.peak), `người xem cùng lúc · ${fmtDT(p.peak_at, true)}${p.status === "live" ? " · đang công chiếu" : ""}`, id);
+  if (isNum(p.peak)) return nsKpi("Peak công chiếu", fmt(p.peak), `người xem cùng lúc · ${p.peak_note ? esc(p.peak_note) : fmtDT(p.peak_at, true)}${p.status === "live" ? " · đang công chiếu" : ""}`, id);
   return nsKpi("Peak công chiếu", NA, p.status === "none" ? "MV ra mắt không qua công chiếu"
     : p.status === "missed" ? "Không đếm được lúc công chiếu"
     : isNum(p.waiting) ? `<b class="num">${fmt(p.waiting)}</b> người đang chờ · ${fmtDT(p.waiting_at)}`
@@ -1413,7 +1413,7 @@ function nsLiveRow(d, v) {
       <div class="card ns-prem" id="nsPrem">
         <h3 class="card-title">🎬 Phòng chờ &amp; công chiếu <span class="faint ns-prem-at">${head[2] ? `cập nhật ${fmtDT(head[2], true)}${every ? ` · ${every}` : ""}` : ""}</span></h3>
         <div class="ns-prem-now"><b class="num">${na(head[1])}</b><span>${head[0]}</span></div>
-        <div class="ns-prem-peak faint">${live && isNum(p.peak) ? `Peak <b class="num">${fmt(p.peak)}</b> người xem cùng lúc · ${fmtDT(p.peak_at, true)}` : ""}</div>
+        <div class="ns-prem-peak faint">${live && isNum(p.peak) ? `Peak <b class="num">${fmt(p.peak)}</b> người xem cùng lúc · ${fmtDT(p.peak_at, true)}` : after && p.peak_note ? esc(p.peak_note) : ""}</div>
         <div class="chart-box sm"><canvas id="nsPremiereChart"></canvas></div>
         ${nsNotes([`Từ ${lead} ngày ${day} số ở ô này chạy <b>trực tiếp</b>: app đọc YouTube đúng nhịp trang YouTube tự cập nhật — người đang chờ ~30 giây/lần, người xem cùng lúc ~5 giây/lần — và gửi ngay tới trang này (~1 giây sau). Trước đó: ~15 phút/lần.`,
           "Người đang chờ: số người trong phòng chờ công chiếu trên YouTube. Người xem cùng lúc: số người xem cùng lúc khi MV công chiếu; peak là số cao nhất.",

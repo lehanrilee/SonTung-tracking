@@ -39,8 +39,8 @@ WATCH_LEAD, WATCH_SECONDS = 15 * 60, 6 * 3600  # the new MV's views minute by mi
 SCAN_RISE, SCAN_RISE_MIN = 0.02, 5_000_000
 PREMIERE_LEAD = 25 * 60            # update runs starting from 25 min before the release follow its premiere first
 PREMIERE_MAX = 20 * 60             # … until it is over, 20 minutes after the start at the latest
-# Counted at the pace YouTube's own watch page asks for the count: people waiting every 30 seconds, people
-# watching every 5 seconds — and every 5 seconds from 1 minute before the start, so it is caught at once.
+# People waiting: every 30 seconds, the pace YouTube's own watch page asks for. People watching: every 5 seconds — and
+# every 5 seconds from 1 minute before the start, so it is caught at once.
 PREMIERE_EVERY = 5
 PREMIERE_WAIT_EVERY = 30
 PREMIERE_START_LEAD = 60
@@ -1103,9 +1103,9 @@ class Engine:
 
     def watch_premiere(self, until: float, publish: Optional[Callable[[Dict], None]] = None,
                        relay: Optional[Callable[[str, Dict], None]] = None) -> Dict:
-        """Follow the new MV's YouTube premiere from now until it is over (``until`` at the latest), at the pace
-        YouTube's own watch page asks for the count: the people waiting every 30 seconds, then — from 1 minute
-        before the start — the people watching at the same time every 5 seconds, so the peak is caught.
+        """Follow the new MV's YouTube premiere from now until it is over (``until`` at the latest): the people
+        waiting every 30 seconds (the pace YouTube's own watch page asks for), then — from 1 minute before the
+        start — the people watching at the same time every 5 seconds, so the peak is caught.
         After every count, ``relay`` gets it at once (the website's open pages: publish.LiveFeed) and
         ``publish`` the whole record (the website itself, every few minutes: publish.LiveSite).
         Returns the premiere record."""
@@ -1158,9 +1158,9 @@ class Engine:
                         break
                     if t < rel and res.get("views") is not None and not (res.get("live") or res.get("upcoming")):
                         break  # already public: no premiere to wait for
-            if rec.get("status") == "live":
-                step = max(PREMIERE_EVERY, every or PREMIERE_EVERY)
-            elif t >= rel - PREMIERE_START_LEAD:
+            if rec.get("status") == "live" or t >= rel - PREMIERE_START_LEAD:
+                # While it runs: every 5 seconds whatever YouTube's page asks for — for a premiere YouTube's own page
+                # waits 30 seconds, and on 3/12 that missed the last half minute (peak 146.973 read, 148.919 shown).
                 step = PREMIERE_EVERY
             else:
                 step = max(PREMIERE_EVERY, min(every or PREMIERE_WAIT_EVERY, PREMIERE_WAIT_EVERY))

@@ -273,7 +273,7 @@ class App:
                 "milestones": milestone_times(pts, rel, NEW_SONG_YT_MARKS),
                 "gain_1h": int(pts[-1][1] - ago) if ago is not None else None,
                 "first24h": first24h,
-                "premiere": {k: pr.get(k) for k in ("status", "peak", "peak_at", "now", "now_at", "waiting",
+                "premiere": {k: pr.get(k) for k in ("status", "peak", "peak_at", "peak_note", "now", "now_at", "waiting",
                                                     "waiting_at", "live_from", "live_to", "count")}
                 if pr.get("vid") == vid else None,
                 # People in the premiere's waiting room, then watching it at the same time (every 5 seconds).
