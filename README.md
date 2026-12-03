@@ -140,7 +140,8 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 - tính album, single, EP của nghệ sĩ và bài góp mặt ở phát hành của người khác;
 - **không** tính album tổng hợp "Various Artists";
 - bài trùng ở nhiều phát hành chỉ tính 1 lần — kể cả lúc Spotify đang cập nhật lượt nghe (mỗi ngày, hoặc cập nhật bù sau đợt tạm dừng như mùa Wrapped) và một bản sao còn hiện số hôm trước: cùng tên, cùng độ dài, số lượt nghe chênh không quá 3% là cùng một bài, tính 1 lần theo số mới nhất;
-- tổng stream của một nghệ sĩ tăng vọt (hơn 2% và hơn 5.000.000) hoặc giảm hơn 1% trong một lần đếm thì **chưa được ghi, chưa báo**: lần chạy sau đếm lại, khớp thì mới nhận (sáng 03/12/2026 một lần đếm đúng lúc Spotify cập nhật đã cộng trùng bài, làm tổng của Tùng và vài nghệ sĩ nhảy vọt vài chục đến vài trăm triệu — đã sửa số và xoá các thông báo sai).
+- các phiên bản Spotify dùng **chung một bộ đếm** dù tên hơi khác ("[feat. X]", "(Remix)", " - From …", " - Live at …") — nhận ra vì cùng tên gốc và lượt nghe **giống hệt từng đơn vị** — cũng chỉ tính 1 lần (VD "hai mươi hai (22)" và "hai mươi hai (22) [feat. AMEE]" cùng 20.545.289); bản remix có lượt nghe riêng vẫn tính riêng;
+- tổng stream của một nghệ sĩ tăng vọt (hơn 2% và hơn 5.000.000) hoặc giảm hơn 1% trong một lần đếm thì **chưa được ghi, chưa báo**: lần chạy sau đếm lại, khớp thì mới nhận (sáng 03/12/2026 một lần đếm đúng lúc Spotify cập nhật đã cộng trùng bài, làm tổng của Tùng và vài nghệ sĩ nhảy vọt vài chục đến vài trăm triệu — đã sửa số, xoá các thông báo sai, và sửa luôn lịch sử của AMEE, SOOBIN, Low G, GREY D, Đen vốn bị cộng trùng các phiên bản chung bộ đếm).
 
 Spotify liệt kê danh sách phát hành hơi khác nhau theo quốc gia (máy cập nhật trên GitHub đặt ở nước ngoài), nên website **ghi nhớ mọi phát hành từng thấy** và luôn cộng đủ — tổng stream không nhảy lên/xuống theo nơi gửi yêu cầu.
 

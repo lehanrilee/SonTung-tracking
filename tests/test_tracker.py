@@ -61,6 +61,20 @@ class CatalogTest(unittest.TestCase):
                           ("t5", 4_852_262, [])])
         self.assertEqual(tot["total"], 56_880_306 + 56_849_000 + 13_371_443 + 4_852_262)
 
+    def test_versions_sharing_one_count_count_once(self):
+        """AMEE's "hai mươi hai (22)" / "hai mươi hai (22) [feat. AMEE]": Spotify gives linked versions one shared
+        count, so the very same count means one song. A remix with its own count stays apart."""
+        rels = [({"id": "s1", "date": "2022-05-25"}, [track("t1", "hai mươi hai (22)", 20_545_289, OTHER, ME),
+                                                      track("t2", "Chạy Ngay Đi", 17_300_000, ME)]),
+                ({"id": "a1", "date": "2022-05-31"}, [track("t3", "hai mươi hai (22) [feat. AMEE]", 20_545_289, OTHER, ME),
+                                                      track("t4", "Chạy Ngay Đi - Onionn Remix", 29_200_000, ME),
+                                                      track("t5", "Anh Đánh Rơi! - From \"Phim\"", 36_238_700, ME)]),
+                ({"id": "s2", "date": "2019-07-15"}, [track("t6", "Anh Đánh Rơi", 36_238_700, ME)])]
+        recs, tot = build_catalog(ME, rels)
+        self.assertEqual(sorted((r["id"], r["aliases"]) for r in recs),
+                         [("t1", ["t3"]), ("t2", []), ("t4", []), ("t6", ["t5"])])
+        self.assertEqual(tot["total"], 20_545_289 + 17_300_000 + 29_200_000 + 36_238_700)
+
 
 class AnalyticsTest(unittest.TestCase):
     def test_zones(self):

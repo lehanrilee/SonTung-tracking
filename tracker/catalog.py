@@ -3,7 +3,8 @@
 Spotify lists the same recording on several releases (single, album,
 compilations). Those copies share one playcount, so tracks with the same title
 and the same playcount are merged and counted once - exactly how fans sum an
-artist's total Spotify streams.
+artist's total Spotify streams. Versions with a slightly different title
+("[feat. X]", "(Remix)", " - From …") but the very same count share it too.
 
 While Spotify updates its counts (once a day, and in big catch-ups after pauses
 such as Wrapped) one copy can briefly still show the previous count. Copies with
@@ -12,6 +13,7 @@ counted once with the newest (highest) count.
 """
 from __future__ import annotations
 
+import re
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .util import norm_title
@@ -19,6 +21,17 @@ from .util import norm_title
 SAME_RECORDING_GAP = 0.03      # counts at most 3% apart (a day or two of streams)…
 SAME_LENGTH_MS = 1500          # … and the same length (within 1.5 s)
 UNKNOWN_LENGTH_GAP = 0.005     # length unknown: counts at most 0.5% apart
+SHARED_COUNT_MIN = 10_000      # from this many plays an identical count means one shared count
+
+
+def base_title(name: Optional[str]) -> str:
+    """The title without what versions add to it: "(feat. X)", "[feat. X]", "(Remix)", " - From …", " - live piano ver."
+    and punctuation. Spotify gives such linked versions one shared count; with an identical count they are one song."""
+    full = norm_title(name)
+    s = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", " ", full)
+    s = re.split(r"\s+-\s+", s)[0]
+    s = re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", s)).strip()
+    return s or full
 
 
 def role_of(artist_id: str, track_artists: Sequence[dict]) -> Optional[str]:
@@ -60,7 +73,9 @@ def build_catalog(artist_id: str, releases: Iterable[Tuple[dict, List[dict]]],
             if role is None or not t.get("id"):
                 continue
             pc = t.get("playcount") or 0
-            groups.setdefault((norm_title(t.get("name")), pc), []).append(
+            # Versions sharing one count ("Song" / "Song [feat. X]" / "Song - From …"): one song.
+            title = base_title(t.get("name")) if pc >= SHARED_COUNT_MIN else norm_title(t.get("name"))
+            groups.setdefault((title, pc), []).append(
                 {"track": t, "release": rel, "role": role})
 
     # Copies read while Spotify was updating its counts: merged into the highest count.
