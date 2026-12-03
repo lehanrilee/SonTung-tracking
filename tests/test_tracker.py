@@ -620,6 +620,18 @@ class NewSongTest(unittest.TestCase):
         self.assertEqual(kworb.parse_daily_chart(daily, "SUPERCAR_01"),
                          {"pos": 2, "views": 9_876_543, "size": 2, "at": 1796224500})
         self.assertEqual(kworb.parse_daily_chart(daily, "OTHER_VIDEO")["pos"], None)
+        # Music videos trending worldwide: kworb adds up every country's trending list (# = in how many countries).
+        world = ('<span class="pagetitle"><strong>Music videos trending worldwide | 2026-12-03 13:40 EST</strong></span>'
+                 '<table><tr><th></th><th></th><th class="text">Video</th><th>#</th><th class="text">Highlights</th></tr>'
+                 '<tr><td>1</td><td>NEW</td><td class="text"><div><a href="/youtube/trending/video/12s3TIigzeI.html">'
+                 'Love is Blind</a></div></td>\n<td>50</td><td class="mp text"><div>#1 Mexico, #1 Brazil</div></td></tr>'
+                 '<tr><td>2</td><td><span class="up">+3</span></td><td class="text"><div><a href="/youtube/trending/video/'
+                 'SUPERCAR_01.html">SON TUNG M-TP | SUPERCAR</a></div></td>\n<td>13</td><td class="mp text"><div>#1 Japan, '
+                 '#1 Vietnam, #19 United States</div></td></tr></table>')
+        self.assertEqual(kworb.parse_world_trending(world, "SUPERCAR_01"),
+                         {"pos": 2, "countries": 13, "top": "#1 Japan, #1 Vietnam, #19 United States", "size": 2,
+                          "at": 1796323200})  # 18:40 UTC
+        self.assertEqual(kworb.parse_world_trending(world, "OTHER_VIDEO")["pos"], None)
 
     def test_kworb_reads_a_page_again_only_when_changed(self):
         """Within a run kworb is asked whether a page changed (If-Modified-Since): "304" keeps the copy already
@@ -683,6 +695,7 @@ class NewSongTest(unittest.TestCase):
         from tracker.util import now
 
         daily = {"pos": 5, "views": 9_000_000, "size": 500, "at": 1000}  # SUPERCAR on the 24-hour chart
+        world = {"pos": 4, "countries": 13, "top": "#1 Japan", "size": 200, "at": 900}  # trending worldwide
 
         apple = {"vn": 3, "jp": 5}  # where SUPERCAR stands on each country's Apple Music chart
 
@@ -699,6 +712,7 @@ class NewSongTest(unittest.TestCase):
         with mock.patch.object(kworb, "fetch_video_trending", return_value={"overall": [], "music": []}), \
                 mock.patch.object(kworb, "fetch_video_stats", return_value={"chart_peak": 7}), \
                 mock.patch.object(kworb, "fetch_daily_chart", side_effect=lambda vid: dict(daily)), \
+                mock.patch.object(kworb, "fetch_world_trending", side_effect=lambda vid: dict(world)), \
                 mock.patch.object(kworb, "fetch_track_countries", return_value={"date": None, "countries": []}), \
                 mock.patch.object(social, "fetch_apple_chart", side_effect=apple_chart), \
                 mock.patch.object(eng, "APPLE_PAUSE", 0):
@@ -707,17 +721,20 @@ class NewSongTest(unittest.TestCase):
             s["upcoming"]["release_at"] = self.iso(now() - 3600)
             engine._check_new_song(False)
             data = self.db.get_setting("new_song_data")
-            self.assertEqual(set(data), {"yt_trending", "yt_stats", "yt_daily", "sp_charts", "am_charts"})
+            self.assertEqual(set(data), {"yt_trending", "yt_stats", "yt_world", "yt_daily", "sp_charts", "am_charts"})
+            self.assertEqual(data["yt_world"]["data"], dict(world, best=4, best_at=900))
             self.assertEqual(data["yt_daily"]["data"], dict(daily, best=5, best_at=1000))
             am = data["am_charts"]["data"]
             self.assertEqual([(r["code"], r["pos"], r["best"]) for r in am["countries"]], [("vn", 3, 3), ("jp", 5, 5)])
             self.assertEqual((am["checked"], am["of"], am["updated"]), (18, 18, "03:44 EST"))
             daily.update(pos=8, views=7_000_000, at=2000)  # dropped to #8 the next time: the best stays #5
+            world.update(pos=None, countries=None, top=None, at=1900)  # off the worldwide list: the best stays
             apple.clear()
             apple["vn"] = 4  # down to #4 in Vietnam, out of Japan's chart: the best positions stay
             engine._check_new_song(True)
             data = self.db.get_setting("new_song_data")
             self.assertEqual(data["yt_daily"]["data"], dict(daily, best=5, best_at=1000))
+            self.assertEqual(data["yt_world"]["data"], dict(world, best=4, best_at=900))
             self.assertEqual([(r["code"], r["pos"], r["best"]) for r in data["am_charts"]["data"]["countries"]],
                              [("vn", 4, 3), ("jp", None, 5)])
             self.assertEqual(list(data["am_charts"]["data"]["vn_days"].values()), [4])  # the day's latest check
@@ -794,7 +811,8 @@ class NewSongTest(unittest.TestCase):
                 mock.patch.object(eng.time, "time", lambda: clock[0]), \
                 mock.patch.object(eng.time, "sleep", lambda sec: clock.__setitem__(0, clock[0] + sec)), \
                 mock.patch.object(kworb, "fetch_video_trending", side_effect=trending), \
-                mock.patch.object(kworb, "fetch_daily_chart", return_value={"pos": 3, "views": 5, "size": 500, "at": 1}):
+                mock.patch.object(kworb, "fetch_daily_chart", return_value={"pos": 3, "views": 5, "size": 500, "at": 1}), \
+                mock.patch.object(kworb, "fetch_world_trending", return_value={"pos": 5, "size": 200, "at": 1}):
             engine.watch_release(until=clock[0] + 12 * 60, publish=publish)
             self.assertEqual(asked, [1800, 2100, 2400])  # 30 minutes after the release, then every 5 minutes
             self.assertEqual(shown, [1800])              # #1 → #2 at 2400: 2 minutes before the run's own update

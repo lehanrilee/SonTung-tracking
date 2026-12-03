@@ -37,7 +37,7 @@ NEW_SONG_SP_MARKS = tuple(range(1_000_000, 100_000_001, 1_000_000))  # Spotify g
 WATCH_LEAD, WATCH_SECONDS = 15 * 60, 6 * 3600  # the new MV's views minute by minute: 15 min before to 6 h after
 NEW_SONG_FAST = 24 * 3600          # the release's first 24 hours: kworb's trending ranks and 24-hour chart…
 KWORB_FAST_EVERY = 5 * 60          # … every 5 minutes
-KWORB_FAST = ("yt_trending", "yt_daily")
+KWORB_FAST = ("yt_trending", "yt_world", "yt_daily")
 KWORB_PUBLISH_TAIL = 3 * 60        # ranks changed this close to the run's end: its own website update shows them
 # An artist's total rising this much in one count (2% and over 5M) is held back until the next count confirms it.
 SCAN_RISE, SCAN_RISE_MIN = 0.02, 5_000_000
@@ -811,6 +811,7 @@ class Engine:
         data = dict(self.db.get_setting("new_song_data", {}) or {})
         jobs = (("yt_trending", up.get("yt_id"), KWORB_FAST_EVERY if fast else 3600, kworb.fetch_video_trending),
                 ("yt_stats", up.get("yt_id"), 3 * 3600, kworb.fetch_video_stats),
+                ("yt_world", up.get("yt_id"), KWORB_FAST_EVERY if fast else 3600, kworb.fetch_world_trending),
                 ("yt_daily", up.get("yt_id"), KWORB_FAST_EVERY if fast else 3 * 3600, kworb.fetch_daily_chart),
                 ("sp_charts", up.get("track_id"), 3 * 3600, kworb.fetch_track_countries),
                 ("am_charts", up.get("title"), APPLE_SECONDS, self._apple_new_song))
@@ -825,7 +826,7 @@ class Engine:
                 continue
             try:
                 new = fetch(ref)
-                if key == "yt_daily":  # the best place so far on the 24-hour chart, and when it was reached
+                if key in ("yt_daily", "yt_world"):  # the best place so far on the list, and when it was reached
                     prev = (old.get("data") or {}) if old.get("ref") == ref else {}
                     if new.get("pos") and (not prev.get("best") or new["pos"] < prev["best"]):
                         new.update(best=new["pos"], best_at=new.get("at") or now())

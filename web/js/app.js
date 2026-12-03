@@ -1335,6 +1335,8 @@ const na = (n, f = fmt) => (isNum(n) ? f(n) : NA);
 // The daily global chart: kworb's 500 most viewed music videos worldwide in the past 24 hours (made a few times a
 // day). YouTube's own daily chart only opens in a browser (reCAPTCHA): linked for checking by hand.
 const KW_DAILY_URL = "https://kworb.net/youtube/";
+// Music videos trending worldwide: kworb adds up every country's YouTube trending list.
+const KW_WORLD_URL = "https://kworb.net/youtube/trending.html";
 const YT_DAILY_URL = "https://charts.youtube.com/charts/TopVideos/global/daily";
 const YT_WORD = `<span class="c-yt">YouTube</span>`, SP_WORD = `<span class="c-sp">Spotify</span>`;
 const AM_WORD = `<span class="c-am">Apple Music</span>`;
@@ -1476,7 +1478,7 @@ function nsYoutubeTodo(d) {
       <div><b class="ns-vtitle">${esc(v.title)}</b><div class="muted">Premiere đã lên lịch trên kênh YouTube</div>
       <a class="src-link" href="${watch}" target="_blank" rel="noopener">Mở trang chờ ↗</a></div>
     </div>` : ""}
-    <div class="grid g4">
+    <div class="grid ns-kpis">
       ${nsKpi("Lượt xem", NA, `Trong 1 giờ qua: ${NA}`, { red: true })}
       ${nsKpi("Lượt thích", na(v && v.likes), v && isNum(v.likes) ? "Trên trang chờ công chiếu · số chính xác" : `Tỉ lệ người xem bấm thích: ${NA}`)}
       ${nsKpi("Bình luận", NA, "Số đầy đủ, không làm tròn")}
@@ -1484,10 +1486,11 @@ function nsYoutubeTodo(d) {
       ${nsPremiere(y)}
       ${nsKpi("Lượt xem 24 giờ đầu", NA, `Có số lúc ${fmtDT(d.release_at + 86400)}`)}
       ${nsKpi("Thịnh hành Việt Nam", NA, "kworb.net · 24 giờ đầu: app kiểm tra mỗi 5 phút")}
-      ${nsKpi("BXH YouTube toàn cầu", NA, "Top 500 MV toàn cầu · lượt xem 24 giờ qua · cập nhật nhiều lần mỗi ngày")}
+      ${nsKpi("Thịnh hành toàn cầu", NA, "kworb.net · 24 giờ đầu: app kiểm tra mỗi 5 phút")}
+      ${nsKpi("Most viewed 24 giờ · toàn cầu", NA, "Top 500 MV toàn cầu · lượt xem 24 giờ qua")}
     </div>
     ${nsSrc([["YouTube", watch, "lượt xem, lượt thích, bình luận, người xem công chiếu"], ["kworb.net", "https://kworb.net/youtube/trending/vn.html", "thịnh hành"],
-      ["kworb.net", KW_DAILY_URL, "BXH 24 giờ toàn cầu"], ["YouTube Charts", YT_DAILY_URL, "BXH chính thức hằng ngày"]])}
+      ["kworb.net", KW_WORLD_URL, "thịnh hành toàn cầu"], ["kworb.net", KW_DAILY_URL, "most viewed 24 giờ toàn cầu"], ["YouTube Charts", YT_DAILY_URL, "BXH chính thức hằng ngày"]])}
     ${nsLiveRow(d, v)}
     <div class="grid g2" style="margin-top:18px">
       ${card(`🏁 Các mốc lượt xem <span class="faint">tính từ ${fmtDT(d.release_at)}</span>`, `<div class="table-wrap"><table><thead><tr><th>Mốc</th><th>Đạt lúc</th><th class="r">Sau khi ra mắt</th></tr></thead>
@@ -1518,7 +1521,7 @@ function nsSpotifyTodo(d) {
 function nsYoutube(d) {
   const y = d.youtube;
   if (!y || !y.video || y.video.upcoming || !isNum(y.video.views)) return nsYoutubeTodo(d);
-  const v = y.video, st = y.stats || null, tr = y.trending, yc = y.chart;
+  const v = y.video, st = y.stats || null, tr = y.trending, yc = y.chart, yw = y.world;
   const marks = nsMarkList(d, "youtube");
   const next = marks.find((m) => m > v.views);
   const f24 = y.first24h;
@@ -1527,14 +1530,19 @@ function nsYoutube(d) {
   const chartNote = yc ? [
     yc.pos ? `Top ${yc.size} · ${fmt(yc.views)} lượt xem 24 giờ qua` : `Chưa vào Top ${yc.size} MV toàn cầu 24 giờ qua`,
     yc.best && yc.best !== yc.pos ? `cao nhất #${yc.best}` : "",
-    yc.at ? `cập nhật ${fmtDT(yc.at)}` : "",
+    yc.at ? `kworb cập nhật ${fmtDT(yc.at)}` : "",
   ].filter(Boolean).join(" · ") : "Top 500 MV toàn cầu · lượt xem 24 giờ qua";
+  const worldNote = yw ? [
+    yw.pos ? `thịnh hành ở ${yw.countries} quốc gia` : `Chưa vào Top ${yw.size} MV thịnh hành toàn cầu`,
+    yw.best && yw.best !== yw.pos ? `cao nhất #${yw.best}` : "",
+    yw.at ? `kworb cập nhật ${fmtDT(yw.at)}` : "",
+  ].filter(Boolean).join(" · ") : "Đang chờ kworb.net";
   return `<div class="ns-video">
       ${v.thumb ? `<a class="ns-thumb" href="${watch}" target="_blank" rel="noopener"><img src="${esc(v.thumb)}" alt="" loading="lazy"></a>` : ""}
       <div><b class="ns-vtitle">${esc(v.title)}</b><div class="muted">Cập nhật lần cuối: <b>${fmtDT(v.last_checked_at, true)}</b></div>
       <a class="src-link" href="${watch}" target="_blank" rel="noopener">Xem trên YouTube ↗</a></div>
     </div>
-    <div class="grid g4">
+    <div class="grid ns-kpis">
       <div class="card card-red kpi"><small>Lượt xem</small><div class="v num">${fmt(v.views)}</div><div class="d">${isNum(y.gain_1h) ? `<span class="up">${signed(y.gain_1h)}</span> <span class="faint">trong 1 giờ qua</span>` : `<span class="faint">Trong 1 giờ qua: ${NA}</span>`}</div></div>
       <div class="card kpi"><small>Lượt thích</small><div class="v num">${na(v.likes)}</div><div class="d faint">${isNum(v.likes) && v.views ? `${pct(v.likes / v.views, 2)} người xem bấm thích` : ""}</div></div>
       <div class="card kpi"><small>Bình luận</small><div class="v num">${isNum(v.comments) ? ytComments(v) : NA}</div><div class="d faint">${!isNum(v.comments) ? "" : v.comments_exact ? "Số chính xác" : "Tạm hiện số làm tròn trên trang video"}</div></div>
@@ -1542,10 +1550,11 @@ function nsYoutube(d) {
       ${nsPremiere(y)}
       <div class="card kpi"><small>Lượt xem 24 giờ đầu</small><div class="v num">${f24 ? `${f24.within > 120 ? "≈ " : ""}${fmt(f24.views)}` : NA}</div><div class="d faint">${f24 ? `tới ${fmtDT(d.release_at + 86400)}` : `Có số lúc ${fmtDT(d.release_at + 86400)}`}</div></div>
       <div class="card kpi"><small>Thịnh hành Việt Nam</small><div class="v num">${vn ? `#${vn.pos}` : NA}</div><div class="d faint">${tr ? `${vn ? "" : "Chưa vào danh sách · "}${nsTrendTime(tr, y.trending_at)}` : "Đang chờ kworb.net"}</div></div>
-      <div class="card kpi"><small>BXH YouTube toàn cầu</small><div class="v num">${yc && yc.pos ? `#${yc.pos}` : NA}</div><div class="d faint">${chartNote}</div></div>
+      <div class="card kpi"${yw && yw.top ? ` title="${esc(yw.top)}"` : ""}><small>Thịnh hành toàn cầu</small><div class="v num">${yw && yw.pos ? `#${yw.pos}` : NA}</div><div class="d faint">${worldNote}</div></div>
+      <div class="card kpi"><small>Most viewed 24 giờ · toàn cầu</small><div class="v num">${yc && yc.pos ? `#${yc.pos}` : NA}</div><div class="d faint">${chartNote}</div></div>
     </div>
     ${nsSrc([["YouTube", watch, "lượt xem, lượt thích, bình luận, người xem công chiếu"], ["kworb.net", kwTrend, "thịnh hành"], ["kworb.net", kwVideo, "BXH"],
-      ["kworb.net", KW_DAILY_URL, "BXH 24 giờ toàn cầu"], ["YouTube Charts", YT_DAILY_URL, "BXH chính thức hằng ngày"]])}
+      ["kworb.net", KW_WORLD_URL, "thịnh hành toàn cầu"], ["kworb.net", KW_DAILY_URL, "most viewed 24 giờ toàn cầu"], ["YouTube Charts", YT_DAILY_URL, "BXH chính thức hằng ngày"]])}
     ${nsLiveRow(d, v)}
     <div class="grid g2" style="margin-top:18px">
       ${card(`🏁 Các mốc lượt xem <span class="faint">tính từ ${fmtDT(d.release_at)}</span>`, nsMarks(y.milestones, v.views, marks, "lượt xem")
@@ -1599,7 +1608,8 @@ function nsLive(d) {
       "Lượt xem mỗi giờ / mỗi 24 giờ: tính từ đúng giờ ra mắt, nội suy giữa các lần đếm.",
       "Peak công chiếu: số người xem cùng lúc cao nhất khi MV công chiếu (Premiere) trên YouTube — app đếm <b>mỗi 5 giây</b> trong lúc công chiếu.",
       "Thịnh hành YouTube (từng quốc gia) lấy từ <b>kworb.net</b>. kworb tự cập nhật vài lần mỗi ngày (giờ không cố định); app kiểm tra <b>mỗi 5 phút trong 24 giờ đầu</b> sau khi ra mắt (thứ hạng đổi là lên web ngay), sau đó mỗi giờ.",
-      "BXH YouTube toàn cầu: hạng của MV trong <b>500 MV được xem nhiều nhất thế giới 24 giờ qua</b> (kworb.net làm lại nhiều lần mỗi ngày; app kiểm tra mỗi 5 phút trong 24 giờ đầu, sau đó mỗi 3 giờ), kèm hạng cao nhất. BXH chính thức hằng ngày của YouTube Charts chỉ mở được bằng trình duyệt (YouTube chặn đọc tự động bằng reCAPTCHA) — có link trong phần Nguồn.",
+      "Thịnh hành toàn cầu: hạng của MV trong danh sách <b>MV thịnh hành toàn thế giới</b> của kworb.net (gộp danh sách thịnh hành YouTube của từng quốc gia; kèm số quốc gia MV đang thịnh hành), kworb làm lại ~30 phút/lần; app kiểm tra mỗi 5 phút trong 24 giờ đầu, sau đó mỗi giờ.",
+      "Most viewed 24 giờ (toàn cầu): hạng của MV trong <b>500 MV được xem nhiều nhất thế giới 24 giờ qua</b> (kworb.net làm lại nhiều lần mỗi ngày; app kiểm tra mỗi 5 phút trong 24 giờ đầu, sau đó mỗi 3 giờ), kèm hạng cao nhất. BXH chính thức hằng ngày của YouTube Charts chỉ mở được bằng trình duyệt (YouTube chặn đọc tự động bằng reCAPTCHA) — có link trong phần Nguồn.",
       "Spotify chỉ cập nhật số stream ~1 lần/ngày, nên mốc stream (mỗi 1.000.000) tính theo lúc Spotify hiện số mới.",
       ["Spotify 7 ngày đầu:", [
         "<b>Stream 7 ngày đầu</b>: số stream Spotify hiện lần đầu sau đủ 7 ngày kể từ giờ ra mắt",

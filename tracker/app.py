@@ -266,6 +266,7 @@ class App:
                 first24h = {"views": int(round(interpolate(pts, day_end))),
                             "within": 0 if pts[i][0] == day_end else pts[i][0] - pts[i - 1][0]}
             trending, stats, chart = snap("yt_trending", vid), snap("yt_stats", vid), snap("yt_daily", vid)
+            world = snap("yt_world", vid)
             pr = self.db.get_setting("premiere", {}) or {}
             out["youtube"] = {
                 "video": self._yt_view(row, pts, s),
@@ -282,6 +283,7 @@ class App:
                 "trending": trending.get("data"), "trending_at": trending.get("checked_at"),
                 "stats": stats.get("data"), "stats_at": stats.get("checked_at"),
                 "chart": chart.get("data"), "chart_at": chart.get("checked_at"),
+                "world": world.get("data"), "world_at": world.get("checked_at"),
             }
         tid = up.get("track_id")
         track = self.db.track(tid) if tid else None

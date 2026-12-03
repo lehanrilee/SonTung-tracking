@@ -127,21 +127,47 @@ except Exception:  # no time zone data: fall back to the label
 _US_EASTERN = {"EDT": -4, "EST": -5}
 
 
+# Music videos trending worldwide: kworb adds up every country's YouTube trending list (remade every ~30 minutes).
+TRENDING_WORLD_URL = "https://kworb.net/youtube/trending.html"
+
+
+def _made_at(page: str, title: str) -> Optional[int]:
+    """When kworb made a list, from its heading "<title> | 2026-12-03 13:40 EST" (New York time)."""
+    m = re.search(re.escape(title) + r" \| (\d{4}-\d\d-\d\d \d\d:\d\d) ([A-Z]{2,4})", page)
+    if not m:
+        return None
+    made = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M")
+    zone = _NEW_YORK or timezone(timedelta(hours=_US_EASTERN.get(m.group(2), -5)))
+    return int(made.replace(tzinfo=zone).timestamp())
+
+
 def parse_daily_chart(page: str, video_id: str) -> Dict:
     """A video's place among the most viewed music videos worldwide in the past 24 hours (``pos``, None when it is
     not on the list), its views in those 24 hours, the list's size and when kworb made it (``at``)."""
-    m = re.search(r"past 24 hours \| (\d{4}-\d\d-\d\d \d\d:\d\d) ([A-Z]{2,4})", page)
-    at = None
-    if m:
-        made = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M")
-        zone = _NEW_YORK or timezone(timedelta(hours=_US_EASTERN.get(m.group(2), -5)))
-        at = int(made.replace(tzinfo=zone).timestamp())
     rows = re.findall(r'<tr><td>(\d+)</td><td>[^<]*</td><td class="text"><div><a href="(?:video/|https://www\.youtube\.com/'
                       r'watch\?v=)([A-Za-z0-9_-]{11})[^"]*">[^<]*</a></div></td>\s*<td>([\d,]+)</td>', page)
     if not rows:
         raise KworbError("kworb: không đọc được BXH 24 giờ của YouTube")
     hit = next((r for r in rows if r[1] == video_id), None)
-    return {"pos": int(hit[0]) if hit else None, "views": _num(hit[2]) if hit else None, "size": len(rows), "at": at}
+    return {"pos": int(hit[0]) if hit else None, "views": _num(hit[2]) if hit else None, "size": len(rows),
+            "at": _made_at(page, "past 24 hours")}
+
+
+def parse_world_trending(page: str, video_id: str) -> Dict:
+    """A video's place on kworb's list of music videos trending worldwide (``pos``, None when it is not on it), in
+    how many countries it trends (``countries``) and its three best places there (``top``), with the list's size
+    and when kworb made it (``at``)."""
+    rows = re.findall(r'<tr><td>(\d+)</td>(?:(?!</tr>).)*?href="/youtube/trending/video/([A-Za-z0-9_-]{11})\.html"'
+                      r'(?:(?!</tr>).)*?<td>(\d+)</td>\s*<td class="mp text"><div>(.*?)</div>', page, re.S)
+    if not rows:
+        raise KworbError("kworb: không đọc được danh sách thịnh hành toàn cầu")
+    hit = next((r for r in rows if r[1] == video_id), None)
+    return {"pos": int(hit[0]) if hit else None, "countries": int(hit[2]) if hit else None,
+            "top": _text(hit[3]) if hit else None, "size": len(rows), "at": _made_at(page, "trending worldwide")}
+
+
+def fetch_world_trending(video_id: str) -> Dict:
+    return parse_world_trending(_get(TRENDING_WORLD_URL), video_id)
 
 
 def fetch_daily_chart(video_id: str) -> Dict:

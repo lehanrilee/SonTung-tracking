@@ -814,3 +814,11 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 @media (max-width: 360px) {
   .ns-ruler span.alt b { display: none; } /* narrow phones: a date every other day */
 }
+
+/* New Songs: 9 key numbers, 3 per row (2 on smaller screens, where an odd last box takes the whole row). */
+.ns-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1080px) {
+  .ns-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ns-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) { .ns-kpis { gap: 10px; } }
