@@ -1432,14 +1432,16 @@ function nsLiveRow(d, v) {
 // (Peak 24h, best rank, streams), then the milestones go on until the campaign ends (day 15).
 function nsSpotifyKpis(d, sp) {
   const t = sp && sp.track, ch = sp && sp.charts, wk = sp && sp.week, p7 = sp && sp.plays_7d;
+  // Spotify shows a new song's plays as 0 until its first public count (its daily update, usually 2–6 a.m.).
+  const pub = !!(t && t.playcount > 0), SP_WHEN = "Spotify cập nhật 1 lần/ngày, thường 2–6 giờ sáng";
   const next = nsMarkList(d, "spotify").find((m) => m > ((t && t.playcount) || 0));
   const vn = ch && (ch.countries || []).find((r) => r.code === "vn");
   const dm = (iso) => isoDate(iso).slice(0, 5);
   const weekDone = wk && ch && ch.date >= wk.to;
   return `<div class="grid g4">
-      ${nsKpi("Stream trên Spotify", na(t && t.playcount), t ? `Spotify cập nhật ${fmtDT(t.last_change_at || t.last_checked_at)}` : "Spotify cập nhật ~1 lần/ngày", { red: true })}
-      ${nsKpi("Tăng lần gần nhất", t && isNum(t.last_delta) ? signed(t.last_delta) : NA, t && isNum(t.last_delta) ? `Spotify cập nhật ${fmtDT(t.last_delta_at)}` : "Chờ Spotify cập nhật (~1 lần/ngày)")}
-      ${nsKpi("Mốc kế tiếp", na(next), t && isNum(next) ? `còn <b class="num">${fmt(next - (t.playcount || 0))}</b> stream` : "Mốc đầu tiên sau khi ra mắt", { faint: !t })}
+      ${nsKpi("Stream trên Spotify", pub ? fmt(t.playcount) : NA, pub ? `Spotify cập nhật ${fmtDT(t.last_change_at || t.last_checked_at)}` : t ? `Spotify chưa công bố số công khai · ${SP_WHEN}` : "Spotify cập nhật ~1 lần/ngày", { red: true })}
+      ${nsKpi("Tăng lần gần nhất", t && isNum(t.last_delta) ? signed(t.last_delta) : NA, t && isNum(t.last_delta) ? `Spotify cập nhật ${fmtDT(t.last_delta_at)}` : `Chờ Spotify cập nhật (${SP_WHEN})`)}
+      ${nsKpi("Mốc kế tiếp", na(next), pub && isNum(next) ? `còn <b class="num">${fmt(next - t.playcount)}</b> stream` : "Mốc đầu tiên sau khi ra mắt", { faint: !pub })}
       ${nsKpi("BXH Spotify Việt Nam", vn ? `#${vn.pos}` : NA, vn ? `ngày ${isoDate(ch.date)} · cao nhất #${vn.peak_pos}` : ch ? "Chưa vào Top 200 Việt Nam" : "Top 200 hằng ngày")}
       ${nsKpi("Stream 7 ngày đầu", p7 ? fmt(p7.plays) : NA, p7 ? `Spotify hiện số lúc ${fmtDT(p7.at)}` : `Có số sau ${fmtDT(d.release_at + 7 * 86400)}`)}
       ${nsKpi("Peak 24h · 7 ngày đầu", wk ? fmt(wk.peak.streams) : NA, wk ? `ngày ${isoDate(wk.peak.date)} · hạng #${wk.peak.pos}` : "Ngày nhiều stream nhất tại Việt Nam")}
@@ -2689,7 +2691,8 @@ function tickCountdown() {
     }
   } else {
     const t = up.track;
-    box.innerHTML = label + `<div class="cd-done num">${t ? `${fmt(t.playcount)} stream` : "Đang chờ lên Spotify…"}</div>`;
+    // A new song shows 0 until Spotify publishes its first public count (once a day): not "0 stream".
+    box.innerHTML = label + `<div class="cd-done num">${t ? (t.playcount > 0 ? `${fmt(t.playcount)} stream` : "Chờ Spotify công bố stream") : "Đang chờ lên Spotify…"}</div>`;
   }
 }
 
