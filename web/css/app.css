@@ -242,7 +242,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
    its straight bottom cut (2px under the table). Same red glow as the cut-out on the overview. */
 .page-head.has-cutout { padding-bottom: 0; }
 .page-head.has-cutout + * { position: relative; z-index: 1; }
-.head-cutout { position: relative; align-self: end; justify-self: center; margin: 0 0 -2px; }
+.head-cutout { position: relative; align-self: end; justify-self: start; margin: 0 0 -2px; }
 .head-cutout::before {
   content: ""; position: absolute; left: 6%; right: 6%; bottom: 0; top: 20%;
   background: radial-gradient(closest-side, rgba(229, 9, 20, .5), rgba(229, 9, 20, 0)); filter: blur(10px);
@@ -443,6 +443,7 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   .intro-cutout { max-width: 280px; margin: 0 auto 26px; }
   .intro-text { padding-bottom: 10px; }
   .page-head .frame { max-width: 360px; }
+  .head-cutout { justify-self: center; }
   .journey-facts { grid-template-columns: minmax(0, 1fr); }
   .footer-inner { grid-template-columns: minmax(0, 1fr); }
   .footer-cutout { max-width: 220px; order: 2; }
