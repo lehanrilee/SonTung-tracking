@@ -504,13 +504,15 @@ function gapChart(canvas, rivals, set) {
 
 /* ------------------------------------------------------------ helpers */
 function pageHead(word, hl, tagline, photo, caption, rotate = "") {
+  // rotate "cutout": a photo with its background removed — no frame, it stands on the top edge of the panel below.
+  const cut = rotate === "cutout";
   return `
-  <div class="page-head">
+  <div class="page-head${cut ? " has-cutout" : ""}">
     <div>
       <h1 class="h2" data-fit="60" data-min="18"><span class="line">${esc(word)} <span class="hl hl-wide">${esc(hl)}</span></span></h1>
       <p class="tagline">${tagline}</p>
     </div>
-    <figure class="frame ${rotate}"><img src="assets/${photo}" alt="${esc(caption)}" loading="lazy"></figure>
+    <figure class="${cut ? "head-cutout" : `frame ${rotate}`}"><img src="assets/${photo}" alt="${esc(caption)}" loading="lazy"></figure>
   </div>`;
 }
 function fitHeadings() {
@@ -2272,7 +2274,7 @@ function afterRecords() {
 async function pageViberate() {
   const v = await api("/api/viberate");
   return `<section class="page">
-    ${pageHead("Viberate", "Top 10.", `Top Artist from Vietnam - chỉ số <b>Viberate Popularity</b><br>Cập nhật mới nhất lúc <b>${fmtDT(v.fetched_at)}</b>`, "photo-red.jpg", "Đỏ rực")}
+    ${pageHead("Viberate", "Top 10.", `Top Artist from Vietnam - chỉ số <b>Viberate Popularity</b><br>Cập nhật mới nhất lúc <b>${fmtDT(v.fetched_at)}</b>`, "son-tung-cutout.png", "Sơn Tùng M-TP", "cutout")}
     <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th><th>Thể loại</th><th class="r">Viberate Popularity</th><th class="r">Thay đổi</th><th class="r">Cách #1</th></tr></thead>
     <tbody>${v.rows.map((r) => `<tr ${r.is_main ? 'style="background:var(--red-soft)"' : ""}>
       <td><span class="rank ${r.rank <= 3 ? "top" : ""}">${r.rank}</span></td>

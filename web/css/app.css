@@ -238,6 +238,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .note-box { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--card-2); border: 1px dashed var(--line-2); color: var(--muted); font-size: 13.5px; line-height: 1.6; }
 .note-box b { color: var(--text); }
 .page-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 340px); gap: clamp(20px, 4vw, 60px); align-items: center; padding: 56px 0 28px; }
+/* A photo with its background removed: no frame — it stands on the top edge of the table right below, which hides
+   its straight bottom cut (2px under the table). Same red glow as the cut-out on the overview. */
+.page-head.has-cutout { padding-bottom: 0; }
+.page-head.has-cutout + * { position: relative; z-index: 1; }
+.head-cutout { position: relative; align-self: end; justify-self: center; margin: 0 0 -2px; }
+.head-cutout::before {
+  content: ""; position: absolute; left: 6%; right: 6%; bottom: 0; top: 20%;
+  background: radial-gradient(closest-side, rgba(229, 9, 20, .5), rgba(229, 9, 20, 0)); filter: blur(10px);
+}
+.head-cutout img { position: relative; display: block; height: clamp(250px, 28vw, 340px); width: auto; max-width: 100%; object-fit: contain; object-position: 50% 100%; }
 
 /* ------------------------------------------------------------ journey */
 .journey { display: grid; grid-template-columns: minmax(220px, 420px) minmax(0, 1fr); gap: clamp(20px, 4vw, 56px); align-items: center; }
