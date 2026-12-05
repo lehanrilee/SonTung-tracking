@@ -1,0 +1,1 @@
+window.ST_CONFIG = {"mode": "static", "refresh_minutes": 15, "goatcounter": "https://sontungdatatracking.goatcounter.com/count", "live": {"topic": "sontung-tracking-live-6e150eef27ee", "key": "9w7kRT0W_ZJd7khrGRP9iOMCNnxclfDdKyfJHOoV558"}};
