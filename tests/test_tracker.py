@@ -1296,6 +1296,17 @@ class SocialTest(unittest.TestCase):
         self.assertEqual((s["followers"], s["latest"]), (8_189_485, [{"id": "A"}]))
         self.assertGreater(s["retry_at"], eng.now() + eng.IG_RETRY_SECONDS - 60)
         self.assertEqual(len(alerts), 1)
+        # The same login within 3 hours: left alone. A new login (IG_SESSION replaced): tried at once.
+        fresh = {"name": "Sơn Tùng M-TP", "followers": 8_190_000, "following": 0, "posts": 41, "latest": [{"id": "B"}]}
+        with mock.patch.object(social, "ig_session", return_value={"cookie": "sessionid=1"}), \
+                mock.patch.object(social, "fetch_instagram", return_value=fresh) as fetch:
+            s = engine._social_instagram("sontungmtp", s, False)
+        fetch.assert_not_called()
+        with mock.patch.object(social, "ig_session", return_value={"cookie": "sessionid=2"}), \
+                mock.patch.object(social, "fetch_instagram", return_value=fresh) as fetch:
+            s = engine._social_instagram("sontungmtp", s, False)
+        fetch.assert_called_once()
+        self.assertEqual((s["followers"], s["retry_at"], s["login_error"], s["login_key"]), (8_190_000, None, None, None))
 
     def test_x_timeline_and_login(self):
         from unittest import mock

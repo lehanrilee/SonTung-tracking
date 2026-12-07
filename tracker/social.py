@@ -13,6 +13,7 @@ public pages (no login) — plus Apple Music charts (via kworb.net).
 from __future__ import annotations
 
 import gzip
+import hashlib
 import html as htmllib
 import http.client
 import json
@@ -598,6 +599,12 @@ def ig_session() -> Optional[Dict]:
         return None
     csrf = re.search(r"(?:^|;\s*)csrftoken=([^;]+)", cookie)
     return {"cookie": cookie, "ua": data.get("ua") or UA, "csrf": csrf.group(1) if csrf else ""}
+
+
+def ig_session_key() -> Optional[str]:
+    """A short fingerprint of the saved Instagram login (never the login itself): tells whether it was replaced."""
+    sess = ig_session()
+    return hashlib.sha256(sess["cookie"].encode()).hexdigest()[:12] if sess else None
 
 
 def _ig_post(n: Dict, owner: Optional[str]) -> Dict:

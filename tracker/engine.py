@@ -1048,13 +1048,15 @@ class Engine:
     def _social_instagram(self, handle: str, s: Dict, force: bool) -> Dict:
         ts = now()
         if social.ig_session():
-            if ts < int(s.get("retry_at") or 0) and not force:
+            key = social.ig_session_key()
+            # Refused before: left alone for 3 hours — unless the login was replaced since (a new IG_SESSION).
+            if ts < int(s.get("retry_at") or 0) and s.get("login_key") == key and not force:
                 return s
             try:
                 d = social.fetch_instagram(handle)
             except social.SocialError as e:
                 # Keep the last exact numbers (the page shows when they were read) and try again later.
-                s.update(retry_at=ts + IG_RETRY_SECONDS, login_error=str(e)[:200])
+                s.update(retry_at=ts + IG_RETRY_SECONDS, login_error=str(e)[:200], login_key=key)
                 self.notifier.alert("social_login", "warning", "🔑 Instagram: chưa đọc được số liệu",
                                     "%s. Số liệu Instagram tạm giữ nguyên, app tự thử lại sau 3 giờ. Nếu lỗi kéo "
                                     "dài: mở app Instagram xác nhận đăng nhập, hoặc đăng nhập lại." % e,
@@ -1064,7 +1066,7 @@ class Engine:
             else:
                 s.update(checked_at=ts, name=d["name"], followers=d["followers"], following=d["following"],
                          posts=d["posts"], latest=d["latest"], posts_at=ts, exact=True, followers_text=None,
-                         source="login", retry_at=None, login_error=None)
+                         source="login", retry_at=None, login_error=None, login_key=None)
                 return s
         if not force and s.get("source") == "embed" and ts - int(s.get("checked_at") or 0) < IG_EMBED_SECONDS:
             return s
