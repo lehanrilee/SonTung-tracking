@@ -1326,7 +1326,7 @@ function nsWait() {
     <div class="ns-wait-photo"><img class="ns-wait-img" src="assets/newsong-wait.jpg" alt="Sơn Tùng M-TP">${shrug("desk")}</div>
     <div class="ns-wait-text">
       <div class="eyebrow">New Songs</div>
-      <h1 class="display ns-wait-title" data-fit="58" data-min="16"><span class="line">CÙNG ĐÓN CHỜ SẢN PHẨM KẾ TIẾP</span><span class="line">CỦA <span class="hl">"TẤM THÂN BÉ NHỎ"</span> NHÉ !!</span></h1>
+      <h1 class="display ns-wait-title" data-fit="58" data-min="16"><span class="line">CÙNG ĐÓN CHỜ SẢN PHẨM KẾ TIẾP</span><span class="line">CỦA <span class="hl">"TẤM THÂN NHỎ BÉ"</span> NHÉ !!</span></h1>
       ${shrug("mob")}
     </div>
   </div>`;
