@@ -1,0 +1,2822 @@
+/* SƠN TÙNG M-TP's DATA TRACKING — front-end (vanilla JS + Chart.js) */
+"use strict";
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+const NF = new Intl.NumberFormat("vi-VN");
+const WD = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+const pad = (n) => String(n).padStart(2, "0");
+const isNum = (n) => typeof n === "number" && isFinite(n);
+const fmt = (n) => (isNum(n) ? NF.format(Math.round(n)) : "—");
+const signed = (n) => (isNum(n) ? (n > 0 ? "+" : n < 0 ? "−" : "±") + NF.format(Math.abs(Math.round(n))) : "—");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nowSec = () => Math.floor(Date.now() / 1000);
+// Chromium browsers draw the live subscriber embed's digits narrower; app.css crops it differently for them.
+if (navigator.userAgentData) document.documentElement.classList.add("blink");
+
+function fmtDate(ts) {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+function fmtDT(ts, sec = false) {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}${sec ? ":" + pad(d.getSeconds()) : ""} ${fmtDate(ts)}`;
+}
+function fmtFull(ts) {
+  if (!ts) return "—";
+  return `${WD[new Date(ts * 1000).getDay()]}, ${fmtDT(ts, true)}`;
+}
+function ago(ts) {
+  if (!ts) return "chưa có";
+  const s = Math.max(0, nowSec() - ts);
+  if (s < 60) return "vừa xong";
+  if (s < 3600) return `${Math.floor(s / 60)} phút trước`;
+  if (s < 86400) return `${Math.floor(s / 3600)} giờ trước`;
+  return `${Math.floor(s / 86400)} ngày trước`;
+}
+function pct(x, digits = 2) {
+  if (!isNum(x)) return "—";
+  if (x >= 1) return `${NF.format(Math.round(x * 100))}%`; // target reached: "100%", not "100,00%"
+  let s = (x * 100).toFixed(digits);
+  if (x < 1 && Number(s) >= 100) s = (100 - 10 ** -digits).toFixed(digits); // never "100%" before the target is reached
+  return s.replace(".", ",") + "%";
+}
+function isoDate(d) {
+  if (!d) return "—";
+  const [y, m, day] = String(d).split("-");
+  return day ? `${day}/${m}/${y}` : m ? `${m}/${y}` : y;
+}
+const ZONE = {
+  overtaken: { label: "ĐÃ VƯỢT MẶT", short: "Đã vượt" },
+  danger: { label: "NGUY HIỂM", short: "Nguy hiểm" },
+  potential: { label: "TIỀM NĂNG NGUY HIỂM", short: "Tiềm năng" },
+  safe: { label: "CHƯA CÓ VẤN ĐỀ", short: "An toàn" },
+};
+
+/* ------------------------------------------------------------------ api */
+const CFG = window.ST_CONFIG || {};
+// Website mode (GitHub Pages): read-only, numbers come from JSON snapshots.
+const STATIC = CFG.mode === "static";
+// The owner's private view lives at rieng.html (a separate link). A device learns the key once from
+// the private link (rieng.html#k=<key>); index.html always stays the neutral public view.
+const PRIVATE_PAGE = document.documentElement.dataset.view === "private";
+// Messenger, Zalo, Facebook… open links in their own browser: keep the private link intact there,
+// so "Mở bằng Chrome" still carries the key.
+const IN_APP_BROWSER = /; wv\)|FBAN|FBAV|FB_IAB|Instagram|Zalo|Line\/|BytedanceWebview|musical_ly|MicroMessenger/i.test(navigator.userAgent);
+// Installed app (home screen): it may not share storage with the browser, so it can be unlocked by hand once.
+const STANDALONE = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const KEY_HASH = /^#(?:k|rieng)=([A-Za-z0-9_-]{43})$/;
+const VAULT = { key: null, data: null };
+// Private link: rieng.html#k=<key> (older links: #rieng=<key>); #khoa forgets the key on this device.
+// Returns true when the page navigates away.
+function applyKeyHash(running) {
+  if (location.hash === "#khoa") {
+    localStorage.removeItem("st_vault_key");
+    history.replaceState(null, "", location.pathname + location.search + "#/");
+    if (PRIVATE_PAGE) location.replace("./");
+    else if (running) location.reload();
+    return PRIVATE_PAGE || running;
+  }
+  const m = location.hash.match(KEY_HASH);
+  if (!m) return false;
+  const known = localStorage.getItem("st_vault_key") === m[1];
+  localStorage.setItem("st_vault_key", m[1]);
+  if (!PRIVATE_PAGE) {
+    location.replace("rieng.html" + (IN_APP_BROWSER ? "#k=" + m[1] : "#/"));
+    return true;
+  }
+  if (!IN_APP_BROWSER) history.replaceState(null, "", location.pathname + location.search + "#/");
+  if (running && !known) {
+    location.reload();
+    return true;
+  }
+  return false;
+}
+let LEAVING = false;
+if (STATIC) {
+  LEAVING = applyKeyHash(false);
+  if (PRIVATE_PAGE && !LEAVING) {
+    VAULT.key = localStorage.getItem("st_vault_key");
+    if (!VAULT.key && !STANDALONE) {
+      LEAVING = true; // strangers who open rieng.html just see the public site
+      location.replace("./");
+    }
+  }
+}
+// The public view stays neutral: no rival labels, zones, gaps or rival alerts.
+const NEUTRAL = STATIC && !VAULT.key;
+// The installed private app without a key yet shows a one-time unlock screen.
+const LOCKED = STATIC && PRIVATE_PAGE && !VAULT.key && !LEAVING;
+let dataVersion = "";
+
+async function api(path, opts = {}) {
+  if (STATIC) return staticApi(path, opts);
+  const res = await fetch(path, {
+    method: opts.method || "GET",
+    headers: opts.body ? { "Content-Type": "application/json" } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Lỗi HTTP ${res.status}`);
+  return data;
+}
+
+const STATIC_FILES = [
+  [/^\/api\/state$/, () => "data/state.json"],
+  [/^\/api\/songs$/, () => "data/songs.json"],
+  [/^\/api\/songs\/([A-Za-z0-9]{22})$/, (m) => `data/songs/${m[1]}.json`],
+  [/^\/api\/youtube$/, () => "data/youtube.json"],
+  [/^\/api\/youtube\/([A-Za-z0-9_-]{11})$/, (m) => `data/youtube/${m[1]}.json`],
+  [/^\/api\/newsong$/, () => "data/newsong.json"],
+  [/^\/api\/social$/, () => "data/social.json"],
+  [/^\/api\/artists\/([A-Za-z0-9]{22})$/, (m) => `data/artists/${m[1]}.json`],
+  [/^\/api\/leaderboard$/, () => "data/leaderboard.json"],
+  [/^\/api\/records$/, () => "data/records.json"],
+  [/^\/api\/viberate$/, () => "data/viberate.json"],
+  [/^\/api\/alerts$/, () => "data/alerts.json"],
+];
+async function getJSON(url) {
+  const res = await fetch(`${url}?v=${encodeURIComponent(dataVersion)}`);
+  if (!res.ok) throw new Error(res.status === 404 ? "Chưa có dữ liệu cho mục này" : `Lỗi HTTP ${res.status}`);
+  return res.json();
+}
+async function staticApi(path, opts) {
+  if (opts.method && opts.method !== "GET") throw new Error("Web chỉ để xem");
+  const [p, qs] = path.split("?");
+  if (p === "/api/series") return staticSeries(new URLSearchParams(qs || ""));
+  const v = VAULT.data;
+  if (v) {
+    const copy = (o) => JSON.parse(JSON.stringify(o));
+    if (p === "/api/state") return copy(v.state);
+    if (p === "/api/leaderboard") return copy(v.leaderboard);
+    if (p === "/api/alerts") return copy(v.alerts);
+  }
+  for (const [re, file] of STATIC_FILES) {
+    const m = p.match(re);
+    if (!m) continue;
+    const data = await getJSON(file(m));
+    if (v && data.artist && v.artists[data.artist.id]) Object.assign(data.artist, v.artists[data.artist.id]);
+    return data;
+  }
+  throw new Error("Không có dữ liệu");
+}
+/* private data: see tracker/vault.py for the format */
+const b64bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function hmacBytes(keyBytes, msg) {
+  const k = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, msg));
+}
+async function unsealVault(box, key) {
+  const raw = b64bytes(key.replace(/-/g, "+").replace(/_/g, "/") + "=");
+  const te = new TextEncoder();
+  const encKey = await hmacBytes(raw, te.encode("enc"));
+  const macKey = await crypto.subtle.importKey("raw", await hmacBytes(raw, te.encode("mac")), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const nonce = b64bytes(box.nonce), data = b64bytes(box.data);
+  const signed = new Uint8Array(nonce.length + data.length);
+  signed.set(nonce);
+  signed.set(data, nonce.length);
+  if (!(await crypto.subtle.verify("HMAC", macKey, b64bytes(box.tag), signed))) throw new Error("bad key");
+  const pk = await crypto.subtle.importKey("raw", encKey, "PBKDF2", false, ["deriveBits"]);
+  const CHUNK = 16384;
+  const out = new Uint8Array(data.length);
+  for (let i = 0, c = 0; i < data.length; i += CHUNK, c++) {
+    const salt = new Uint8Array(nonce.length + 4);
+    salt.set(nonce);
+    new DataView(salt.buffer).setUint32(nonce.length, c);
+    const stream = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 1, hash: "SHA-256" }, pk, CHUNK * 8));
+    for (let j = 0; j < CHUNK && i + j < data.length; j++) out[i + j] = data[i + j] ^ stream[j];
+  }
+  return JSON.parse(new TextDecoder().decode(out));
+}
+async function loadVault() {
+  if (!VAULT.key) return;
+  try {
+    VAULT.data = await unsealVault(await getJSON("data/private.json"), VAULT.key);
+  } catch (e) {
+    if (e.message !== "bad key") return; // not published yet / offline: retry on the next poll
+    localStorage.removeItem("st_vault_key"); // wrong or replaced key
+    if (PRIVATE_PAGE && STANDALONE) location.reload(); // installed app: ask for the new link
+    else location.replace("./");
+  }
+}
+// Same output as the server's /api/series, built from one JSON file per artist/song.
+async function staticSeries(params) {
+  const metric = params.get("metric") || "total";
+  const days = Number(params.get("days") || 0);
+  const since = days ? nowSec() - days * 86400 : 0;
+  const basis = S.state && S.state.settings.compare_basis === "lead" ? "lead" : "total";
+  const ents = (params.get("entities") || "").split(",").filter(Boolean);
+  const files = await Promise.all(ents.map((e) => getJSON(`data/series/${e.replace(":", "/")}.json`).catch(() => null)));
+  const series = files.filter(Boolean).map((f) => {
+    const kind = f.entity.split(":")[0];
+    const base = kind === "a" ? ({ total: "total", lead: "lead", ml: "ml", followers: "followers" }[metric] || basis)
+      : kind === "y" ? (["views", "likes", "comments"].includes(metric) ? metric : "views") : "plays";
+    let data;
+    if (metric === "daily") data = ((f.daily || {})[base] || []).slice();
+    else {
+      data = ((f.points || {})[base] || []).map((p) => [p[0], p[1]]);
+      if (data.length && f.last_checked > data[data.length - 1][0]) data.push([f.last_checked, data[data.length - 1][1]]);
+    }
+    if (since) {
+      const before = data.filter((d) => d[0] < since);
+      data = (before.length && metric !== "daily" ? [[since, before[before.length - 1][1]]] : []).concat(data.filter((d) => d[0] >= since));
+    }
+    return { entity: f.entity, name: f.name, color: f.color, main: f.main, points: data };
+  });
+  return { metric, series };
+}
+function csvButton(entity, metric, label) {
+  return STATIC
+    ? `<button class="btn ghost sm" data-csv="${entity}" data-metric="${metric}">${label}</button>`
+    : `<a class="btn ghost sm" href="/api/export.csv?entity=${entity}&metric=${metric}">${label}</a>`;
+}
+async function downloadCsv(entity, metric) {
+  const f = await getJSON(`data/series/${entity.replace(":", "/")}.json`);
+  const note = { i: "Lần đầu ghi nhận", c: "Spotify cập nhật", b: "Lịch sử MusicMetricsVault" };
+  const rows = [["Thời gian", "Giá trị", "Tăng thêm", "Ghi chú"]];
+  let prev = null;
+  ((f.points || {})[entity[0] === "t" ? "plays" : metric] || []).forEach(([t, v, k]) => {
+    rows.push([fmtDT(t, true), v, prev == null ? "" : v - prev, note[k] || ""]);
+    prev = v;
+  });
+  const blob = new Blob(["\ufeff" + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${slugify(f.name)}-${metric}.csv` });
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+/* ---------------------------------------------------------------- state */
+const S = {
+  state: null,
+  page: "dashboard",
+  charts: [],
+  compare: { off: new Set(), metric: "total", days: 0 },
+  songs: { sort: "playcount", q: "", sel: new Set() },
+  yt: { sort: "views", q: "", sel: new Set() },
+  zonesOpen: new Set(),
+  bioOpen: false,
+};
+const ROUTES = {
+  "": "dashboard", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "new-songs": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
+  "ky-luc": "records", "viberate": "viberate", "thong-bao": "alerts", "cai-dat": "settings",
+};
+
+/* --------------------------------------------------------------- charts */
+function themeColors() {
+  const cs = getComputedStyle(document.documentElement);
+  return {
+    text: cs.getPropertyValue("--muted").trim() || "#a1a1aa",
+    strong: cs.getPropertyValue("--text").trim() || "#fff",
+    grid: cs.getPropertyValue("--line").trim() || "rgba(255,255,255,.08)",
+    card: cs.getPropertyValue("--card").trim() || "#0f0f11",
+  };
+}
+function destroyCharts() {
+  S.charts.forEach((c) => c.destroy());
+  S.charts = [];
+}
+const valueLabels = {
+  id: "valueLabels",
+  afterDatasetsDraw(chart, _args, opts) {
+    const { ctx } = chart;
+    const c = themeColors();
+    ctx.save();
+    ctx.font = "700 12px 'Be Vietnam Pro', sans-serif";
+    chart.data.datasets.forEach((ds, i) => {
+      chart.getDatasetMeta(i).data.forEach((bar, j) => {
+        const v = ds.data[j];
+        if (!isNum(v)) return;
+        const text = opts && opts.signed ? signed(v) : fmt(v);
+        const w = ctx.measureText(text).width;
+        ctx.fillStyle = c.strong;
+        if (bar.width >= w + 8) {
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(text, bar.x, Math.min(bar.y, bar.base) - 6);
+        } else {
+          // Vertical label that reads top-to-bottom (most significant digits first, at the top); inside the
+          // column when the tallest ones leave no room above them.
+          const top = Math.min(bar.y, bar.base);
+          const inside = top - 6 - w < chart.chartArea.top && Math.abs(bar.base - bar.y) > w + 12;
+          ctx.save();
+          ctx.translate(bar.x, inside ? top + 6 : top - 6 - w);
+          ctx.rotate(Math.PI / 2);
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          if (inside) ctx.fillStyle = "#fff";
+          ctx.fillText(text, 0, 0);
+          ctx.restore();
+        }
+      });
+    });
+    ctx.restore();
+  },
+};
+const thresholdLines = {
+  id: "thresholdLines",
+  afterDatasetsDraw(chart, _args, opts) {
+    const lines = (opts && opts.lines) || [];
+    const { ctx, chartArea, scales } = chart;
+    ctx.save();
+    lines.forEach((l) => {
+      const y = scales.y.getPixelForValue(l.value);
+      if (y < chartArea.top || y > chartArea.bottom) return;
+      ctx.strokeStyle = l.color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.moveTo(chartArea.left, y);
+      ctx.lineTo(chartArea.right, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Label on a solid highlight so it stays readable on top of the columns.
+      ctx.font = "800 12.5px 'Be Vietnam Pro', sans-serif";
+      const padX = 9, h = 24;
+      const w = ctx.measureText(l.label).width + padX * 2;
+      const x = chartArea.right - w - 4;
+      const top = y - h / 2;
+      ctx.fillStyle = l.bg || l.color;
+      ctx.shadowColor = "rgba(0,0,0,.35)";
+      ctx.shadowBlur = 6;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, top, w, h, 6); else ctx.rect(x, top, w, h);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = l.fg || "#fff";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(l.label, x + padX, y + 0.5);
+    });
+    ctx.restore();
+  },
+};
+// A chart frame before there is any data: axes and grid as usual, "N/A" in the middle.
+const emptyNote = {
+  id: "emptyNote",
+  afterDraw(chart, _args, opts) {
+    if (!opts || !opts.show) return;
+    const { ctx, chartArea: a } = chart;
+    const x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2;
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = themeColors().text;
+    ctx.font = "800 16px 'Be Vietnam Pro', sans-serif";
+    ctx.fillText("N/A", x, y - 10);
+    ctx.font = "400 12px 'Be Vietnam Pro', sans-serif";
+    ctx.fillText(opts.text || "Chưa có dữ liệu", x, y + 11);
+    ctx.restore();
+  },
+};
+function tsTick(v, span) {
+  const d = new Date(v);
+  return span < 2 * 86400000 ? `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}` : `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)}`;
+}
+// frame: {min, max, step, yMax} (seconds / views) draws the empty axes before the first numbers exist.
+function lineChart(canvas, series, { stepped = false, frame = null } = {}) {
+  const c = themeColors();
+  const all = series.flatMap((s) => s.points.map((p) => p[0] * 1000));
+  const span = all.length ? Math.max(...all) - Math.min(...all) : frame ? (frame.max - frame.min) * 1000 : 0;
+  const datasets = series.map((s) => {
+    const color = s.color || "#f5f5f5";
+    return {
+      label: s.name,
+      data: s.points.map((p) => ({ x: p[0] * 1000, y: p[1] })),
+      borderColor: color,
+      backgroundColor: color,
+      fill: false,
+      borderWidth: s.main ? 3.5 : 2,
+      pointRadius: s.points.length > 60 ? 0 : 3.5,
+      pointHoverRadius: 7,
+      tension: 0.2,
+      stepped,
+    };
+  });
+  const chart = new Chart(canvas, {
+    type: "line",
+    data: { datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false, parsing: false, normalized: true,
+      interaction: { mode: "nearest", axis: "x", intersect: false },
+      scales: {
+        x: { type: "linear", ...(frame ? { min: frame.min * 1000, max: frame.max * 1000 } : {}),
+          ticks: { color: c.text, maxTicksLimit: frame ? 10 : 8, ...(frame ? { stepSize: frame.step * 1000 } : {}), callback: (v) => tsTick(v, span) },
+          grid: { color: c.grid } },
+        y: { ...(frame ? { min: 0, suggestedMax: frame.yMax } : {}), ticks: { color: c.text, callback: (v) => fmt(v) }, grid: { color: c.grid } },
+      },
+      plugins: {
+        legend: { labels: { color: c.strong, usePointStyle: true, boxWidth: 8 } },
+        tooltip: {
+          callbacks: {
+            title: (items) => fmtFull(Math.round(items[0].parsed.x / 1000)),
+            label: (it) => ` ${it.dataset.label}: ${fmt(it.parsed.y)}`,
+          },
+        },
+        emptyNote: { show: !all.length },
+      },
+    },
+    plugins: [emptyNote],
+  });
+  S.charts.push(chart);
+  return chart;
+}
+function wrapLabel(text, max) {
+  const lines = [];
+  String(text).split(/\s+/).forEach((w) => {
+    const last = lines[lines.length - 1];
+    if (last && (last + " " + w).length <= max) lines[lines.length - 1] = last + " " + w;
+    else lines.push(w);
+  });
+  return lines.length > 1 ? lines : lines[0] || "";
+}
+// emptyMax: height of the empty frame while no column has a number yet; autoSkip: thin out crowded labels.
+function barChart(canvas, rows, { wrap = 0, signed: withSign = false, emptyMax = 0, autoSkip = false } = {}) {
+  /* Vertical columns: taller = more. Exact value printed on top of each column. */
+  const c = themeColors();
+  const max = Math.max(0, ...rows.map((r) => r.value || 0));
+  const empty = !rows.some((r) => isNum(r.value));
+  const num = withSign ? signed : fmt;
+  const chart = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels: rows.map((r) => (wrap ? wrapLabel(r.name, wrap) : r.name)),
+      datasets: [{
+        data: rows.map((r) => r.value),
+        backgroundColor: rows.map((r) => (r.main ? "#e50914" : r.color ? r.color + "d9" : "#8a8a93")),
+        borderRadius: 6,
+        maxBarThickness: 72,
+      }],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      layout: { padding: { top: 6 } },
+      scales: {
+        x: { ticks: { color: c.strong, font: { weight: "600" }, autoSkip, maxRotation: 50 }, grid: { display: false } },
+        y: { beginAtZero: true, suggestedMax: max ? max * 1.22 : emptyMax || undefined, ticks: { color: c.text, callback: (v) => fmt(v), maxTicksLimit: 6 }, grid: { color: c.grid } },
+      },
+      plugins: {
+        legend: { display: false },
+        valueLabels: { signed: withSign },
+        tooltip: { callbacks: { label: (it) => ` ${num(it.parsed.y)}`, afterLabel: (it) => rows[it.dataIndex].note || "" } },
+        emptyNote: { show: empty },
+      },
+    },
+    plugins: [valueLabels, emptyNote],
+  });
+  S.charts.push(chart);
+  return chart;
+}
+const ZONE_COLOR = { overtaken: "#ff2a3d", danger: "#e50914", potential: "#ffb020", safe: "#2bd576" };
+function gapChart(canvas, rivals, set) {
+  /* How far each rival is behind the main artist: lower column = closer = more dangerous. */
+  const c = themeColors();
+  const rows = rivals.filter((r) => isNum(r.gap)).sort((a, b) => a.gap - b.gap);
+  const max = Math.max(set.potential_gap * 1.1, ...rows.map((r) => Math.abs(r.gap)));
+  const chart = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels: rows.map((r) => r.name),
+      datasets: [{ data: rows.map((r) => r.gap), backgroundColor: rows.map((r) => ZONE_COLOR[r.zone] || "#8a8a93"), borderRadius: 6, maxBarThickness: 72 }],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: {
+        x: { ticks: { color: c.strong, font: { weight: "600" }, autoSkip: false, maxRotation: 50 }, grid: { display: false } },
+        y: { beginAtZero: true, suggestedMax: max * 1.28, ticks: { color: c.text, callback: (v) => fmt(v), maxTicksLimit: 6 }, grid: { color: c.grid } },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: (it) => (it.parsed.y < 0 ? ` Đã vượt ${fmt(-it.parsed.y)} stream` : ` Còn cách ${fmt(it.parsed.y)} stream`) } },
+        thresholdLines: { lines: [
+          { value: set.danger_gap, color: "#ff2a3d", bg: "#e50914", fg: "#ffffff", label: `Ngưỡng NGUY HIỂM · ${fmt(set.danger_gap)}` },
+          { value: set.potential_gap, color: "#ffb020", bg: "#fbe7a1", fg: "#6b4226", label: `Ngưỡng TIỀM NĂNG · ${fmt(set.potential_gap)}` },
+        ] },
+      },
+    },
+    plugins: [valueLabels, thresholdLines],
+  });
+  S.charts.push(chart);
+  return chart;
+}
+
+/* ------------------------------------------------------------ helpers */
+function pageHead(word, hl, tagline, photo, caption, rotate = "") {
+  // rotate "cutout": a photo with its background removed — no frame, it stands on the top edge of the panel below.
+  const cut = rotate === "cutout";
+  return `
+  <div class="page-head${cut ? " has-cutout" : ""}">
+    <div>
+      <h1 class="h2" data-fit="60" data-min="18"><span class="line">${esc(word)} <span class="hl hl-wide">${esc(hl)}</span></span></h1>
+      <p class="tagline">${tagline}</p>
+    </div>
+    <figure class="${cut ? "head-cutout" : `frame ${rotate}`}"><img src="assets/${photo}" alt="${esc(caption)}" loading="lazy"></figure>
+  </div>`;
+}
+function fitHeadings() {
+  fitBrand();
+  fitNumbers();
+  $$("[data-fit]").forEach((el) => {
+    const max = Number(el.dataset.fit) || 96;
+    const min = Number(el.dataset.min) || 22;
+    el.style.fontSize = max + "px";
+    const avail = el.clientWidth;
+    const widest = Math.max(0, ...$$(".line", el).map((l) => l.offsetWidth));
+    if (avail && widest > avail) el.style.fontSize = Math.max(min, Math.floor((max * avail) / widest) - 1) + "px";
+  });
+}
+// Numbers stay on one line inside their box: shrink them (never break) when the box is too narrow.
+const FIT_NUMBERS = ".kpi .v, .pod .v, .intro-stats strong, .journey-facts strong, .big-number";
+function fitNumbers(root = document) {
+  $$(FIT_NUMBERS, root).forEach((el) => {
+    if (el.dataset.fs === undefined) el.dataset.fs = el.style.fontSize; // keep sizes set in the markup
+    el.style.fontSize = el.dataset.fs;
+    const w = el.clientWidth;
+    if (!w || el.scrollWidth <= w + 1) return;
+    // Pin the size first, then scale from what we measure (stays correct with phone text zoom).
+    const base = parseFloat(getComputedStyle(el).fontSize);
+    el.style.fontSize = base + "px";
+    const sw = el.scrollWidth;
+    if (sw > w + 1) el.style.fontSize = Math.max(10, Math.floor((base * w * 10) / sw) / 10) + "px";
+  });
+}
+// Phones: the title is 2 lines, sized to the space left of the buttons so it never wraps further.
+function fitBrand() {
+  const el = $(".brand-text");
+  if (!el) return;
+  el.style.fontSize = "";
+  if (!matchMedia("(max-width: 640px)").matches) return;
+  const bar = $(".topbar");
+  const cs = getComputedStyle(bar);
+  const avail = bar.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    - (parseFloat(cs.columnGap) || 0) - $(".top-actions").offsetWidth;
+  const max = 20;
+  el.style.fontSize = max + "px";
+  const widest = Math.max(...$$(".bl", el).map((l) => l.offsetWidth));
+  if (widest > avail) el.style.fontSize = Math.max(11, Math.floor((max * avail * 10) / widest) / 10) + "px";
+}
+function src(links) {
+  return `<div class="src">Nguồn: ${links.map(([name, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(name)} ↗</a>`).join(" · ")}</div>`;
+}
+const spotifyArtist = (id) => `https://open.spotify.com/artist/${id}`;
+const spotifyTrack = (id) => `https://open.spotify.com/track/${id}`;
+const artistTools = () => "https://app.artist.tools/";
+const mmvArtist = (id) => `https://www.musicmetricsvault.com/artists/a/${id}`;
+function slugify(name) {
+  return String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+const chartmasters = (name) => `https://chartmasters.org/artist/${slugify(name)}/`;
+function refLinks(p, inline = false) {
+  const links = [["Spotify", spotifyArtist(p.id)], ["Chartmasters", chartmasters(p.name)], ["ML 28 ngày", mmvArtist(p.id)]]
+    .map(([t, u]) => `<a class="src-link" href="${esc(u)}" target="_blank" rel="noopener">${t} ↗</a>`);
+  return inline ? links.join(" · ") : `<div class="refs">${links.join("")}</div>`;
+}
+function deltaHtml(n, at) {
+  if (!isNum(n)) return `<span class="faint">Chờ lần cập nhật kế tiếp của Spotify</span>`;
+  return `<span class="${n >= 0 ? "up" : "down"}">${signed(n)}</span> <span class="faint">· ${fmtDT(at)}</span>`;
+}
+function avatar(src, alt = "") {
+  return src ? `<img class="avatar" src="${esc(src)}" alt="${esc(alt)}" loading="lazy">` : `<span class="avatar"></span>`;
+}
+function zoneTag(z) {
+  return z ? `<span class="tag ${z}">${ZONE[z].label}</span>` : `<span class="tag">—</span>`;
+}
+function gapText(r) {
+  if (!isNum(r.gap)) return "Đang đếm…";
+  return r.gap < 0 ? `Hơn Tùng ${fmt(-r.gap)}` : `Cách ${fmt(r.gap)}`;
+}
+function card(title, body, extra = "") {
+  return `<div class="card ${extra}"><h3 class="card-title">${title}</h3>${body}</div>`;
+}
+
+/* ============================================================ dashboard */
+// Explanations are always "-" bullet points, one idea per point (the owner never wants one long paragraph);
+// an item [text, [sub-points]] nests.
+function bulletList(items) {
+  return `<ul>${items.filter(Boolean).map((i) => (Array.isArray(i) ? `<li>${i[0]}${bulletList(i[1])}</li>` : `<li>${i}</li>`)).join("")}</ul>`;
+}
+function methodNote(title, items) {
+  return `<div class="method">${title ? `<div>${title}</div>` : ""}${bulletList(items)}</div>`;
+}
+const noteBox = (items) => `<div class="note">${bulletList(items)}</div>`;
+function trackingSince(rows) {
+  const ts = rows.map((r) => r.first_seen_at).filter(isNum);
+  return ts.length ? Math.min(...ts) : null;
+}
+function bioHtml(bio) {
+  const paras = String(bio || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (!paras.length) return "";
+  const shown = S.bioOpen ? paras : paras.slice(0, 2);
+  return `<div class="bio">${shown.map((p) => `<p class="lead">${esc(p)}</p>`).join("")}
+    ${paras.length > 2 ? `<button class="btn ghost sm" id="bioToggle">${S.bioOpen ? "Thu gọn" : "Đọc tiếp tiểu sử"}</button>` : ""}</div>`;
+}
+
+function pageDashboard() {
+  const st = S.state;
+  const m = st.main;
+  if (!m) return `<section class="page"><div class="empty">Chưa chọn nghệ sĩ chính — vào Đối thủ để chọn.</div></section>`;
+  const set = st.settings;
+  const counted = isNum(m.value);
+  const rivals = st.rivals;
+  const bullets = counted ? [
+    ["Hạng Top Vpop", st.leader.rank ? `<b>#${st.leader.rank}</b> <span class="faint">theo tổng stream Spotify</span>` : "—"],
+    ["Cập nhật", `<b>${fmtDT(m.last_checked_at, true)}</b>`],
+    ["Tổng stream Spotify", `<b class="num">${fmt(m.value)}</b> · ${fmt(m.track_count)} bài`],
+    ["Người nghe hàng tháng", `<b class="num">${fmt(m.monthly_listeners)}</b>`],
+    ["Người theo dõi", `<b class="num">${fmt(m.followers)}</b>`],
+    [`Tới mốc ${fmt(m.target)}`, `còn <b class="num">${fmt(m.to_target)}</b> · đã đạt <b>${pct(m.progress)}</b>`],
+    ["Tăng mỗi ngày", isNum(m.rate)
+      ? `≈ <b class="num">${fmt(m.rate)}</b> stream/ngày<br>Dự kiến chạm ${fmt(m.target)} ~<b>${fmtDate(m.eta_at)}</b>`
+      : `<span class="faint">số stream Tùng tăng thêm mỗi ngày — sẽ có sau lần Spotify cập nhật lượt nghe kế tiếp (~1 lần/ngày)</span>`],
+  ] : [];
+  const summary = counted
+    ? `<ul class="bullets">${bullets.map(([k, v]) => `<li><span>${k}</span><div>${v}</div></li>`).join("")}</ul>`
+    : `<p class="muted">Đang đếm toàn bộ bài hát của ${esc(m.name)} trên Spotify… (lần đầu mất khoảng 1 phút).</p>`;
+
+  const stepDone = counted ? 1 - m.to_next / m.step : 0;
+  return `
+  <section class="page">
+    <div class="intro">
+      <div class="intro-grid">
+        <div class="intro-head">
+          <div class="eyebrow">M-TP DATA TRACKING</div>
+          <h1 class="display" data-fit="112" data-min="18"><span class="line">Our Vpop Goat</span><span class="line"><span class="hl hl-wide">${esc(m.name)}.</span></span></h1>
+        </div>
+        <div class="intro-text">
+          ${bioHtml(m.bio)}
+          <div class="intro-stats">
+            <div><small>Tổng stream</small><strong class="num">${fmt(m.value)}</strong></div>
+            <div><small>Monthly listeners</small><strong class="num">${fmt(m.monthly_listeners)}</strong></div>
+            <div><small>Followers</small><strong class="num">${fmt(m.followers)}</strong></div>
+          </div>
+        </div>
+        <figure class="intro-cutout"><img src="assets/tung-cutout-1.png" alt="${esc(m.name)}" width="517" height="689"></figure>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="eyebrow">Tóm tắt</div>
+      ${summary}
+      ${src([["Spotify · " + m.name, spotifyArtist(m.id)], ["Đối chiếu: app.artist.tools", artistTools()]])}
+      ${methodNote("Cách tính tổng stream:", [
+        "Cộng lượt nghe của <b>mọi bài</b> trên Spotify (album, single, EP của nghệ sĩ + bài góp mặt ở phát hành của người khác).",
+        "<b>Không</b> tính album tổng hợp “Various Artists”; bài trùng ở nhiều phát hành chỉ tính 1 lần.",
+        "Giống cách tính của app.artist.tools.",
+      ])}
+      <div class="grid g4" style="margin-top:26px">
+        <div class="card card-red kpi"><small>Tổng stream Spotify</small><div class="v num">${fmt(m.value)}</div><div class="d">${deltaHtml(m.last_delta, m.last_delta_at)}</div></div>
+        <div class="card kpi"><small>Người nghe hàng tháng</small><div class="v num">${fmt(m.monthly_listeners)}</div><div class="d">${deltaHtml(m.ml_delta, m.ml_delta_at)}</div></div>
+        <div class="card kpi"><small>Người theo dõi</small><div class="v num">${fmt(m.followers)}</div><div class="d">${isNum(m.followers_delta) ? `<span class="${m.followers_delta >= 0 ? "up" : "down"}">${signed(m.followers_delta)}</span>` : `<span class="faint">—</span>`}</div></div>
+        <div class="card kpi"><small>Tăng mỗi ngày</small><div class="v num">${isNum(m.rate) ? fmt(m.rate) : "—"}</div><div class="d faint">${isNum(m.rate) ? "stream/ngày, tính từ các lần Spotify cập nhật" : "Có sau lần Spotify cập nhật lượt nghe kế tiếp"}</div></div>
+        <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(m.next_milestone)}</div>
+          <div class="bar bar-sm"><div class="bar-fill" style="width:${(stepDone * 100).toFixed(2)}%"></div></div>
+          <div class="d">Còn <b class="num">${fmt(m.to_next)}</b> stream${m.next_eta_at ? ` · ~${fmtDate(m.next_eta_at)}` : ""}</div></div>
+        <div class="card kpi"><small>Bài hát đang theo dõi</small><div class="v num">${fmt(m.track_count)}</div><div class="d faint">${fmt(m.release_count)} phát hành trên Spotify</div></div>
+        <div class="card kpi"><small>Hạng Top Vpop (tổng stream)</small><div class="v num">${st.leader.rank ? "#" + st.leader.rank : "—"}</div><div class="d faint">Đã đếm ${st.leader.counted}/${st.leader.count} nghệ sĩ</div></div>
+        <div class="card kpi"><small>Spotify cập nhật số liệu</small><div class="v" style="font-size:20px">${fmtDT(m.last_change_at || m.last_scan_at)}</div><div class="d faint">Kiểm tra gần nhất: ${fmtDT(m.last_checked_at, true)}</div></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="journey">
+        <figure class="frame wide"><img src="assets/photo-rain.jpg" alt="Sơn Tùng M-TP" loading="lazy"></figure>
+        <div>
+          <h2 class="h2" data-fit="60" data-min="18"><span class="line">Hành trình <span class="hl hl-wide">1 TỶ.</span></span></h2>
+          <div class="big-number num" style="margin-top:22px">${fmt(m.value)}<span class="of">trên mục tiêu ${fmt(m.target)} stream</span></div>
+          <div class="bar"><div class="bar-fill" style="width:${((m.progress || 0) * 100).toFixed(3)}%"></div><div class="bar-ticks">${"<span></span>".repeat(10)}</div></div>
+          <div class="bar-legend num"><span>0</span><span>${fmt(m.target / 2)}</span><span>${fmt(m.target)}</span></div>
+          <div class="journey-facts">
+            <div><small>Đã đạt</small><strong class="num">${pct(m.progress)}</strong></div>
+            <div><small>Còn lại</small><strong class="num">${fmt(m.to_target)}</strong></div>
+            <div><small>Dự kiến chạm mốc</small><strong>${m.eta_at ? fmtDate(m.eta_at) : "Chờ Spotify cập nhật"}</strong>${m.eta_at ? "" : `<span class="jf-note">Tính được ngay sau lần Spotify cập nhật lượt nghe kế tiếp (~1 lần/ngày)</span>`}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    ${NEUTRAL ? "" : `<div class="section">
+      <div class="row" style="align-items:flex-end;margin-bottom:18px">
+        <div style="flex:1 1 320px;min-width:0"><h2 class="h2" data-fit="60" data-min="18"><span class="line">Radar <span class="hl">đối thủ.</span></span></h2>
+        <p class="tagline">Top ${set.auto_rival_top} Vpop theo số mới nhất · so theo ${set.compare_basis === "lead" ? "bài đứng tên đầu" : "tổng stream (mọi bài có tên)"}<br>≤ ${fmt(set.danger_gap)} là NGUY HIỂM<br>≤ ${fmt(set.potential_gap)} là TIỀM NĂNG</p></div>
+        <span class="spacer"></span><a class="btn ghost sm" href="#/doi-thu">${STATIC ? "Xem đối thủ" : "Quản lý đối thủ"} →</a>
+      </div>
+      <div class="zones">${["overtaken", "danger", "potential", "safe"].map((z) => zoneColumn(z, rivals)).join("")}</div>
+      ${rivals.some((r) => !isNum(r.gap)) ? `<p class="faint" style="margin-top:12px;font-size:13px">Đang đếm: ${rivals.filter((r) => !isNum(r.gap)).map((r) => esc(r.name)).join(", ")}</p>` : ""}
+      <div class="card" style="margin-top:18px">
+        <h3 class="card-title">Còn cách ${esc(m.name)} bao nhiêu stream? <span class="faint">cột càng thấp càng nguy hiểm</span></h3>
+        <div class="chart-box tall"><canvas id="gapBar"></canvas></div>
+      </div>
+      ${src([["Spotify (từng nghệ sĩ)", "https://open.spotify.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}
+    </div>`}
+
+    <div class="section">
+      ${card(`${NEUTRAL ? "Top Vpop · Tổng stream Spotify" : "Ai đang dẫn đầu? Tổng stream Spotify"} <span class="faint">${fmtDT(st.now)}</span>`, `<div class="chart-box tall"><canvas id="cmpBar"></canvas></div>`)}
+    </div>
+    <div class="section">
+      ${card(`Monthly listeners hiện tại <span class="faint">số chính xác từ Spotify</span>`, `<div class="chart-box tall"><canvas id="mlBar"></canvas></div>`)}
+    </div>
+
+    <div class="section grid g2">
+      ${card(`Top bài hát <span class="faint"><a href="#/bai-hat">Xem tất cả →</a></span>`, `<div class="list">${st.top_songs.map((t, i) => `
+        <div class="list-item clickable" data-song="${t.id}">
+          <span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span>
+          <div><div class="t">${esc(t.name)}</div><div class="s">${isoDate(t.release_date)} · ${t.last_delta != null ? `<span class="up">${signed(t.last_delta)}</span> lần cập nhật gần nhất` : "chờ cập nhật"}</div></div>
+          <b class="num">${fmt(t.playcount)}</b>
+        </div>`).join("") || `<div class="empty">Đang đếm bài hát…</div>`}</div>`)}
+      ${card(`Thông báo gần đây <span class="faint"><a href="#/thong-bao">Tất cả →</a></span>`, alertList(st.alerts.recent))}
+    </div>
+  </section>`;
+}
+
+const ZONE_PREVIEW = 3;
+function zoneColumn(z, rivals) {
+  const list = rivals.filter((r) => r.zone === z);
+  const open = S.zonesOpen.has(z);
+  const more = list.length - ZONE_PREVIEW;
+  return `<div class="zone ${z} ${open ? "open" : ""}" data-zone="${z}"><h4>${z === "danger" ? `<span class="danger-word">${ZONE[z].label}</span>` : ZONE[z].label}<em>${list.length}</em></h4>
+    <div class="zone-list">${list.map((r, i) => `<div class="rival clickable ${i >= ZONE_PREVIEW ? "extra" : ""}" data-artist="${r.id}">${avatar(r.image, r.name)}
+      <div><div class="rival-top"><b>${esc(r.name)}</b><span class="num">${fmt(r.value)}</span></div>
+      <span class="num">${gapText(r)}</span>${r.overtake_at ? ` · <span class="down">có thể vượt ~${fmtDate(r.overtake_at)}</span>` : ""}</div></div>`).join("") || `<div class="zone-empty">Không có ai</div>`}</div>
+    ${more > 0 ? `<button class="zone-more" data-zone-toggle="${z}">${open ? "Thu gọn ▴" : `Xem thêm ${more} người ▾`}</button>` : ""}
+  </div>`;
+}
+
+function alertList(alerts) {
+  if (!alerts || !alerts.length) return `<div class="empty">Chưa có thông báo nào.</div>`;
+  return `<div class="list">${alerts.map((a) => `
+    <div class="list-item"><span class="alert-dot ${esc(a.level)}"></span>
+      <div><div class="t">${esc(a.title)}</div><div class="s">${esc(a.body || "")}</div></div>
+      <span class="faint" style="font-size:12px;text-align:right">${fmtDT(a.ts, true)}</span></div>`).join("")}</div>`;
+}
+
+function afterDashboard() {
+  const st = S.state;
+  const m = st.main;
+  if (!m) return;
+  const rows = [{ name: m.name, value: m.value, main: true }].concat(st.rivals.filter((r) => isNum(r.value)).map((r) => ({ name: r.name, value: r.value, color: r.color })));
+  rows.sort((a, b) => b.value - a.value);
+  if ($("#cmpBar")) barChart($("#cmpBar"), rows.filter((r) => isNum(r.value)));
+  const ml = [{ name: m.name, value: m.monthly_listeners, main: true }].concat(st.rivals.filter((r) => isNum(r.monthly_listeners)).map((r) => ({ name: r.name, value: r.monthly_listeners, color: r.color })));
+  ml.sort((a, b) => b.value - a.value);
+  if ($("#mlBar")) barChart($("#mlBar"), ml.filter((r) => isNum(r.value)));
+  if ($("#gapBar")) gapChart($("#gapBar"), st.rivals, st.settings);
+  $$("[data-zone-toggle]").forEach((b) => (b.onclick = () => {
+    const z = b.dataset.zoneToggle;
+    S.zonesOpen.has(z) ? S.zonesOpen.delete(z) : S.zonesOpen.add(z);
+    const box = b.closest(".zone");
+    box.classList.toggle("open", S.zonesOpen.has(z));
+    const n = box.querySelectorAll(".rival.extra").length;
+    b.textContent = S.zonesOpen.has(z) ? "Thu gọn ▴" : `Xem thêm ${n} người ▾`;
+  }));
+  const bt = $("#bioToggle");
+  if (bt) bt.onclick = () => { S.bioOpen = !S.bioOpen; render(true); };
+}
+
+/* ============================================================== compare */
+async function pageCompare() {
+  const st = S.state;
+  const people = [st.main, ...st.rivals].filter(Boolean);
+  const on = (id) => !S.compare.off.has(id);
+  const metricName = { total: "Tổng stream", ml: "Monthly listeners", followers: "Followers", daily: "Stream / ngày" };
+  return `<section class="page">
+    ${pageHead("So sánh", "trực quan.", `So sánh trực quan chỉ số giữa ${esc(st.main.name)} và các nghệ sĩ Vpop khác.`, "photo-night.jpg", "Ngước nhìn những vì sao", "r")}
+    <div class="card">
+      <div class="row" style="margin-bottom:14px">
+        <div class="seg" id="metricSeg">${Object.entries(metricName).map(([k, v]) => `<button data-v="${k}" class="${S.compare.metric === k ? "on" : ""}">${v}</button>`).join("")}</div>
+        <div class="seg" id="daysSeg">${[[7, "7 ngày"], [30, "30 ngày"], [90, "90 ngày"], [0, "Tất cả"]].map(([k, v]) => `<button data-v="${k}" class="${S.compare.days === k ? "on" : ""}">${v}</button>`).join("")}</div>
+        <span class="spacer"></span><span class="faint" style="font-size:12.5px">Spotify cập nhật lượt nghe ~1 lần/ngày — biểu đồ dày dần theo thời gian</span>
+      </div>
+      <div class="chips" id="peopleChips">${people.map((p) => `<button class="chip ${on(p.id) ? "" : "off"}" data-id="${p.id}"><i style="background:${p.color}"></i>${p.image ? `<img src="${esc(p.image)}" alt="">` : ""}${esc(p.name)}</button>`).join("")}</div>
+      <p class="faint" style="font-size:12.5px;margin:10px 0 0">Bấm vào tên để ẩn/hiện nghệ sĩ trên biểu đồ.</p>
+    </div>
+    <div class="section">
+      ${card(`${cmpBarTitle(metricName)} <span class="faint">${S.compare.days ? `${fmtDate(st.now - S.compare.days * 86400)} → ${fmtDT(st.now)}` : `${fmtDT(st.now)} · cột cao hơn = nhiều hơn`}</span>`,
+        `<div class="chart-box tall" id="cmpBarBox"><canvas id="cmpBar2"></canvas></div><div class="chart-empty-static" id="cmpBarEmpty" hidden></div><p class="method" id="cmpBarNote" hidden></p>`)}
+    </div>
+    <div class="section">
+      ${card(`Diễn biến theo thời gian · ${metricName[S.compare.metric]}`, `<div class="chart-box" id="cmpLineBox"><canvas id="cmpLine"></canvas></div><div class="chart-empty-static" id="cmpEmpty" hidden></div>
+      ${src([["Spotify", "https://open.spotify.com/"], ["Lịch sử ML: MusicMetricsVault", "https://www.musicmetricsvault.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}`)}
+    </div>
+    <div class="section">
+      <h3 class="h3" style="margin-bottom:12px">Bảng so sánh chi tiết</h3>
+      <div class="table-wrap"><table><thead><tr><th>Nghệ sĩ</th><th class="r">Tổng stream</th><th class="r">Đứng tên đầu</th><th class="r">Bài chung</th>${NEUTRAL ? "" : `<th class="r">So với Tùng</th><th>Vùng</th>`}<th class="r">Monthly listeners</th><th>Đối chiếu</th></tr></thead><tbody>
+        ${people.map((p) => `<tr class="clickable" data-artist="${p.id}"><td><div class="song-cell" style="min-width:150px">${avatar(p.image)}<b>${esc(p.name)}</b></div></td>
+          <td class="r num"><b>${fmt(p.total)}</b></td><td class="r num">${fmt(p.lead)}</td><td class="r num">${isNum(p.total) && isNum(p.lead) ? fmt(p.total - p.lead) : "—"}</td>
+          ${NEUTRAL ? "" : `<td class="r num">${p.id === st.main.id ? "—" : isNum(p.gap) ? `<span class="${p.gap < 0 ? "up" : "down"}">${signed(-p.gap)}</span>` : "—"}</td>
+          <td>${p.id === st.main.id ? `<span class="tag overtaken">GOAT</span>` : zoneTag(p.zone)}</td>`}
+          <td class="r num">${fmt(p.monthly_listeners)}</td>
+          <td>${refLinks(p)}</td></tr>`).join("")}
+      </tbody></table></div>
+      ${methodNote("", [
+        "Tổng stream = mọi bài có tên nghệ sĩ trên Spotify (giống app.artist.tools).",
+        "“Đứng tên đầu” = bài nghệ sĩ được ghi tên đầu tiên trên Spotify.",
+        "Chartmasters tách Lead/Feat theo cách phân loại credit riêng nên số Lead của họ khác.",
+      ])}
+    </div>
+  </section>`;
+}
+async function afterCompare() {
+  const st = S.state;
+  const people = [st.main, ...st.rivals].filter(Boolean);
+  $$("#metricSeg button").forEach((b) => (b.onclick = () => { S.compare.metric = b.dataset.v; render(true); }));
+  $$("#daysSeg button").forEach((b) => (b.onclick = () => { S.compare.days = Number(b.dataset.v); render(true); }));
+  $$("#peopleChips .chip").forEach((b) => (b.onclick = () => {
+    const id = b.dataset.id;
+    S.compare.off.has(id) ? S.compare.off.delete(id) : S.compare.off.add(id);
+    render(true);
+  }));
+  const ids = people.filter((p) => !S.compare.off.has(p.id)).map((p) => p.id);
+  if (!ids.length) return;
+  const data = await api(`/api/series?metric=${S.compare.metric}&days=${S.compare.days}&entities=${ids.map((i) => "a:" + i).join(",")}`);
+  if (!$("#cmpBar2")) return;
+  const series = data.series.filter((s) => s.points.length);
+  compareBars(people.filter((p) => ids.includes(p.id)), series);
+  const moving = series.filter((s) => new Set(s.points.map((p) => p[1])).size > 1 || (S.compare.metric === "daily" && s.points.length));
+  if (!moving.length) {
+    $("#cmpLineBox").hidden = true;
+    const empty = $("#cmpEmpty");
+    empty.hidden = false;
+    empty.innerHTML = `📈 Chưa có biến động để vẽ: kể từ khi app bắt đầu theo dõi (${fmtDT(Math.min(...series.map((s) => s.points[0][0])))}), Spotify chưa cập nhật số mới.<br>Spotify thường cập nhật lượt nghe <b>1 lần/ngày</b> — từ lần cập nhật kế tiếp, biểu đồ sẽ hiện đường tăng của từng người.`;
+    return;
+  }
+  lineChart($("#cmpLine"), moving);
+}
+function cmpBarTitle(metricName) {
+  const { metric, days } = S.compare;
+  if (!days) return `${metric === "daily" ? "Tốc độ hiện tại" : "Xếp hạng hiện tại"} · ${metricName[metric]}`;
+  if (metric === "daily") return `Trung bình ${days} ngày · ${metricName.daily}`;
+  return `${metric === "total" ? "Tăng thêm" : "Thay đổi"} trong ${days} ngày · ${metricName[metric]}`;
+}
+/* "Tất cả" = current numbers; 7/30/90 days = how much each person moved inside that window. */
+function compareBars(picked, series) {
+  const { metric, days } = S.compare;
+  const mainId = S.state.main.id;
+  const colorOf = new Map(picked.map((p) => [p.id, p.color]));
+  let rows;
+  if (!days) {
+    const key = { total: "total", daily: "rate", ml: "monthly_listeners", followers: "followers" }[metric];
+    rows = picked.filter((p) => isNum(p[key])).map((p) => ({ name: p.name, value: Math.round(p[key]), main: p.id === mainId, color: p.color }));
+  } else {
+    const since = nowSec() - days * 86400;
+    rows = series.map((s) => {
+      const pts = s.points, id = s.entity.slice(2);
+      const value = metric === "daily"
+        ? Math.round(pts.reduce((sum, p) => sum + p[1], 0) / pts.length)
+        : pts[pts.length - 1][1] - pts[0][1];
+      const partial = metric !== "daily" && pts[0][0] > since + 3600;
+      return { name: s.name, value, main: id === mainId, color: colorOf.get(id),
+        note: metric === "daily" ? ` từ ${pts.length} lần Spotify cập nhật` : partial ? ` tính từ ${fmtDT(pts[0][0])}` : "", partial };
+    });
+  }
+  rows.sort((a, b) => b.value - a.value);
+  const box = $("#cmpBarBox"), empty = $("#cmpBarEmpty"), note = $("#cmpBarNote");
+  const still = days && metric !== "daily" && rows.every((r) => r.value === 0);
+  if (!rows.length || still) {
+    box.hidden = true;
+    empty.hidden = false;
+    const from = series.length ? Math.min(...series.map((s) => s.points[0][0])) : null;
+    empty.innerHTML = days
+      ? `📊 Chưa có biến động trong ${days} ngày qua để so sánh${from ? ` — số liệu này được ghi nhận từ <b>${fmtDT(from)}</b>` : ""}.<br>Spotify cập nhật lượt nghe khoảng <b>1 lần/ngày</b>; sau mỗi lần cập nhật, cột sẽ hiện mức tăng của từng người.`
+      : `📊 Chưa có số stream/ngày: cần ít nhất 1 lần Spotify cập nhật lượt nghe kể từ khi bắt đầu theo dõi (~1 lần/ngày).`;
+    return;
+  }
+  barChart($("#cmpBar2"), rows, { signed: days > 0 && metric !== "daily" });
+  if (rows.some((r) => r.partial)) {
+    note.hidden = false;
+    note.textContent = `Một số người chưa đủ ${days} ngày dữ liệu — mức thay đổi được tính từ lần ghi nhận đầu tiên (chạm vào cột để xem ngày bắt đầu).`;
+  }
+}
+
+/* ================================================================ songs */
+async function pageSongs() {
+  const data = await api("/api/songs");
+  S.songsData = data;
+  const up = S.state.upcoming;
+  let songs = data.songs.slice();
+  const q = S.songs.q.trim().toLowerCase();
+  if (q) songs = songs.filter((t) => t.name.toLowerCase().includes(q) || (t.album_name || "").toLowerCase().includes(q));
+  const sorters = {
+    playcount: (a, b) => (b.playcount || 0) - (a.playcount || 0),
+    delta: (a, b) => (b.day_gain ?? -1) - (a.day_gain ?? -1) || (b.playcount || 0) - (a.playcount || 0),
+    date: (a, b) => String(b.release_date || "").localeCompare(String(a.release_date || "")),
+    next: (a, b) => (a.to_next ?? 1e18) - (b.to_next ?? 1e18),
+  };
+  songs.sort(sorters[S.songs.sort] || sorters.playcount);
+  const total = data.songs.reduce((s, t) => s + (t.playcount || 0), 0);
+  const waitNote = S.songs.sort === "delta" && data.songs.length && !data.songs.some((t) => isNum(t.day_gain))
+    ? `<div class="note-box">⏳ Chưa xếp được theo <b>Tăng mạnh</b>: app theo dõi từng bài từ <b class="num">${fmtDT(trackingSince(data.songs))}</b>, tới giờ Spotify chưa cập nhật lượt stream lần nào (Spotify cập nhật khoảng <b>1 lần/ngày</b>).<br>Ngay sau lần cập nhật kế tiếp, danh sách tự xếp theo số stream tăng trong 1 ngày.</div>`
+    : "";
+  return `<section class="page">
+    ${pageHead("Kho", "bài hát.", `Toàn bộ <b>${data.songs.length}</b> bài của Sơn Tùng M-TP trên Spotify · tổng <b class="num">${fmt(total)}</b> stream.`, "photo-cardigan.jpg", "Behind the scenes")}
+    <div class="grid ${STATIC ? "" : "g2"}">
+      ${upcomingCard(up)}
+      ${STATIC ? "" : `<div class="card">
+        <h3 class="card-title">Thêm bài hát để theo dõi</h3>
+        <p class="muted" style="margin-top:-6px;font-size:13.5px">Dán link Spotify của bài hát hoặc album (nhiều link cách nhau bằng dấu cách/xuống dòng). Bài mới của Tùng cũng được <b>tự động phát hiện</b>.</p>
+        <textarea class="input" id="songInput" placeholder="https://open.spotify.com/track/..."></textarea>
+        <div class="row" style="margin-top:10px"><button class="btn" id="songAdd">Thêm & theo dõi</button><span class="faint" id="songMsg" style="font-size:13px"></span></div>
+      </div>`}
+    </div>
+    ${data.pinned.length ? `<div class="section"><h3 class="h3" style="margin-bottom:12px">Đang ghim theo dõi</h3><div class="grid g3">${data.pinned.map(pinnedCard).join("")}</div></div>` : ""}
+    <div class="section">
+      <div class="row toolbar">
+        <input class="input" id="songSearch" placeholder="Tìm bài hát…" value="${esc(S.songs.q)}" style="max-width:280px">
+        <div class="seg" id="songSort">${[["playcount", "Nhiều stream"], ["delta", "Tăng mạnh"], ["next", "Sắp chạm mốc"], ["date", "Mới nhất"]].map(([k, v]) => `<button data-v="${k}" class="${S.songs.sort === k ? "on" : ""}">${v}</button>`).join("")}</div>
+        <span class="spacer"></span>
+        <button class="btn ghost sm" id="songCompare" ${S.songs.sel.size ? "" : "disabled"}>So sánh ${S.songs.sel.size || ""} bài đã chọn</button>
+      </div>
+      ${waitNote}
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>#</th><th>Bài hát</th><th>Phát hành</th><th class="r">Stream</th><th class="r">Tăng 1 ngày</th><th>Mốc kế tiếp</th><th>Cập nhật</th><th>Nguồn</th></tr></thead>
+        <tbody>${songs.map((t, i) => songRow(t, i)).join("") || `<tr><td colspan="9"><div class="empty">Đang đếm bài hát…</div></td></tr>`}</tbody>
+      </table></div>
+      ${src([["Spotify · playcount từng bài", spotifyArtist(data.artist_id) + "/discography/all"], ["Đối chiếu: app.artist.tools", artistTools()]])}
+      <div class="card" id="songCmpCard" style="margin-top:18px" ${S.songs.sel.size ? "" : "hidden"}>
+        <h3 class="card-title">So sánh tổng stream <span class="faint">${fmtDT(S.state.now)} · cột cao hơn = nhiều stream hơn</span></h3>
+        <div class="chart-box"><canvas id="songCmpBar"></canvas></div>
+        <h3 class="card-title" style="margin-top:22px">Stream tăng mỗi ngày</h3>
+        <div class="chart-box" id="songCmpDayBox"><canvas id="songCmpDay"></canvas></div>
+        <div class="chart-empty-static" id="songCmpEmpty" hidden></div>
+      </div>
+    </div>
+  </section>`;
+}
+function songRow(t, i) {
+  const done = t.step ? 1 - t.to_next / t.step : 0;
+  return `<tr class="clickable" data-song="${t.id}">
+    <td><input type="checkbox" class="song-sel" data-id="${t.id}" ${S.songs.sel.has(t.id) ? "checked" : ""}></td>
+    <td><span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span></td>
+    <td><div class="song-cell">${t.cover ? `<img src="${esc(t.cover)}" alt="" loading="lazy">` : ""}<div><b>${esc(t.name)}</b><small>${esc(t.album_name || "")}${t.role === "feature" ? " · feat" : ""}</small></div></div></td>
+    <td class="num">${isoDate(t.release_date)}</td>
+    <td class="r num"><b>${fmt(t.playcount)}</b></td>
+    <td class="r num">${isNum(t.day_gain) ? `<span class="up">${signed(t.day_gain)}</span><div class="faint" style="font-size:12px;white-space:nowrap">${fmtDate(t.day_gain_at)}</div>` : `<span class="faint" title="Chờ Spotify cập nhật">—</span>`}</td>
+    <td><div class="num" style="font-size:12.5px">${fmt(t.next_milestone)}</div><div class="num faint" style="font-size:12px;white-space:nowrap">(còn ${fmt(t.to_next)})</div><div class="mini-bar"><i style="width:${(done * 100).toFixed(1)}%"></i></div></td>
+    <td class="faint" style="font-size:12.5px;white-space:nowrap">${fmtDT(t.last_change_at || t.last_checked_at)}</td>
+    <td><a class="src-link" href="${spotifyTrack(t.id)}" target="_blank" rel="noopener">Spotify ↗</a></td>
+  </tr>`;
+}
+function pinnedCard(t) {
+  return `<div class="card clickable" data-song="${t.id}"><div class="song-cell">${t.cover ? `<img src="${esc(t.cover)}" alt="">` : ""}<div><b>${esc(t.name)}</b><small>${esc((t.artists || []).map((a) => a.name).join(", "))}</small></div></div>
+    <div class="v num" style="font-size:26px;font-weight:800;margin-top:12px">${fmt(t.playcount)}</div>
+    <div class="faint" style="font-size:12.5px">${isNum(t.last_delta) ? `<span class="up">${signed(t.last_delta)}</span> · ` : ""}mốc ${fmt(t.next_milestone)}<br>(còn ${fmt(t.to_next)})</div>
+    ${STATIC ? "" : `<div class="row" style="margin-top:10px"><button class="btn ghost sm" data-unpin="${t.id}">Bỏ ghim</button></div>`}</div>`;
+}
+function upcomingCard(up) {
+  if (!up) return `<div class="card"><h3 class="card-title">Bài sắp phát hành</h3><div class="empty">${STATIC ? "Chưa có lịch phát hành mới." : "Chưa cài đặt — vào Cài đặt để thêm."}</div></div>`;
+  const t = up.track;
+  return `<div class="card card-red">
+    <h3 class="card-title">🚗 ${esc(up.title)} <span class="faint">${up.release_at ? fmtFull(up.release_at) : ""}</span></h3>
+    ${t ? `<div class="big-number num" style="font-size:44px">${fmt(t.playcount)}</div>
+      <div class="muted">stream · mốc kế ${fmt(t.next_milestone)}<br>(còn ${fmt(t.to_next)}) · ${isNum(t.last_delta) ? `tăng ${signed(t.last_delta)} lần gần nhất` : "chờ Spotify cập nhật"}</div>`
+      : up.released ? `<p class="lead" style="margin-top:0">Đã tới giờ phát hành — app đang dò bài <b>${esc(up.title)}</b> trên Spotify mỗi ${S.state.settings.refresh_minutes} phút và sẽ báo ngay khi có.</p>`
+      : `<div class="cd-inline num" id="cdInline"></div><p class="muted" style="font-size:13.5px">Sẽ update thêm MV "${esc(up.title)}" ngay sau khi MV ra mắt</p>`}
+  </div>`;
+}
+async function afterSongs() {
+  const inp = $("#songSearch");
+  if (inp) inp.oninput = debounce(() => { S.songs.q = inp.value; render(true, "#songSearch"); }, 250);
+  $$("#songSort button").forEach((b) => (b.onclick = () => { S.songs.sort = b.dataset.v; render(true); }));
+  $$(".song-sel").forEach((c) => {
+    c.onclick = (e) => e.stopPropagation();
+    c.onchange = () => { c.checked ? S.songs.sel.add(c.dataset.id) : S.songs.sel.delete(c.dataset.id); render(true); };
+  });
+  $$("[data-unpin]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    await api(`/api/songs/${b.dataset.unpin}`, { method: "DELETE" });
+    toast({ title: "Đã bỏ ghim", level: "info" });
+    render(true);
+  }));
+  const add = $("#songAdd");
+  if (add) add.onclick = async () => {
+    const v = $("#songInput").value.trim();
+    if (!v) return;
+    add.disabled = true;
+    $("#songMsg").textContent = "Đang lấy dữ liệu từ Spotify…";
+    try {
+      const r = await api("/api/songs", { method: "POST", body: { input: v } });
+      $("#songMsg").textContent = `Đã thêm ${r.added.length} bài${r.errors.length ? ` · lỗi: ${r.errors.map((e) => e.error).join("; ")}` : ""}`;
+      if (r.added.length) { toast({ title: `Đang theo dõi ${r.added.map((a) => a.name).join(", ")}`, level: "success" }); render(true); }
+    } catch (e) { $("#songMsg").textContent = e.message; }
+    add.disabled = false;
+  };
+  const cmpBtn = $("#songCompare");
+  if (cmpBtn) cmpBtn.onclick = () => $("#songCmpCard").scrollIntoView({ behavior: "smooth" });
+  if (S.songs.sel.size && $("#songCmpBar")) await songCompareCharts([...S.songs.sel]);
+  tickCountdown();
+}
+const SONG_COLORS = ["#e50914", "#ffb020", "#3ec7ff", "#a78bfa", "#34d399", "#f472b6", "#facc15", "#fb923c"];
+async function songCompareCharts(ids) {
+  const byId = new Map(S.songsData.songs.concat(S.songsData.pinned || []).map((t) => [t.id, t]));
+  const colorOf = new Map(ids.map((id, i) => [id, SONG_COLORS[i % SONG_COLORS.length]]));
+  const picked = ids.map((id) => byId.get(id)).filter(Boolean);
+  barChart($("#songCmpBar"), picked.filter((t) => isNum(t.playcount))
+    .map((t) => ({ name: t.name, value: t.playcount, color: colorOf.get(t.id) }))
+    .sort((a, b) => b.value - a.value), { wrap: 16 });
+  const res = await api(`/api/series?metric=daily&entities=${ids.map((i) => "t:" + i).join(",")}`);
+  if (!$("#songCmpDay")) return;
+  const series = res.series.filter((s) => s.points.length).map((s) => ({ ...s, color: colorOf.get(s.entity.slice(2)) }));
+  if (!series.length) {
+    $("#songCmpDayBox").hidden = true;
+    const empty = $("#songCmpEmpty");
+    empty.hidden = false;
+    empty.innerHTML = `📈 Chưa có số stream tăng mỗi ngày: app theo dõi từ <b>${fmtDT(trackingSince(picked))}</b>, tới giờ Spotify chưa cập nhật lượt nghe lần nào.<br>Spotify cập nhật khoảng <b>1 lần/ngày</b> — sau lần cập nhật kế tiếp, biểu đồ sẽ hiện số stream tăng mỗi ngày của từng bài.`;
+  } else if (Math.max(...series.map((s) => s.points.length)) < 2) {
+    // Only one Spotify refresh so far: compare that day's gain as columns.
+    barChart($("#songCmpDay"), series.map((s) => ({ name: s.name, value: s.points[s.points.length - 1][1], color: s.color }))
+      .sort((a, b) => b.value - a.value), { wrap: 16 });
+  } else {
+    lineChart($("#songCmpDay"), series);
+  }
+}
+
+/* ============================================================= youtube */
+const YT_KIND = { mv: "MV", visualizer: "Visualizer", remix: "Remix", version: "Phiên bản", lyric: "Lyric" };
+const ytWatch = (id) => `https://www.youtube.com/watch?v=${id}`;
+// 11900000 -> "11,9 triệu" (YouTube publishes subscribers with 3 significant digits)
+function shortVi(n) {
+  if (!isNum(n)) return "—";
+  for (const [div, unit] of [[1e9, "tỷ"], [1e6, "triệu"], [1e3, "nghìn"]]) {
+    if (n >= div) return `${String(Number((n / div).toPrecision(3))).replace(".", ",")} ${unit}`;
+  }
+  return fmt(n);
+}
+const spanText = (sec) => (sec >= 5400 ? `${Math.round(sec / 3600)} giờ` : `${Math.max(1, Math.round(sec / 60))} phút`);
+// Above 1 million YouTube's pages only show "1,2 Tr"; those are filled in from YouTube's official numbers.
+const ytComments = (v) => (isNum(v.comments) ? `${v.comments_exact ? "" : "≥ "}${fmt(v.comments)}` : "—");
+function ytGain(v) {
+  if (!isNum(v.gain_24h)) return `<span class="faint" title="Đang đếm">—</span>`;
+  const note = v.gain_span < 86000 ? `<div class="faint" style="font-size:12px;white-space:nowrap">trong ${spanText(v.gain_span)}</div>` : "";
+  return `<span class="up">${signed(v.gain_24h)}</span>${note}`;
+}
+function ytMilestone(v) {
+  const done = v.step ? 1 - v.to_next / v.step : 0;
+  return `<div class="num" style="font-size:12.5px">${fmt(v.next_milestone)}</div><div class="num faint" style="font-size:12px;white-space:nowrap">(còn ${fmt(v.to_next)})</div><div class="mini-bar"><i style="width:${(done * 100).toFixed(1)}%"></i></div>`;
+}
+function ytUpcomingCard(data) {
+  const up = S.state.upcoming, v = data.upcoming.video;
+  if (!up && !v) return "";
+  const title = esc((v && v.song) || up.title);
+  if (v && !v.upcoming && isNum(v.views)) {
+    return `<div class="card card-red clickable" data-yt="${v.id}">
+      <h3 class="card-title">🚗 ${title} · YouTube <span class="faint">đăng ${isoDate(v.published)}</span></h3>
+      <div class="big-number num" style="font-size:44px">${fmt(v.views)}</div>
+      <div class="muted">lượt xem · ${isNum(v.gain_24h) ? `<span class="up">${signed(v.gain_24h)}</span> trong ${v.gain_span < 86000 ? spanText(v.gain_span) : "24 giờ"} · ` : ""}mốc kế ${fmt(v.next_milestone)}<br>(còn ${fmt(v.to_next)})</div>
+      <div class="muted" style="margin-top:6px">${fmt(v.likes)} lượt thích · ${ytComments(v)} bình luận</div>
+    </div>`;
+  }
+  const left = up && up.release_at ? up.release_at - nowSec() : null;
+  return `<div class="card card-red">
+    <h3 class="card-title">🚗 MV ${title} <span class="faint">${up && up.release_at ? fmtFull(up.release_at) : ""}</span></h3>
+    ${left > 0 ? `<div class="cd-inline num" id="cdInline"></div>` : ""}
+    <p class="muted" style="font-size:13.5px">${v ? `Premiere đã lên lịch trên kênh YouTube — <a href="${ytWatch(v.id)}" target="_blank" rel="noopener">mở trang chờ ↗</a>. ` : ""}${left > 0 || v
+      ? `Sẽ update thêm MV "${title}" ngay sau khi MV ra mắt`
+      : `Đã tới giờ ra mắt — app đang dò MV ${title} trên kênh YouTube mỗi ~15 phút và sẽ báo ngay khi có.`}</p>
+  </div>`;
+}
+async function pageYoutube() {
+  const data = await api("/api/youtube");
+  S.ytData = data;
+  const ch = data.channel;
+  let vids = data.videos.slice();
+  const q = S.yt.q.trim().toLowerCase();
+  if (q) vids = vids.filter((v) => `${v.song} ${v.title}`.toLowerCase().includes(q));
+  const sorters = {
+    views: (a, b) => (b.views || 0) - (a.views || 0),
+    gain: (a, b) => (b.rate ?? -1) - (a.rate ?? -1) || (b.views || 0) - (a.views || 0),
+    next: (a, b) => (a.to_next ?? 1e18) - (b.to_next ?? 1e18),
+    date: (a, b) => String(b.published || "").localeCompare(String(a.published || "")),
+    likes: (a, b) => (b.likes || 0) - (a.likes || 0),
+  };
+  vids.sort(sorters[S.yt.sort] || sorters.views);
+  const subsDone = ch.subs && ch.subs_step ? 1 - (ch.subs_next - ch.subs) / ch.subs_step : 0;
+  const totalDone = ch.total && ch.total_step ? 1 - (ch.total_next - ch.total) / ch.total_step : 0;
+  const approx = data.videos.some((v) => isNum(v.comments) && !v.comments_exact);
+  const gainNote = (g, span) => (isNum(g) ? `<span class="up">${signed(g)}</span> <span class="faint">trong ${span < 86000 ? spanText(span) : "24 giờ"}</span>` : `<span class="faint">Đang đếm…</span>`);
+  const toward = (done, next, left) => `<div class="bar bar-sm"><div class="bar-fill" style="width:${(done * 100).toFixed(2)}%"></div></div>
+    <div class="d">Tới mốc <b class="num">${fmt(next)}</b>: còn ${left}</div>`;
+  // YouTube never publishes exact subscribers, so the running number is Livecounts.io's estimate (their official embed, credited as their terms ask).
+  const lcPage = ch.id && `https://livecounts.io/youtube-live-subscriber-counter/${encodeURIComponent(ch.id)}`;
+  const liveSubs = ch.id ? `<div class="card card-red kpi span2 live-subs">
+        <small><i class="live-dot"></i>Subscribers trực tiếp · ước tính</small>
+        <div class="ls-row">
+          <div class="lc-frame" data-keep="lc:${esc(ch.id)}"><span class="lc-wait">Đang tải…</span><iframe src="https://livecounts.io/embed/youtube-live-subscriber-counter/${encodeURIComponent(ch.id)}" title="Subscribers trực tiếp — ước tính của Livecounts.io" scrolling="no" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe></div>
+          <div class="d">Nhảy số mỗi 5&nbsp;giây. Đây là số <b>ước&nbsp;tính</b> do <a href="${lcPage}" target="_blank" rel="noopener">Livecounts.io&nbsp;↗</a> cung cấp, không phải số chính thức của YouTube.</div>
+        </div></div>` : "";
+  return `<section class="page">
+    ${pageHead("Kênh", "YouTube.", `Tracking dữ liệu từ kênh <a href="${esc(ch.url || "https://www.youtube.com/@Sontungmtp")}" target="_blank" rel="noopener"><b>"${esc(ch.title || "Sơn Tùng M-TP Official")}"</b> ↗</a><br>Tổng số lượng MV: <b>${fmt(ch.mv_count)}</b>`, "photo-cap.jpg", "Khung hình MV", "r")}
+    ${ch.checked_at ? `<div class="grid g4 dense">
+      <div class="card kpi"><small>Subscribers · YouTube công bố</small><div class="v num">${fmt(ch.subs)}</div><div class="d faint">YouTube chỉ công bố 3 chữ số đầu: <b>${shortVi(ch.subs)}</b></div>
+        ${isNum(ch.subs_next) ? toward(subsDone, ch.subs_next, `tối đa <b class="num">${fmt(ch.subs_next - ch.subs)}</b>`) : ""}</div>
+      ${liveSubs}
+      <div class="card kpi"><small>Cập nhật</small><div class="v" style="font-size:20px">${fmtDT(ch.checked_at)}</div><div class="d faint">Tự động ~15 phút/lần</div></div>
+      <div class="card kpi"><small>Tổng lượt xem (không tính Shorts)</small><div class="v num">${fmt(ch.total)}</div><div class="d">${gainNote(ch.total_gain_24h, ch.total_span)}</div>
+        ${isNum(ch.total_next) ? toward(totalDone, ch.total_next, `<b class="num">${fmt(ch.total_next - ch.total)}</b> lượt xem`) : ""}</div>
+      <div class="card kpi"><small>Lượt xem ${fmt(ch.mv_count)} MV</small><div class="v num">${fmt(ch.mv_views)}</div><div class="d">${gainNote(ch.mv_gain_24h, Math.max(0, ...data.videos.map((v) => v.gain_span || 0)))}</div></div>
+      <div class="card kpi"><small>Video dài trên kênh</small><div class="v num">${fmt(ch.long_count)}</div><div class="d faint">${fmt(ch.mv_count)} MV · không tính ${isNum(ch.video_count) ? fmt(ch.video_count - ch.long_count) : "các"} Shorts</div></div>
+      <div class="card kpi"><small>Bộ đếm của kênh</small><div class="v num">${fmt(ch.views_all)}</div><div class="d faint">Gồm cả Shorts và video đã ẩn/xoá</div></div>
+    </div>` : `<div class="card"><div class="empty">Đang đọc kênh YouTube lần đầu — số liệu sẽ có sau lần cập nhật kế tiếp (~15 phút).</div></div>`}
+    <div class="section">${ytUpcomingCard(data)}</div>
+    <div class="section">
+      <div class="row toolbar">
+        <input class="input" id="ytSearch" placeholder="Tìm MV…" value="${esc(S.yt.q)}" style="max-width:280px">
+        <div class="seg" id="ytSort">${[["views", "Nhiều view"], ["gain", "Tăng mạnh"], ["next", "Sắp chạm mốc"], ["date", "Mới nhất"], ["likes", "Nhiều like"]].map(([k, v]) => `<button data-v="${k}" class="${S.yt.sort === k ? "on" : ""}">${v}</button>`).join("")}</div>
+        <span class="spacer"></span>
+        <button class="btn ghost sm" id="ytCompare" ${S.yt.sel.size ? "" : "disabled"}>So sánh ${S.yt.sel.size || ""} MV đã chọn</button>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>#</th><th>MV</th><th>Đăng ngày</th><th class="r">Lượt xem</th><th class="r">Tăng 24h</th><th class="r">Lượt thích</th><th class="r">Bình luận</th><th>Mốc kế tiếp</th><th>Nguồn</th></tr></thead>
+        <tbody>${vids.map((v, i) => ytRow(v, i)).join("") || `<tr><td colspan="10"><div class="empty">${data.videos.length ? "Không có MV khớp từ khoá." : "Đang đọc danh sách MV…"}</div></td></tr>`}</tbody>
+      </table></div>
+      ${src([["YouTube · " + (ch.title || "Sơn Tùng M-TP Official"), ch.url || "https://www.youtube.com/@Sontungmtp"], ["Đối chiếu: kworb.net", "https://kworb.net/youtube/"]])}
+      ${methodNote("Cách tính:", [
+        "Lượt xem, lượt thích, bình luận lấy trực tiếp từ trang video trên YouTube — số đầy đủ, không làm tròn.",
+        `Bình luận trên 1 triệu: trang video chỉ hiện dạng “1,2 Tr”, nên lấy số đầy đủ từ nguồn số liệu chính thức của YouTube${approx ? " (tạm hiện số trên trang video, có dấu ≥)" : ""}.`,
+        "Tổng lượt xem = cộng mọi video dài trên kênh, <b>không tính Shorts</b>. Bộ đếm của kênh còn gồm Shorts và video đã ẩn/xoá nên lớn hơn.",
+        "Subscribers: YouTube chỉ công bố 3 chữ số đầu (VD 11,9 triệu), kể cả ở nguồn số liệu chính thức. Bộ đếm trực tiếp là <b>ước tính</b> của Livecounts.io, chỉ để tham khảo; thông báo mốc subscribers vẫn theo số YouTube công bố.",
+        "Chỉ tính MV: MV chính thức, Visualizer, Remix và các phiên bản (softer, piano, karaoke…). Không tính teaser, trailer, hậu trường, stage, livestream, quảng cáo, Shorts.",
+      ])}
+      <div class="card" id="ytCmpCard" style="margin-top:18px" ${S.yt.sel.size ? "" : "hidden"}>
+        <h3 class="card-title">So sánh lượt xem <span class="faint">${fmtDT(ch.checked_at)} · cột cao hơn = nhiều view hơn</span></h3>
+        <div class="chart-box"><canvas id="ytCmpBar"></canvas></div>
+        <h3 class="card-title" style="margin-top:22px">Lượt xem tăng mỗi ngày</h3>
+        <div class="chart-box" id="ytCmpDayBox"><canvas id="ytCmpDay"></canvas></div>
+        <div class="chart-empty-static" id="ytCmpEmpty" hidden></div>
+      </div>
+    </div>
+  </section>`;
+}
+function ytRow(v, i) {
+  return `<tr class="clickable" data-yt="${v.id}">
+    <td><input type="checkbox" class="yt-sel" data-id="${v.id}" ${S.yt.sel.has(v.id) ? "checked" : ""}></td>
+    <td><span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span></td>
+    <td><div class="song-cell yt-cell">${v.thumb ? `<img class="yt-thumb" src="${esc(v.thumb)}" alt="" loading="lazy">` : ""}<div><b>${esc(v.song)} <span class="tag kind">${YT_KIND[v.kind] || "MV"}</span></b><small>${esc(v.title)}</small></div></div></td>
+    <td class="num">${v.upcoming ? `<span class="tag kind">Sắp ra mắt</span>` : isoDate(v.published)}</td>
+    <td class="r num"><b>${fmt(v.views)}</b></td>
+    <td class="r num">${ytGain(v)}</td>
+    <td class="r num">${fmt(v.likes)}</td>
+    <td class="r num">${ytComments(v)}</td>
+    <td>${ytMilestone(v)}</td>
+    <td><a class="src-link" href="${ytWatch(v.id)}" target="_blank" rel="noopener">YouTube ↗</a></td>
+  </tr>`;
+}
+// The live subscriber counter fills ~86% of its card's inner width (1.1× to 2.3× the embed's own size).
+let liveFit = null;
+function fitLiveCounter() {
+  if (liveFit) liveFit.disconnect();
+  const card = $(".live-subs"), frame = card && $(".lc-frame", card);
+  if (!frame) return;
+  const w = parseFloat(getComputedStyle(frame).getPropertyValue("--w")) || 191.7;
+  liveFit = new ResizeObserver(([e]) => frame.style.setProperty("--s", Math.min(2.3, Math.max(1.1, (e.contentRect.width * 0.86 - 2) / w)).toFixed(3)));
+  liveFit.observe(card);
+}
+async function afterYoutube() {
+  fitLiveCounter();
+  const inp = $("#ytSearch");
+  if (inp) inp.oninput = debounce(() => { S.yt.q = inp.value; render(true, "#ytSearch"); }, 250);
+  $$("#ytSort button").forEach((b) => (b.onclick = () => { S.yt.sort = b.dataset.v; render(true); }));
+  $$(".yt-sel").forEach((c) => {
+    c.onclick = (e) => e.stopPropagation();
+    c.onchange = () => { c.checked ? S.yt.sel.add(c.dataset.id) : S.yt.sel.delete(c.dataset.id); render(true); };
+  });
+  const cmpBtn = $("#ytCompare");
+  if (cmpBtn) cmpBtn.onclick = () => $("#ytCmpCard").scrollIntoView({ behavior: "smooth" });
+  if (S.yt.sel.size && $("#ytCmpBar")) await ytCompareCharts([...S.yt.sel]);
+  tickCountdown();
+}
+async function ytCompareCharts(ids) {
+  const byId = new Map(S.ytData.videos.map((v) => [v.id, v]));
+  const colorOf = new Map(ids.map((id, i) => [id, SONG_COLORS[i % SONG_COLORS.length]]));
+  const picked = ids.map((id) => byId.get(id)).filter(Boolean);
+  barChart($("#ytCmpBar"), picked.filter((v) => isNum(v.views))
+    .map((v) => ({ name: v.song, value: v.views, color: colorOf.get(v.id) }))
+    .sort((a, b) => b.value - a.value), { wrap: 16 });
+  const res = await api(`/api/series?metric=daily&entities=${ids.map((i) => "y:" + i).join(",")}`);
+  if (!$("#ytCmpDay")) return;
+  const series = res.series.filter((s) => s.points.length).map((s) => ({ ...s, color: colorOf.get(s.entity.slice(2)) }));
+  if (Math.max(0, ...series.map((s) => s.points.length)) >= 2) return lineChart($("#ytCmpDay"), series);
+  // Under two days of history: compare the latest 24 hours (or what has been counted so far).
+  const rows = picked.filter((v) => isNum(v.gain_24h)).map((v) => ({ name: v.song, value: v.gain_24h, color: colorOf.get(v.id),
+    note: v.gain_span < 86000 ? ` trong ${spanText(v.gain_span)} theo dõi` : " trong 24 giờ" })).sort((a, b) => b.value - a.value);
+  if (rows.length) return barChart($("#ytCmpDay"), rows, { wrap: 16, signed: true });
+  $("#ytCmpDayBox").hidden = true;
+  const empty = $("#ytCmpEmpty");
+  empty.hidden = false;
+  empty.innerHTML = `📈 Đang đếm: sau vài lần cập nhật (mỗi ~15 phút) sẽ có số lượt xem tăng của từng MV.`;
+}
+async function openVideo(id) {
+  const d = await api(`/api/youtube/${id}`);
+  const v = d.video;
+  const pts = d.points.views || [];
+  const likePts = d.points.likes || [], comPts = d.points.comments || [];
+  const at = (arr, ts) => { let val = null; for (const p of arr) { if (p[0] <= ts) val = p[1]; else break; } return val; };
+  const hist = pts.slice().reverse().slice(0, 60);
+  openModal(`
+    <div class="song-cell yt-cell" style="gap:16px">${v.thumb ? `<img class="yt-thumb lg" src="${esc(v.thumb)}" alt="">` : ""}
+      <div><div class="eyebrow" style="margin:0">YouTube · ${YT_KIND[v.kind] || "MV"}</div><h2 class="h2" style="font-size:34px">${esc(v.song)}</h2>
+      <div class="muted">${esc(v.title)}<br>${v.upcoming ? "Sắp ra mắt" : `Đăng ${isoDate(v.published)}`}${v.duration_s ? ` · ${Math.floor(v.duration_s / 60)}:${pad(v.duration_s % 60)}` : ""}</div></div></div>
+    <div class="grid g3" style="margin-top:18px">
+      <div class="card card-red kpi"><small>Lượt xem</small><div class="v num">${fmt(v.views)}</div><div class="d">${ytGain(v)}</div></div>
+      <div class="card kpi"><small>Lượt thích</small><div class="v num">${fmt(v.likes)}</div><div class="d faint">${isNum(v.likes) && isNum(v.views) && v.views ? `${pct(v.likes / v.views, 2)} người xem bấm thích` : ""}</div></div>
+      <div class="card kpi"><small>Bình luận</small><div class="v num">${ytComments(v)}</div><div class="d faint">${v.comments_exact ? "Số chính xác" : "Tạm hiện số làm tròn trên trang video"}</div></div>
+      <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(v.next_milestone)}</div><div class="d">còn ${fmt(v.to_next)}${v.next_eta_at ? ` · ~${fmtDate(v.next_eta_at)}` : ""}</div></div>
+      <div class="card kpi"><small>View / ngày</small><div class="v num">${isNum(v.rate) ? fmt(v.rate) : "—"}</div><div class="d faint">${isNum(v.rate) && v.gain_span < 86000 ? `ước theo ${spanText(v.gain_span)} theo dõi` : "trong 24 giờ qua"}</div></div>
+      <div class="card kpi"><small>Theo dõi từ</small><div class="v" style="font-size:20px">${fmtDT(v.first_seen_at)}</div><div class="d faint">Cập nhật ${fmtDT(v.last_checked_at, true)}</div></div>
+    </div>
+    <h3 class="h3" style="margin:18px 0 8px">Lượt xem tăng mỗi ngày</h3>
+    <div class="chart-box sm" id="ytDayBox"><canvas id="ytDay"></canvas></div>
+    <div class="chart-empty-static" id="ytDayEmpty" hidden>📈 Đang đếm — sau vài lần cập nhật (mỗi ~15 phút) sẽ có số lượt xem tăng theo ngày.</div>
+    <div class="chart-box sm" id="ytTotBox" style="margin-top:12px"><canvas id="ytChart"></canvas></div>
+    <h3 class="h3" style="margin:18px 0 10px">Lịch sử ghi nhận</h3>
+    <div class="table-wrap"><table><thead><tr><th>Thời gian</th><th class="r">Lượt xem</th><th class="r">Tăng thêm</th><th class="r">Lượt thích</th><th class="r">Bình luận</th></tr></thead><tbody>
+      ${hist.map((p, i) => `<tr><td>${fmtFull(p[0])}</td><td class="r num"><b>${fmt(p[1])}</b></td><td class="r num">${i < hist.length - 1 ? `<span class="up">${signed(p[1] - hist[i + 1][1])}</span>` : pts.length > hist.length ? "" : `<span class="faint">lần đầu</span>`}</td><td class="r num">${fmt(at(likePts, p[0]))}</td><td class="r num">${fmt(at(comPts, p[0]))}</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="row" style="margin-top:14px">${csvButton("y:" + v.id, "views", "Tải CSV lượt xem")}<a class="btn ghost sm" href="${ytWatch(v.id)}" target="_blank" rel="noopener">Mở trên YouTube</a></div>`);
+  const days = (d.daily || []).slice(-30);
+  if (days.length) {
+    barChart($("#ytDay"), days.map(([ts, g, partial]) => ({ name: fmtDate(ts).slice(0, 5), value: g, main: !partial,
+      color: "#e50914", note: partial ? " (chưa trọn ngày)" : "" })));
+  } else { $("#ytDayBox").hidden = true; $("#ytDayEmpty").hidden = false; }
+  if (new Set(pts.map((p) => p[1])).size > 1) lineChart($("#ytChart"), [{ name: "Lượt xem", points: pts.map((p) => [p[0], p[1]]), color: "#e50914", main: true }]);
+  else $("#ytTotBox").hidden = true;
+}
+
+/* ============================================================ new songs */
+// One release at a time (config "upcoming"): a countdown, then its first 15 days on YouTube and Spotify (the campaign).
+// Its logo comes as assets/logo-<name>-white.png (dark theme) and -black.png (light theme).
+const REGION_VI = (() => { try { return new Intl.DisplayNames(["vi"], { type: "region" }); } catch (e) { return null; } })();
+function countryName(code, fallback = "") {
+  if (code === "global" || code === "worldwide") return "Toàn cầu";
+  try { return (REGION_VI && REGION_VI.of(String(code).toUpperCase())) || fallback || String(code).toUpperCase(); }
+  catch (e) { return fallback || String(code).toUpperCase(); }
+}
+const flagOf = (code) => (/^[a-z]{2}$/i.test(code || "") ? String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1a5 + c.charCodeAt(0))) : "🌐");
+// "41 phút", "2 giờ 5 phút", "3 ngày 4 giờ"
+function spanVi(sec) {
+  if (!isNum(sec)) return "—";
+  if (sec < 60) return "chưa tới 1 phút";
+  const m = Math.floor(sec / 60), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+  if (d) return h ? `${d} ngày ${h} giờ` : `${d} ngày`;
+  return h ? (mm ? `${h} giờ ${mm} phút` : `${h} giờ`) : `${mm} phút`;
+}
+const fmtWD = (ts) => (ts ? `${WD[new Date(ts * 1000).getDay()]}, ${fmtDT(ts)}` : "—");
+// Release time like on the poster, always in Vietnam time: "20:00 — 03.12.2026"
+const VN_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hourCycle: "h23", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
+function fmtRelease(ts) {
+  const p = Object.fromEntries(VN_TIME.formatToParts(new Date(ts * 1000)).map((x) => [x.type, x.value]));
+  return `${p.hour}:${p.minute} — ${p.day}.${p.month}.${p.year}`;
+}
+// Value of a steadily growing counter at ts, between the two samples around it.
+function valueAt(pts, ts) {
+  if (!pts.length || ts < pts[0][0] || ts > pts[pts.length - 1][0]) return null;
+  const i = pts.findIndex((p) => p[0] >= ts);
+  if (i === 0 || pts[i][0] === ts) return pts[i][1];
+  const [t0, v0] = pts[i - 1], [t1, v1] = pts[i];
+  return v0 + ((v1 - v0) * (ts - t0)) / (t1 - t0);
+}
+// A premiere starts at 0 views: when counting began within 30 minutes of the release, start the curve there.
+function nsSeries(d) {
+  const pts = ((d.youtube && d.youtube.points) || []).filter((p) => p[0] >= d.release_at);
+  if (pts.length && pts[0][0] > d.release_at && pts[0][0] - d.release_at <= 1800) pts.unshift([d.release_at, 0]);
+  return pts;
+}
+function nsTitle(d) {
+  return d.logo
+    ? `<h1 class="ns-logo"><img class="logo-dark" src="assets/logo-${esc(d.logo)}-white.png" alt="${esc(d.title)}"><img class="logo-light" src="assets/logo-${esc(d.logo)}-black.png" alt="" aria-hidden="true"></h1>`
+    : `<h1 class="display ns-title" data-fit="110" data-min="30"><span class="line">${esc(d.title)}</span></h1>`;
+}
+// The cyclo covers the last 7 days before the release: the road keeps rolling, the cyclo moves up with the
+// clock and reaches the finish line at the release time. Sprite: 4 frames of the wheels turning.
+// The road starts at midnight (Vietnam time) 7 days before the release day, so every date on the timeline marks
+// the start of that day (00:00) and the last mark is the release itself (e.g. 20:00 03/12).
+const ROAD_DAYS = 7, VN_OFFSET = 7 * 3600;
+const vnMidnight = (ts) => ts - ((((ts + VN_OFFSET) % 86400) + 86400) % 86400);
+const vnDay = (ts) => { const d = new Date((ts + VN_OFFSET) * 1000); return `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}`; };
+const vnHM = (ts) => { const d = new Date((ts + VN_OFFSET) * 1000); return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`; };
+const roadStart = (rel) => vnMidnight(rel - ROAD_DAYS * 86400);
+const roadProgress = (rel, t = nowSec()) => Math.max(0, Math.min(1, (t - roadStart(rel)) / (rel - roadStart(rel))));
+function nsRace(d, arrived = false) {
+  const rel = d.release_at, from = roadStart(rel);
+  const days = [];
+  for (let ts = from; ts < rel; ts += 86400) days.push(ts);
+  // Day marks: every other one is left unlabeled on narrow phones; the release day's own date sits next to the
+  // release mark, so phones only show the release mark there.
+  const mark = (ts, cls, label) => `<span class="${cls}" style="--x:${((ts - from) / (rel - from)).toFixed(4)}"><b>${label}</b></span>`;
+  const ticks = days.map((ts, i) => mark(ts, [i % 2 ? "alt" : "", rel - ts < 86400 ? "rel-day" : ""].join(" ").trim(), vnDay(ts)))
+    .concat(mark(rel, "rel", `${vnHM(rel)} ${vnDay(rel)}`));
+  return `<div class="ns-raceway${arrived ? " arrived" : ""}" id="nsRace" data-at="${rel}" style="--p:${arrived ? 1 : roadProgress(rel).toFixed(5)}">
+    <div class="ns-race">
+      <div class="ns-sky"><i></i></div>
+      <div class="ns-road"><i class="ns-curb"></i><i class="ns-lane"></i></div>
+      <div class="ns-finish"><span>MV "${esc(d.title)}"</span></div>
+      <div class="ns-cyclo" role="img" aria-label="Xích lô ${esc(d.title)} ${arrived ? "đã về đích" : "đang lăn bánh về đích"}"><i></i></div>
+    </div>
+    <div class="ns-ruler">${ticks.join("")}</div>
+  </div>`;
+}
+function nsWait() {
+  // Desktop: the shrug sits next to Tùng's arm, just below his shoulder (placed on the photo); phones: under the title.
+  // The lines are centred on each other; "STREAM ĐÊ !!" opens Tùng's Spotify.
+  const spotify = tungSpotify();
+  const shrug = (cls) => `<div class="ns-shrug ${cls}"><span>CÒN CHỪNG NÀO CÓ THÌ ..</span><span class="hl">HÊN XUI 🙃</span>
+    <a class="ns-stream" href="${spotify}" target="_blank" rel="noopener" title="Nghe Sơn Tùng M-TP trên Spotify">STREAM ĐÊ !!</a></div>`;
+  return `<div class="ns-stage ns-wait">
+    <div class="ns-wait-photo"><img class="ns-wait-img" src="assets/newsong-wait.jpg" alt="Sơn Tùng M-TP">${shrug("desk")}</div>
+    <div class="ns-wait-text">
+      <div class="eyebrow">New Songs</div>
+      <h1 class="display ns-wait-title" data-fit="58" data-min="16"><span class="line">CÙNG ĐÓN CHỜ SẢN PHẨM KẾ TIẾP</span><span class="line">CỦA <span class="hl">"TẤM THÂN NHỎ BÉ"</span> NHÉ !!</span></h1>
+      ${shrug("mob")}
+    </div>
+  </div>`;
+}
+// Not counted yet: "N/A"; explanations go underneath in small grey text, and every table says where its numbers come from.
+const NA = "N/A";
+const na = (n, f = fmt) => (isNum(n) ? f(n) : NA);
+// The daily global chart: kworb's 500 most viewed music videos worldwide in the past 24 hours (made a few times a
+// day). YouTube's own daily chart only opens in a browser (reCAPTCHA): linked for checking by hand.
+const KW_DAILY_URL = "https://kworb.net/youtube/";
+// Music videos trending worldwide: kworb adds up every country's YouTube trending list.
+const KW_WORLD_URL = "https://kworb.net/youtube/trending.html";
+const YT_DAILY_URL = "https://charts.youtube.com/charts/TopVideos/global/daily";
+const YT_WORD = `<span class="c-yt">YouTube</span>`, SP_WORD = `<span class="c-sp">Spotify</span>`;
+const AM_WORD = `<span class="c-am">Apple Music</span>`;
+const nsNotes = (items) => `<div class="ns-notes">${bulletList(items)}</div>`;
+const nsEmpty = (note) => `<div class="ns-empty"><b>${NA}</b><span>${note}</span></div>`;
+// How often the app reads kworb's trending ranks and 24-hour chart: every 5 minutes in the release's first 24 hours.
+const nsKworbPace = (d, later) => (Date.now() / 1000 < d.release_at + 86400 ? "mỗi 5 phút (24 giờ đầu)" : later);
+// When kworb made the trending lists (else when the app last read them).
+const nsTrendTime = (tr, at) => (tr.at ? `kworb cập nhật ${fmtDT(tr.at)}` : `kiểm tra ${fmtDT(at)}`);
+// "Nguồn: …" under a table: [name, url, what it gives] or plain text.
+const nsSrc = (parts) => `<div class="src ns-src">Nguồn: ${parts.filter(Boolean).map((p) => (typeof p === "string" ? p
+  : `<a href="${esc(p[1])}" target="_blank" rel="noopener">${esc(p[0])} ↗</a>${p[2] ? ` (${p[2]})` : ""}`)).join(" · ")}</div>`;
+const YT_CHANNEL = "https://www.youtube.com/@Sontungmtp";
+// One metric box: the same boxes before and after the release, "N/A" until there is a number.
+const nsKpi = (label, value, note = "", { red = false, faint = true, id = "" } = {}) =>
+  `<div ${id ? `id="${id}" ` : ""}class="card ${red ? "card-red " : ""}kpi"><small>${label}</small><div class="v num">${value}</div><div class="d${faint ? " faint" : ""}">${note}</div></div>`;
+const nsMarkList = (d, kind) => (d.marks && d.marks[kind]) || [];
+const tungSpotify = () => spotifyArtist((S.state && S.state.main && S.state.main.id) || "5dfZ5uSmzR7VQK0udbAVpf");
+function nsCountdown(d) {
+  return `<div class="ns-head">
+      <div class="eyebrow">New Songs · Sắp ra mắt</div>
+      ${nsTitle(d)}
+      <div class="ns-cd num" id="nsCountdown" data-at="${d.release_at}"></div>
+      <p class="ns-when">Ra mắt lúc <b>${fmtRelease(d.release_at)}</b> (giờ Việt Nam)</p>
+    </div>
+    ${nsRace(d)}
+    <div class="grid g3">
+      ${card(`🎬 ${YT_WORD}`, `<p class="ns-status muted">Coming soon.</p>`)}
+      ${card(`🎧 ${SP_WORD}`, `<p class="ns-status muted">Coming soon.</p>`)}
+      ${card(`🎵 ${AM_WORD}`, `<p class="ns-status muted">Coming soon.</p>`)}
+    </div>
+    <div class="section"><h2 class="h3 ns-sec c-yt">YouTube</h2>${nsYoutube(d)}</div>
+    <div class="section"><h2 class="h3 ns-sec c-sp">Spotify</h2>${nsSpotify(d)}</div>
+    <div class="section"><h2 class="h3 ns-sec c-am">Apple Music</h2>${nsApple(d)}</div>`;
+}
+// People watching the premiere at the same time (counted every 10 seconds while it runs): the peak.
+function nsPremiere(y) {
+  const p = (y && y.premiere) || {}, id = { id: "nsPeakKpi" };
+  if (isNum(p.peak)) return nsKpi("Peak công chiếu", fmt(p.peak), `người xem cùng lúc · ${p.peak_note ? esc(p.peak_note) : fmtDT(p.peak_at, true)}${p.status === "live" ? " · đang công chiếu" : ""}`, id);
+  return nsKpi("Peak công chiếu", NA, p.status === "none" ? "MV ra mắt không qua công chiếu"
+    : p.status === "missed" ? "Không đếm được lúc công chiếu"
+    : isNum(p.waiting) ? `<b class="num">${fmt(p.waiting)}</b> người đang chờ · ${fmtDT(p.waiting_at)}`
+    : "Người xem cùng lúc cao nhất khi MV công chiếu", id);
+}
+// The views charts: always drawn — empty frames (N/A) until the MV is out, then filled in (afterNewSong).
+// On phones each chart keeps a readable width and scrolls sideways instead of squeezing its labels.
+const nsChart = (id, cls, min) => `<div class="chart-scroll"><div class="chart-box ${cls}" style="--chart-min:${min}px"><canvas id="${id}"></canvas></div></div>
+    <div class="chart-hint">↔ Kéo ngang để xem hết</div>`;
+const nsViewsCard = (d, watch, updated = "") => `<div class="card" style="margin-top:18px">
+    <h3 class="card-title">Lượt xem từ lúc ra mắt${updated ? ` <span class="faint">cập nhật ${updated}</span>` : ""}</h3>
+    ${nsChart("nsViews", "", 760)}
+    <h3 class="card-title" style="margin-top:22px">Lượt xem mỗi giờ · 24 giờ đầu</h3>
+    ${nsChart("nsHours", "sm", 1240)}
+    <h3 class="card-title" style="margin-top:22px">Lượt xem mỗi 24 giờ · ${d.days || 15} ngày đầu</h3>
+    ${nsChart("nsDays", "sm", 1000)}
+    ${nsSrc([["YouTube", watch, "app tự đếm lượt xem"]])}
+  </div>`;
+// Live on YouTube, side by side: views jumping every 2–3 seconds (Livecounts.io's official embed, from the release on)
+// and the premiere's waiting room, then the people watching it at the same time (counted by the app).
+function nsLiveRow(d, v) {
+  if (!v) return "";
+  const y = d.youtube || {}, p = y.premiere || {}, rel = d.release_at, on = nowSec() >= rel;
+  const lcPage = `https://livecounts.io/youtube-live-view-counter/${encodeURIComponent(v.id)}`;
+  const counter = on ? `<div class="lc-frame" data-keep="lcv:${esc(v.id)}"><span class="lc-wait">Đang tải…</span><iframe src="https://livecounts.io/embed/youtube-live-view-counter/${encodeURIComponent(v.id)}" title="Lượt xem trực tiếp — Livecounts.io" scrolling="no" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe></div>`
+    : `<div class="ns-lc-off"><b>${NA}</b><span>Bộ đếm bật lúc <b>${fmtDT(rel)}</b>, khi MV công chiếu</span></div>`;
+  const live = p.status === "live", after = ["over", "missed", "none"].includes(p.status);
+  const head = live ? ["Người xem cùng lúc", p.now, p.now_at] : after ? ["Peak công chiếu", p.peak, p.peak_at] : ["Người đang chờ công chiếu", p.waiting, p.waiting_at];
+  // Before the premiere new counts reach this card with the website (~15 minutes); from 25 minutes before it they
+  // come live, a second after the app reads YouTube (liveOpen) — the website itself also every ~3–6 minutes.
+  const t = nowSec(), lead = fmtDT(rel - 1500).slice(0, 5), day = fmtDate(rel).slice(0, 5);
+  const every = after || t >= rel - 1500 ? "" : "~15 phút/lần";
+  return `<div class="grid g2" style="margin-top:18px">
+      <div class="card card-red live-subs ns-lc">
+        <h3 class="card-title"><i class="live-dot"></i>Lượt xem trực tiếp <span class="faint">nhảy số mỗi 2–3 giây</span></h3>
+        <div class="ls-row">${counter}</div>
+        ${nsNotes([`Lượt xem công khai trên YouTube, do <a href="${lcPage}" target="_blank" rel="noopener">Livecounts.io ↗</a> đọc liên tục — để xem số chạy trực tiếp.`,
+          "YouTube đôi lúc tạm dừng bộ đếm để kiểm tra lượt xem: số đứng yên rồi nhảy vọt.",
+          "Ô “Lượt xem” và các mốc là số app tự đếm trên trang video (mỗi phút trong 6 giờ đầu)."])}
+      </div>
+      <div class="card ns-prem" id="nsPrem">
+        <h3 class="card-title">🎬 Phòng chờ &amp; công chiếu <span class="faint ns-prem-at">${head[2] ? `cập nhật ${fmtDT(head[2], true)}${every ? ` · ${every}` : ""}` : ""}</span></h3>
+        <div class="ns-prem-now"><b class="num">${na(head[1])}</b><span>${head[0]}</span></div>
+        <div class="ns-prem-peak faint">${live && isNum(p.peak) ? `Peak <b class="num">${fmt(p.peak)}</b> người xem cùng lúc · ${fmtDT(p.peak_at, true)}` : after && p.peak_note ? esc(p.peak_note) : ""}</div>
+        <div class="chart-box sm"><canvas id="nsPremiereChart"></canvas></div>
+        ${nsNotes([`Từ ${lead} ngày ${day} số ở ô này chạy <b>trực tiếp</b>: app đọc YouTube đúng nhịp trang YouTube tự cập nhật — người đang chờ ~30 giây/lần, người xem cùng lúc ~5 giây/lần — và gửi ngay tới trang này (~1 giây sau). Trước đó: ~15 phút/lần.`,
+          "Người đang chờ: số người trong phòng chờ công chiếu trên YouTube. Người xem cùng lúc: số người xem cùng lúc khi MV công chiếu; peak là số cao nhất.",
+          "Số trực tiếp có chữ ký số của app: trang chỉ hiện số đúng do app gửi."])}
+        ${nsSrc([["YouTube", ytWatch(v.id), "trang chờ công chiếu"]])}
+      </div>
+    </div>`;
+}
+// Spotify: the same 8 boxes before and after the release. Spotify mostly tells its story in the first 7 days
+// (Peak 24h, best rank, streams), then the milestones go on until the campaign ends (day 15).
+function nsSpotifyKpis(d, sp) {
+  const t = sp && sp.track, ch = sp && sp.charts, wk = sp && sp.week, p7 = sp && sp.plays_7d;
+  // Spotify shows a new song's plays as 0 until its first public count (its daily update, usually 2–6 a.m.).
+  const pub = !!(t && t.playcount > 0), SP_WHEN = "Spotify cập nhật 1 lần/ngày, thường 2–6 giờ sáng";
+  const next = nsMarkList(d, "spotify").find((m) => m > ((t && t.playcount) || 0));
+  const vn = ch && (ch.countries || []).find((r) => r.code === "vn");
+  const dm = (iso) => isoDate(iso).slice(0, 5);
+  const weekDone = wk && ch && ch.date >= wk.to;
+  return `<div class="grid g4">
+      ${nsKpi("Stream trên Spotify", pub ? fmt(t.playcount) : NA, pub ? `Spotify cập nhật ${fmtDT(t.last_change_at || t.last_checked_at)}` : t ? `Spotify chưa công bố số công khai · ${SP_WHEN}` : "Spotify cập nhật ~1 lần/ngày", { red: true })}
+      ${nsKpi("Tăng lần gần nhất", t && isNum(t.last_delta) ? signed(t.last_delta) : NA, t && isNum(t.last_delta) ? `Spotify cập nhật ${fmtDT(t.last_delta_at)}` : `Chờ Spotify cập nhật (${SP_WHEN})`)}
+      ${nsKpi("Mốc kế tiếp", na(next), pub && isNum(next) ? `còn <b class="num">${fmt(next - t.playcount)}</b> stream` : "Mốc đầu tiên sau khi ra mắt", { faint: !pub })}
+      ${nsKpi("BXH Spotify Việt Nam", vn ? `#${vn.pos}` : NA, vn ? `ngày ${isoDate(ch.date)} · cao nhất #${vn.peak_pos}` : ch ? "Chưa vào Top 200 Việt Nam" : "Top 200 hằng ngày")}
+      ${nsKpi("Stream 7 ngày đầu", p7 ? fmt(p7.plays) : NA, p7 ? `Spotify hiện số lúc ${fmtDT(p7.at)}` : `Có số sau ${fmtDT(d.release_at + 7 * 86400)}`)}
+      ${nsKpi("Peak 24h · 7 ngày đầu", wk ? fmt(wk.peak.streams) : NA, wk ? `ngày ${isoDate(wk.peak.date)} · hạng #${wk.peak.pos}` : "Ngày nhiều stream nhất tại Việt Nam")}
+      ${nsKpi("Peak BXH · 7 ngày đầu", wk ? `#${wk.best.pos}` : NA, wk ? `hạng cao nhất, ngày ${isoDate(wk.best.date)} · ${fmt(wk.best.streams)} stream` : "Hạng cao nhất BXH Spotify Việt Nam")}
+      ${nsKpi("Stream VN · 7 ngày đầu", wk ? fmt(wk.streams) : NA, wk ? (weekDone ? `BXH ngày ${dm(wk.from)} – ${dm(wk.to)}` : `${wk.days} ngày BXH, tới ${isoDate(wk.last)}`) : "Cộng 7 ngày BXH Spotify Việt Nam")}
+    </div>`;
+}
+// "≈": the mark was passed between two counts more than 2 minutes apart; "≤": before the first count.
+const nsAfter = (m) => `${m.upper ? "≤ " : m.within > 120 ? "≈ " : ""}${spanVi(m.after)}`;
+function nsMarks(list, current, marks, unit, { spotify = false } = {}) {
+  const next = (marks || []).find((m) => m > (current || 0));
+  const rows = (list || []).map((m) => `<tr>
+      <td class="num"><b>${fmt(m.mark)}</b></td>
+      <td>${spotify ? fmtWD(m.seen) : `${m.upper ? "trước " : ""}${fmtWD(m.at)}`}</td>
+      <td class="r num"><b class="red">${spotify ? spanVi(m.seen - m.at + m.after) : nsAfter(m)}</b></td></tr>`);
+  if (isNum(next)) rows.push(`<tr class="ns-next"><td class="num">${fmt(next)}</td><td class="faint">còn <b class="num">${fmt(next - (current || 0))}</b> ${unit}</td><td class="r"><b>${NA}</b></td></tr>`);
+  return `<div class="table-wrap"><table><thead><tr><th>Mốc</th><th>${spotify ? "Spotify hiện số lúc" : "Đạt lúc"}</th><th class="r">Sau khi ra mắt</th></tr></thead>
+    <tbody>${rows.join("")}</tbody></table></div>`;
+}
+function nsTrendList(rows) {
+  if (!rows.length) return nsEmpty("Chưa có trong danh sách thịnh hành của quốc gia nào.");
+  const name = (r) => countryName(r.code, r.country);
+  return `<ol class="ns-trend">${rows.slice()
+    .sort((a, b) => (b.code === "vn") - (a.code === "vn") || a.pos - b.pos || name(a).localeCompare(name(b), "vi"))
+    .map((r) => `<li class="${r.code === "vn" ? "vn" : ""}"><b class="ns-pos num">#${r.pos}</b><span class="ns-flag">${flagOf(r.code)}</span><span>${esc(name(r))}</span></li>`).join("")}</ol>`;
+}
+// Before the numbers exist (countdown, or the MV / song not found yet): the same boxes and tables, all N/A.
+const nsTodoRows = (marks) => marks.map((m) => `<tr><td class="num"><b>${fmt(m)}</b></td><td><b>${NA}</b></td><td class="r"><b>${NA}</b></td></tr>`).join("");
+function nsYoutubeTodo(d) {
+  const y = d.youtube, v = y && y.video; // the premiere may already be scheduled
+  const marks = nsMarkList(d, "youtube").slice(0, 5);
+  const watch = v ? ytWatch(v.id) : YT_CHANNEL;
+  const vn = `<ol class="ns-trend"><li class="vn"><b class="ns-pos num">${NA}</b><span class="ns-flag">${flagOf("vn")}</span><span>${esc(countryName("vn"))}</span></li></ol>`;
+  return `${v ? `<div class="ns-video">
+      ${v.thumb ? `<a class="ns-thumb" href="${watch}" target="_blank" rel="noopener"><img src="${esc(v.thumb)}" alt="" loading="lazy"></a>` : ""}
+      <div><b class="ns-vtitle">${esc(v.title)}</b><div class="muted">Premiere đã lên lịch trên kênh YouTube</div>
+      <a class="src-link" href="${watch}" target="_blank" rel="noopener">Mở trang chờ ↗</a></div>
+    </div>` : ""}
+    <div class="grid ns-kpis">
+      ${nsKpi("Lượt xem", NA, `Trong 1 giờ qua: ${NA}`, { red: true })}
+      ${nsKpi("Lượt thích", na(v && v.likes), v && isNum(v.likes) ? "Trên trang chờ công chiếu · số chính xác" : `Tỉ lệ người xem bấm thích: ${NA}`)}
+      ${nsKpi("Bình luận", NA, "Số đầy đủ, không làm tròn")}
+      ${nsKpi("Mốc kế tiếp", na(marks[0]), "Mốc đầu tiên sau khi ra mắt")}
+      ${nsPremiere(y)}
+      ${nsKpi("Lượt xem 24 giờ đầu", NA, `Có số lúc ${fmtDT(d.release_at + 86400)}`)}
+      ${nsKpi("Thịnh hành Việt Nam", NA, "kworb.net · 24 giờ đầu: app kiểm tra mỗi 5 phút")}
+      ${nsKpi("Thịnh hành toàn cầu", NA, "kworb.net · 24 giờ đầu: app kiểm tra mỗi 5 phút")}
+      ${nsKpi("Most viewed 24 giờ · toàn cầu", NA, "Top 500 MV toàn cầu · lượt xem 24 giờ qua")}
+    </div>
+    ${nsSrc([["YouTube", watch, "lượt xem, lượt thích, bình luận, người xem công chiếu"], ["kworb.net", "https://kworb.net/youtube/trending/vn.html", "thịnh hành"],
+      ["kworb.net", KW_WORLD_URL, "thịnh hành toàn cầu"], ["kworb.net", KW_DAILY_URL, "most viewed 24 giờ toàn cầu"], ["YouTube Charts", YT_DAILY_URL, "BXH chính thức hằng ngày"]])}
+    ${nsLiveRow(d, v)}
+    <div class="grid g2" style="margin-top:18px">
+      ${card(`🏁 Các mốc lượt xem <span class="faint">tính từ ${fmtDT(d.release_at)}</span>`, `<div class="table-wrap"><table><thead><tr><th>Mốc</th><th>Đạt lúc</th><th class="r">Sau khi ra mắt</th></tr></thead>
+        <tbody>${nsTodoRows(marks)}</tbody></table></div>`
+        + nsSrc([["YouTube", watch, "app tự đếm lượt xem: mỗi phút trong 6 giờ đầu, sau đó ~15 phút/lần"]]))}
+      ${card(`🔥 Thịnh hành ${YT_WORD}`, `<div class="ns-trends"><div><h4>Tất cả video</h4>${vn}</div><div><h4>Âm nhạc</h4>${vn}</div></div>`
+        + nsNotes(["Các quốc gia khác hiện ở đây khi MV vào danh sách thịnh hành của nước đó."])
+        + nsSrc([["kworb.net", "https://kworb.net/youtube/trending/vn.html", "danh sách thịnh hành YouTube của từng quốc gia"]]))}
+    </div>
+    ${nsViewsCard(d, watch)}`;
+}
+function nsSpotifyTodo(d) {
+  const marks = nsMarkList(d, "spotify").slice(0, 5);
+  const artist = tungSpotify();
+  const row = (code, cls = "") => `<tr class="${cls}"><td class="ns-country"><span class="ns-flag">${flagOf(code)}</span> ${esc(countryName(code))}</td><td class="r num"><b>${NA}</b></td><td class="r num">${NA}</td><td class="r num">${NA}</td></tr>`;
+  return `${nsSpotifyKpis(d, null)}
+    ${nsSrc([["Spotify", artist, "số stream"], ["kworb.net", "https://kworb.net/spotify/country/vn_daily.html", "BXH Spotify Việt Nam hằng ngày: hạng, stream mỗi ngày"]])}
+    <div class="grid g2" style="margin-top:18px">
+      ${card(`🏁 Các mốc stream <span class="faint">tính từ ${fmtDT(d.release_at)}</span>`, `<div class="table-wrap"><table><thead><tr><th>Mốc</th><th>Spotify hiện số lúc</th><th class="r">Sau khi ra mắt</th></tr></thead>
+        <tbody>${nsTodoRows(marks)}</tbody></table></div>`
+        + nsSrc([["Spotify", artist, "số stream Spotify hiển thị, cập nhật ~1 lần/ngày"]]))}
+      ${card(`🌏 BXH ${SP_WORD} hằng ngày`, `<div class="table-wrap ns-charts"><table><thead><tr><th>Quốc gia</th><th class="r">Hạng</th><th class="r">Stream trong ngày</th><th class="r">Hạng cao nhất</th></tr></thead>
+        <tbody>${row("vn", "ns-vn")}${row("global")}</tbody></table></div>`
+        + nsNotes(["Các quốc gia khác hiện ở đây khi bài vào BXH Spotify hằng ngày của nước đó."])
+        + nsSrc([["Spotify Charts", "https://charts.spotify.com/", "Top 200 hằng ngày của từng quốc gia"], ["kworb.net", "https://kworb.net/spotify/country/vn_daily.html"]]))}
+    </div>`;
+}
+function nsYoutube(d) {
+  const y = d.youtube;
+  if (!y || !y.video || y.video.upcoming || !isNum(y.video.views)) return nsYoutubeTodo(d);
+  const v = y.video, st = y.stats || null, tr = y.trending, yc = y.chart, yw = y.world;
+  const marks = nsMarkList(d, "youtube");
+  const next = marks.find((m) => m > v.views);
+  const f24 = y.first24h;
+  const vn = tr && (tr.overall || []).concat(tr.music || []).filter((r) => r.code === "vn").sort((a, b) => a.pos - b.pos)[0];
+  const watch = ytWatch(v.id), kwVideo = `https://kworb.net/youtube/video/${v.id}.html`, kwTrend = `https://kworb.net/youtube/trending/video/${v.id}.html`;
+  const chartNote = yc ? [
+    yc.pos ? `Top ${yc.size} · ${fmt(yc.views)} lượt xem 24 giờ qua` : `Chưa vào Top ${yc.size} MV toàn cầu 24 giờ qua`,
+    yc.best && yc.best !== yc.pos ? `cao nhất #${yc.best}` : "",
+    yc.at ? `kworb cập nhật ${fmtDT(yc.at)}` : "",
+  ].filter(Boolean).join(" · ") : "Top 500 MV toàn cầu · lượt xem 24 giờ qua";
+  const worldNote = yw ? [
+    yw.pos ? `thịnh hành ở ${yw.countries} quốc gia` : `Chưa vào Top ${yw.size} MV thịnh hành toàn cầu`,
+    yw.best && yw.best !== yw.pos ? `cao nhất #${yw.best}` : "",
+    yw.at ? `kworb cập nhật ${fmtDT(yw.at)}` : "",
+  ].filter(Boolean).join(" · ") : "Đang chờ kworb.net";
+  return `<div class="ns-video">
+      ${v.thumb ? `<a class="ns-thumb" href="${watch}" target="_blank" rel="noopener"><img src="${esc(v.thumb)}" alt="" loading="lazy"></a>` : ""}
+      <div><b class="ns-vtitle">${esc(v.title)}</b><div class="muted">Cập nhật lần cuối: <b>${fmtDT(v.last_checked_at, true)}</b></div>
+      <a class="src-link" href="${watch}" target="_blank" rel="noopener">Xem trên YouTube ↗</a></div>
+    </div>
+    <div class="grid ns-kpis">
+      <div class="card card-red kpi"><small>Lượt xem</small><div class="v num">${fmt(v.views)}</div><div class="d">${isNum(y.gain_1h) ? `<span class="up">${signed(y.gain_1h)}</span> <span class="faint">trong 1 giờ qua</span>` : `<span class="faint">Trong 1 giờ qua: ${NA}</span>`}</div></div>
+      <div class="card kpi"><small>Lượt thích</small><div class="v num">${na(v.likes)}</div><div class="d faint">${isNum(v.likes) && v.views ? `${pct(v.likes / v.views, 2)} người xem bấm thích` : ""}</div></div>
+      <div class="card kpi"><small>Bình luận</small><div class="v num">${isNum(v.comments) ? ytComments(v) : NA}</div><div class="d faint">${!isNum(v.comments) ? "" : v.comments_exact ? "Số chính xác" : "Tạm hiện số làm tròn trên trang video"}</div></div>
+      <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${na(next)}</div><div class="d">${isNum(next) ? `còn <b class="num">${fmt(next - v.views)}</b> lượt xem` : ""}</div></div>
+      ${nsPremiere(y)}
+      <div class="card kpi"><small>Lượt xem 24 giờ đầu</small><div class="v num">${f24 ? `${f24.within > 120 ? "≈ " : ""}${fmt(f24.views)}` : NA}</div><div class="d faint">${f24 ? `tới ${fmtDT(d.release_at + 86400)}` : `Có số lúc ${fmtDT(d.release_at + 86400)}`}</div></div>
+      <div class="card kpi"><small>Thịnh hành Việt Nam</small><div class="v num">${vn ? `#${vn.pos}` : NA}</div><div class="d faint">${tr ? `${vn ? "" : "Chưa vào danh sách · "}${nsTrendTime(tr, y.trending_at)}` : "Đang chờ kworb.net"}</div></div>
+      <div class="card kpi"${yw && yw.top ? ` title="${esc(yw.top)}"` : ""}><small>Thịnh hành toàn cầu</small><div class="v num">${yw && yw.pos ? `#${yw.pos}` : NA}</div><div class="d faint">${worldNote}</div></div>
+      <div class="card kpi"><small>Most viewed 24 giờ · toàn cầu</small><div class="v num">${yc && yc.pos ? `#${yc.pos}` : NA}</div><div class="d faint">${chartNote}</div></div>
+    </div>
+    ${nsSrc([["YouTube", watch, "lượt xem, lượt thích, bình luận, người xem công chiếu"], ["kworb.net", kwTrend, "thịnh hành"], ["kworb.net", kwVideo, "BXH"],
+      ["kworb.net", KW_WORLD_URL, "thịnh hành toàn cầu"], ["kworb.net", KW_DAILY_URL, "most viewed 24 giờ toàn cầu"], ["YouTube Charts", YT_DAILY_URL, "BXH chính thức hằng ngày"]])}
+    ${nsLiveRow(d, v)}
+    <div class="grid g2" style="margin-top:18px">
+      ${card(`🏁 Các mốc lượt xem <span class="faint">tính từ ${fmtDT(d.release_at)}</span>`, nsMarks(y.milestones, v.views, marks, "lượt xem")
+        + nsSrc([["YouTube", watch, "app tự đếm lượt xem: mỗi phút trong 6 giờ đầu, sau đó ~15 phút/lần"]]))}
+      ${card(`🔥 Thịnh hành ${YT_WORD} <span class="faint">${tr ? nsTrendTime(tr, y.trending_at) : ""}</span>`, (tr
+        ? `<div class="ns-trends"><div><h4>Tất cả video</h4>${nsTrendList(tr.overall || [])}</div><div><h4>Âm nhạc</h4>${nsTrendList(tr.music || [])}</div></div>`
+        : nsEmpty(`Đang chờ kworb.net cập nhật (app kiểm tra ${nsKworbPace(d, "mỗi giờ")}).`))
+        + nsSrc([["kworb.net", kwTrend, `danh sách thịnh hành YouTube của từng quốc gia · app kiểm tra ${nsKworbPace(d, "mỗi giờ")}${tr ? ` · lần cuối ${fmtDT(y.trending_at)}` : ""}`]]))}
+    </div>
+    ${nsViewsCard(d, watch, fmtDT(v.last_checked_at))}`;
+}
+function nsSpotify(d) {
+  const sp = d.spotify;
+  if (!sp || !sp.track) return nsSpotifyTodo(d);
+  const t = sp.track, ch = sp.charts;
+  const marks = nsMarkList(d, "spotify");
+  const rows = ch ? ch.countries.slice().sort((a, b) => (b.code === "vn") - (a.code === "vn") || a.pos - b.pos) : [];
+  const kwTrack = `https://kworb.net/spotify/track/${t.id}.html`;
+  return `${nsSpotifyKpis(d, sp)}
+    ${nsSrc([["Spotify", spotifyTrack(t.id), "số stream"], ["kworb.net", kwTrack, "BXH Spotify Việt Nam hằng ngày: hạng, stream mỗi ngày"]])}
+    <div class="grid g2" style="margin-top:18px">
+      ${card(`🏁 Các mốc stream <span class="faint">tính từ ${fmtDT(d.release_at)}</span>`, nsMarks(sp.milestones, t.playcount, marks, "stream", { spotify: true })
+        + nsSrc([["Spotify", spotifyTrack(t.id), "số stream Spotify hiển thị, cập nhật ~1 lần/ngày"]]))}
+      ${card(`🌏 BXH ${SP_WORD} hằng ngày <span class="faint">${ch && ch.date ? `ngày ${isoDate(ch.date)}` : ""}</span>`, (rows.length
+        ? `<div class="table-wrap ns-charts"><table><thead><tr><th>Quốc gia</th><th class="r">Hạng</th><th class="r">Stream trong ngày</th><th class="r">Hạng cao nhất</th></tr></thead><tbody>
+          ${rows.map((r) => `<tr class="${r.code === "vn" ? "ns-vn" : ""}"><td class="ns-country"><span class="ns-flag">${flagOf(r.code)}</span> ${esc(countryName(r.code))}</td><td class="r num"><b>#${r.pos}</b></td><td class="r num">${na(r.streams)}</td><td class="r num">${isNum(r.peak_pos) ? `#${r.peak_pos}` : NA}${isNum(r.peak_streams) ? `<div class="faint" style="font-size:12px">${fmt(r.peak_streams)} stream</div>` : ""}</td></tr>`).join("")}
+        </tbody></table></div>`
+        : nsEmpty(ch ? "Chưa vào bảng xếp hạng Spotify hằng ngày của quốc gia nào." : "Đang chờ kworb.net cập nhật (app kiểm tra mỗi 3 giờ)."))
+        + nsSrc([["Spotify Charts", "https://charts.spotify.com/", "Top 200 hằng ngày của từng quốc gia"], ["kworb.net", kwTrack]]))}
+    </div>`;
+}
+function nsLive(d) {
+  return `<div class="ns-head">
+      <div class="eyebrow"><i class="live-dot"></i>New Songs · Đang theo dõi</div>
+      ${nsTitle(d)}
+      <p class="ns-when">Ra mắt lúc <b>${fmtRelease(d.release_at)}</b> (giờ Việt Nam)<br>Đã ra mắt được <b class="num" id="nsSince" data-at="${d.release_at}"></b></p>
+    </div>
+    ${nsRace(d, true)}
+    <div class="section"><h2 class="h3 ns-sec c-yt">YouTube</h2>${nsYoutube(d)}</div>
+    <div class="section"><h2 class="h3 ns-sec c-sp">Spotify</h2>${nsSpotify(d)}</div>
+    <div class="section"><h2 class="h3 ns-sec c-am">Apple Music</h2>${nsApple(d)}</div>
+    ${methodNote("Cách tính:", [
+      "Lượt xem, lượt thích, bình luận lấy trực tiếp từ trang video trên YouTube — số đầy đủ, không làm tròn.",
+      "6 giờ đầu sau khi ra mắt: app đếm lượt xem <b>mỗi phút</b> để biết chính xác mất bao lâu đạt từng mốc. Sau đó đếm ~15 phút/lần.",
+      "Trang web cập nhật số mới ~15 phút/lần.",
+      ["Thời điểm đạt mốc lượt xem:", [
+        "nội suy giữa 2 lần đếm ngay trước và ngay sau mốc",
+        "<b>≈</b>: 2 lần đếm đó cách nhau hơn 2 phút",
+        "<b>≤</b>: đã vượt mốc trước lần đếm đầu tiên",
+      ]],
+      "Lượt xem mỗi giờ / mỗi 24 giờ: tính từ đúng giờ ra mắt, nội suy giữa các lần đếm.",
+      "Peak công chiếu: số người xem cùng lúc cao nhất khi MV công chiếu (Premiere) trên YouTube — app đếm <b>mỗi 5 giây</b> trong lúc công chiếu.",
+      "Thịnh hành YouTube (từng quốc gia) lấy từ <b>kworb.net</b>. kworb tự cập nhật vài lần mỗi ngày (giờ không cố định); app kiểm tra <b>mỗi 5 phút trong 24 giờ đầu</b> sau khi ra mắt (thứ hạng đổi là lên web ngay), sau đó mỗi giờ.",
+      "Thịnh hành toàn cầu: hạng của MV trong danh sách <b>MV thịnh hành toàn thế giới</b> của kworb.net (gộp danh sách thịnh hành YouTube của từng quốc gia; kèm số quốc gia MV đang thịnh hành), kworb làm lại ~30 phút/lần; app kiểm tra mỗi 5 phút trong 24 giờ đầu, sau đó mỗi giờ.",
+      "Most viewed 24 giờ (toàn cầu): hạng của MV trong <b>500 MV được xem nhiều nhất thế giới 24 giờ qua</b> (kworb.net làm lại nhiều lần mỗi ngày; app kiểm tra mỗi 5 phút trong 24 giờ đầu, sau đó mỗi 3 giờ), kèm hạng cao nhất. BXH chính thức hằng ngày của YouTube Charts chỉ mở được bằng trình duyệt (YouTube chặn đọc tự động bằng reCAPTCHA) — có link trong phần Nguồn.",
+      "Spotify chỉ cập nhật số stream ~1 lần/ngày, nên mốc stream (mỗi 1.000.000) tính theo lúc Spotify hiện số mới.",
+      ["Spotify 7 ngày đầu:", [
+        "<b>Stream 7 ngày đầu</b>: số stream Spotify hiện lần đầu sau đủ 7 ngày kể từ giờ ra mắt",
+        "<b>Peak 24h</b> (ngày nhiều stream nhất), <b>Peak BXH</b> (hạng cao nhất), <b>Stream VN</b>: 7 ngày BXH Spotify Việt Nam hằng ngày, tính từ ngày ra mắt",
+      ]],
+      "BXH Spotify từng quốc gia: bảng Top 200 hằng ngày của Spotify, lấy qua <b>kworb.net</b> (app kiểm tra mỗi 3 giờ).",
+      "Apple Music không công khai số lượt nghe: theo dõi thứ hạng BXH Top Songs hằng ngày ở 18 quốc gia, lấy qua <b>kworb.net</b> (app kiểm tra mỗi 3 giờ).",
+      "<b>N/A</b>: chưa có số liệu.",
+      `Tab theo dõi bài mới trong <b>${d.days || 15} ngày đầu</b> kể từ khi ra mắt; sau đó bài được theo dõi như mọi bài khác (tab Bài hát, YouTube).`,
+    ])}`;
+}
+async function pageNewSong() {
+  const d = await api("/api/newsong");
+  S.nsData = d;
+  // Release time reached before the next data update: switch to the "released" layout right away.
+  const state = d.state === "countdown" && nowSec() >= d.release_at ? "live" : d.state;
+  const body = state === "countdown" ? nsCountdown(d) : state === "live" ? nsLive(d) : nsWait();
+  return `<section class="page ns-page ns-${state}">
+    ${body}
+    <figure class="ns-stage ns-end" aria-hidden="true"><img src="assets/newsong-end.jpg" alt="" loading="lazy"></figure>
+  </section>`;
+}
+/* Live counts of the premiere. From 25 minutes before it, the update run reads YouTube at YouTube's own pace
+   (people waiting every 30 seconds, people watching every 5 seconds) and sends each count, signed, through ntfy.sh
+   (publish.LiveFeed). The New Songs page listens only then and shows each count about a second after it was read;
+   the Ed25519 signature (public key in config.js) proves it comes from the app. */
+const LIVE = { es: null, vid: null, key: null, rec: null, pts: { waiting: [], watching: [] }, chart: null, framed: false };
+const PREMIERE_OVER = ["over", "missed", "none"];
+const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+function liveWindow(d) {
+  const y = d && d.youtube, v = y && y.video, p = (y && y.premiere) || {}, t = nowSec();
+  return !!(CFG.live && v && d.release_at && t >= d.release_at - 1500 && t < d.release_at + 1800
+    && !PREMIERE_OVER.includes(p.status) && !(LIVE.rec && LIVE.vid === v.id && PREMIERE_OVER.includes(LIVE.rec.s)));
+}
+async function liveOpen(d) {
+  const vid = d.youtube.video.id;
+  if (LIVE.es && LIVE.vid === vid) return;
+  liveClose();
+  try {
+    LIVE.key = LIVE.key || await crypto.subtle.importKey("raw", b64u(CFG.live.key), { name: "Ed25519" }, false, ["verify"]);
+  } catch (e) {
+    return; // this browser can't check the signatures: the website's own updates only
+  }
+  if (LIVE.vid !== vid) Object.assign(LIVE, { vid, rec: null, pts: { waiting: [], watching: [] } });
+  const since = Math.max(d.release_at - 1800, nowSec() - 3600); // the counts already sent, then the new ones
+  LIVE.es = new EventSource(`https://ntfy.sh/${encodeURIComponent(CFG.live.topic)}/sse?since=${since}`);
+  LIVE.es.onmessage = (e) => liveMessage(e.data);
+}
+function liveClose() {
+  if (LIVE.es) LIVE.es.close();
+  LIVE.es = null;
+}
+async function liveMessage(data) {
+  let r;
+  try {
+    const m = JSON.parse(data);
+    if (m.event !== "message" || !LIVE.key) return;
+    const signed = JSON.parse(m.message);
+    if (!(await crypto.subtle.verify({ name: "Ed25519" }, LIVE.key, b64u(signed.s), new TextEncoder().encode(signed.m)))) return;
+    r = JSON.parse(signed.m);
+  } catch (e) {
+    return; // not a count signed by the app: ignored
+  }
+  if (r.v !== LIVE.vid || !isNum(r.t) || (LIVE.rec && r.t <= LIVE.rec.t)) return;
+  LIVE.rec = r;
+  if (isNum(r.n) && (r.s === "scheduled" || r.s === "live")) LIVE.pts[r.s === "live" ? "watching" : "waiting"].push([r.t, r.n]);
+  if (PREMIERE_OVER.includes(r.s)) liveClose();
+  liveShow();
+}
+// The waiting room and the premiere on one chart: the website's counts plus the live ones received since. Once the
+// premiere runs, it zooms in from 30 minutes before it: the waiting room filling up, then the viewers.
+function premiereSeries(d) {
+  const pp = (d.youtube && d.youtube.premiere_points) || {}, mine = LIVE.vid === (d.youtube.video || {}).id;
+  const merge = (a, b) => {
+    const seen = new Set(a.map((p) => p[0]));
+    return a.concat(mine ? b.filter((p) => !seen.has(p[0])) : []).sort((x, y) => x[0] - y[0]);
+  };
+  const watching = merge(pp.watching || [], LIVE.pts.watching);
+  const waiting = merge(pp.waiting || [], LIVE.pts.waiting).filter((p) => !watching.length || p[0] >= d.release_at - 1800);
+  return [{ name: "Người đang chờ", points: waiting, color: "#8a8a93" },
+    { name: "Người xem cùng lúc", points: watching, color: "#e50914", main: true }];
+}
+// Put the latest live count on the page (the premiere card, the Peak box, the chart) when it is newer than the
+// website's own numbers.
+function liveShow() {
+  const r = LIVE.rec, d = S.nsData, card = $("#nsPrem");
+  if (!r || !d || !card || r.v !== ((d.youtube || {}).video || {}).id) return;
+  const p = d.youtube.premiere || {};
+  if (r.t <= Math.max(p.now_at || 0, p.waiting_at || 0, p.peak_at || 0, p.ended_at || 0)) return;
+  const live = r.s === "live", over = PREMIERE_OVER.includes(r.s);
+  card.querySelector(".ns-prem-now b").textContent = na(r.n);
+  card.querySelector(".ns-prem-now span").textContent = live ? "Người xem cùng lúc" : over ? "Peak công chiếu" : "Người đang chờ công chiếu";
+  card.querySelector(".ns-prem-at").innerHTML = over ? `cập nhật ${fmtDT(r.t, true)}` : `<i class="live-dot"></i>trực tiếp · số lúc ${fmtDT(r.t, true)}`;
+  card.querySelector(".ns-prem-peak").innerHTML = live && isNum(r.p) ? `Peak <b class="num">${fmt(r.p)}</b> người xem cùng lúc · ${fmtDT(r.pt, true)}` : "";
+  const kpi = $("#nsPeakKpi");
+  if (kpi) {
+    kpi.querySelector(".v").textContent = (live || over) && isNum(r.p) ? fmt(r.p) : NA;
+    kpi.querySelector(".d").innerHTML = (live || over) && isNum(r.p) ? `người xem cùng lúc · ${fmtDT(r.pt, true)}${live ? " · đang công chiếu" : ""}`
+      : isNum(r.n) && !over ? `<b class="num">${fmt(r.n)}</b> người đang chờ · ${fmtDT(r.t)}` : kpi.querySelector(".d").innerHTML;
+  }
+  const ch = LIVE.chart, series = premiereSeries(d);
+  if (!ch || !ch.canvas || !ch.canvas.isConnected) return;
+  if (LIVE.framed && series[0].points.length + series[1].points.length >= 2) {
+    S.charts = S.charts.filter((c) => c !== ch); // enough counts for a real chart now: draw it instead of the frame
+    ch.destroy();
+    LIVE.chart = lineChart($("#nsPremiereChart"), series);
+    LIVE.framed = false;
+  } else if (!LIVE.framed) {
+    series.forEach((s, i) => { ch.data.datasets[i].data = s.points.map((p) => ({ x: p[0] * 1000, y: p[1] })); });
+    ch.update("none");
+  }
+}
+function afterNewSong() {
+  tickCountdown();
+  const d = S.nsData;
+  if ($(".ns-lc")) fitLiveCounter();
+  const pc = $("#nsPremiereChart");
+  LIVE.chart = null;
+  if (pc && d && d.youtube && d.youtube.premiere_points) {
+    const series = premiereSeries(d);
+    LIVE.framed = series[0].points.length + series[1].points.length < 2;
+    LIVE.chart = !LIVE.framed ? lineChart(pc, series)
+      : lineChart(pc, series.map((x) => ({ ...x, points: [] })), { frame: { min: d.release_at - 6 * 3600, max: d.release_at + 1800, step: 3600, yMax: 10000 } });
+  }
+  if (liveWindow(d)) liveOpen(d);
+  else liveClose();
+  liveShow();
+  if (!d || !$("#nsViews")) return;
+  // Before the first numbers the charts are empty frames: the first 24 hours, 24 hourly and 15 daily slots.
+  const pts = nsSeries(d), rel = d.release_at;
+  if (pts.length >= 2) lineChart($("#nsViews"), [{ name: "Lượt xem", points: pts, color: "#e50914", main: true }]);
+  else lineChart($("#nsViews"), [{ name: "Lượt xem", points: [], color: "#e50914", main: true }],
+    { frame: { min: rel, max: rel + 86400, step: 3 * 3600, yMax: 10000000 } });
+  const last = pts.length ? pts[pts.length - 1][0] : rel;
+  // One column per hour / per 24 hours from the release; the one still running is grey, later ones empty.
+  const slots = (size, count, label) => Array.from({ length: count }, (_, k) => {
+    const from = rel + k * size, end = Math.min(from + size, last);
+    const a = from < last ? valueAt(pts, from) : null, b = from < last ? valueAt(pts, end) : null;
+    if (a == null || b == null) return { name: label(k), value: null };
+    const partial = end < from + size;
+    return { name: label(k), value: Math.round(b - a), main: !partial, color: "#8a8a93",
+      note: partial ? ` (đang đếm, tới ${fmtDT(end)})` : ` · ${fmtDT(from)} – ${fmtDT(end)}` };
+  });
+  barChart($("#nsHours"), slots(3600, 24, (k) => fmtDT(rel + k * 3600).slice(0, 5)), { emptyMax: 1000000 });
+  barChart($("#nsDays"), slots(86400, d.days || 15, (k) => `Ngày ${k + 1}`), { emptyMax: 10000000 });
+}
+// Apple Music doesn't publish plays: the new song's place on the daily Top Songs chart of a few countries (via kworb).
+const AM_ARTIST = "https://music.apple.com/us/artist/s%C6%A1n-t%C3%B9ng-m-tp/705007874";
+const amKworb = (cc = "vn") => `https://kworb.net/charts/apple_s/${cc}.html`;
+const amCode = (cc) => (cc === "uk" ? "gb" : cc); // kworb says "uk"
+function amChange(c) {
+  if (!c || c === "=") return `<span class="faint">=</span>`;
+  if (/^[+-]\d+$/.test(c)) return `<span class="${c[0] === "+" ? "up" : "down"}">${c[0] === "+" ? "▲" : "▼"} ${c.slice(1)}</span>`;
+  return `<span class="tag kind">${esc(c)}</span>`;
+}
+// Apple Music, laid out like Spotify: the same 8 boxes before and after the release (N/A until there is a number),
+// then the day-by-day rank in Vietnam beside the daily chart of every country.
+const vnIso = (ts) => new Date((ts + VN_OFFSET) * 1000).toISOString().slice(0, 10);
+function nsAppleDays(d, ch) {
+  const rel = d.release_at, days = (ch && ch.vn_days) || {};
+  const n = Math.min(d.days || 15, Math.max(7, Math.floor((nowSec() - rel) / 86400) + 1));
+  let prev = null;
+  return Array.from({ length: n }, (_, k) => {
+    const ts = rel + k * 86400, iso = vnIso(ts), seen = Object.prototype.hasOwnProperty.call(days, iso), pos = days[iso];
+    const change = isNum(pos) ? (isNum(prev) ? (pos < prev ? `+${prev - pos}` : pos > prev ? `-${pos - prev}` : "=") : "NEW") : null;
+    prev = isNum(pos) ? pos : null;
+    return { k, ts, iso, seen, pos, change };
+  });
+}
+function nsAppleKpis(d, a) {
+  const ch = a.charts, rows = (ch && ch.countries) || [];
+  const live = rows.filter((r) => isNum(r.pos)), vn = rows.find((r) => r.code === "vn");
+  const of = (ch && ch.of) || (a.countries || []).length || 18;
+  const days = nsAppleDays(d, ch), onChart = days.filter((x) => isNum(x.pos));
+  const week = onChart.filter((x) => x.k < 7).sort((p, q) => p.pos - q.pos)[0];
+  const bestDay = onChart.slice().sort((p, q) => p.pos - q.pos)[0];
+  const top = rows.filter((r) => isNum(r.best)).sort((p, q) => p.best - q.best)[0];
+  const weekDone = nowSec() >= d.release_at + 7 * 86400;
+  return `<div class="grid g4">
+      ${nsKpi("BXH Apple Music Việt Nam", vn && isNum(vn.pos) ? `#${vn.pos}` : NA, vn && isNum(vn.pos) ? `Top Songs hằng ngày · kiểm tra ${fmtDT(a.charts_at)}` : ch ? "Chưa vào Top 200 Việt Nam" : "Top Songs hằng ngày (Top 200)", { red: true })}
+      ${nsKpi("Thay đổi so với hôm trước", vn && isNum(vn.pos) ? amChange(vn.change) : NA, "So với BXH ngày trước đó")}
+      ${nsKpi("Hạng cao nhất tại Việt Nam", vn && isNum(vn.best) ? `#${vn.best}` : NA, bestDay ? `ngày ${fmtDate(bestDay.ts)}` : "Từ khi ra mắt")}
+      ${nsKpi("Số ngày trên BXH Việt Nam", ch ? fmt(onChart.length) : NA, `Trong ${d.days || 15} ngày đầu`)}
+      ${nsKpi("Peak BXH · 7 ngày đầu", week ? `#${week.pos}` : NA, week ? `hạng cao nhất, ngày ${fmtDate(week.ts)}${weekDone ? "" : " (chưa đủ 7 ngày)"}` : "Hạng cao nhất BXH Apple Music Việt Nam")}
+      ${nsKpi("Số quốc gia đang có mặt", ch ? fmt(live.length) : NA, `Trong ${of} quốc gia app theo dõi`)}
+      ${nsKpi("Hạng cao nhất mọi quốc gia", top ? `#${top.best}` : NA, top ? `${flagOf(amCode(top.code))} ${esc(countryName(amCode(top.code)))}` : "Trong các quốc gia app theo dõi")}
+      ${nsKpi("Kiểm tra lần cuối", a.charts_at ? fmtDT(a.charts_at) : NA, "App kiểm tra mỗi 3 giờ")}
+    </div>`;
+}
+function nsApple(d) {
+  const a = d.apple || {}, ch = a.charts, rows = (ch && ch.countries) || [];
+  const of = (ch && ch.of) || (a.countries || []).length || 18;
+  const row = (r) => `<tr class="${r.code === "vn" ? "ns-vn" : ""}"><td class="ns-country"><span class="ns-flag">${flagOf(amCode(r.code))}</span> ${esc(countryName(amCode(r.code)))}</td>
+    <td class="r num"><b>${isNum(r.pos) ? `#${r.pos}` : NA}</b></td><td class="r">${isNum(r.pos) ? amChange(r.change) : r.best ? `<span class="faint">rời BXH</span>` : NA}</td><td class="r num">${isNum(r.best) ? `#${r.best}` : NA}</td></tr>`;
+  const table = rows.length ? rows.map(row).join("") : row({ code: "vn" });
+  const now = nowSec();
+  const dayRows = nsAppleDays(d, ch).map((x) => `<tr>
+      <td><b>Ngày ${x.k + 1}</b> <span class="faint">· ${fmtDate(x.ts)}</span></td>
+      <td class="r num"><b>${isNum(x.pos) ? `#${x.pos}` : x.seen ? `<span class="faint">Ngoài Top 200</span>` : NA}</b></td>
+      <td class="r">${x.change ? amChange(x.change) : x.ts > now ? NA : `<span class="faint">—</span>`}</td></tr>`).join("");
+  return `${nsAppleKpis(d, a)}
+    ${nsSrc([["Apple Music", AM_ARTIST, "trang nghệ sĩ"], ["kworb.net", amKworb("vn"), "BXH Apple Music Top Songs hằng ngày của từng quốc gia"]])}
+    <div class="grid g2" style="margin-top:18px">
+      ${card(`📅 Hạng mỗi ngày tại Việt Nam <span class="faint">tính từ ${fmtDT(d.release_at)}</span>`,
+        `<div class="table-wrap"><table><thead><tr><th>Ngày</th><th class="r">Hạng</th><th class="r">Thay đổi</th></tr></thead><tbody>${dayRows}</tbody></table></div>`
+        + nsNotes(["Hạng trên BXH Apple Music Việt Nam (Top 200 hằng ngày) mà app ghi nhận trong ngày đó.", "BXH ra 1 lần/ngày; bài mới thường vào BXH từ ngày thứ 2."])
+        + nsSrc([["kworb.net", amKworb("vn"), "Apple Music Top Songs Việt Nam"]]))}
+      ${card(`🏆 BXH Apple Music hằng ngày <span class="faint">${ch && ch.updated ? `kworb cập nhật ${esc(ch.updated)}` : ""}</span>`,
+        `<div class="table-wrap ns-charts"><table><thead><tr><th>Quốc gia</th><th class="r">Hạng</th><th class="r">Thay đổi</th><th class="r">Cao nhất</th></tr></thead>
+          <tbody>${table}</tbody></table></div>`
+        + nsNotes(["Apple Music không công khai số lượt nghe — chỉ theo dõi được thứ hạng trên BXH.", `Các quốc gia khác hiện ở đây khi bài vào BXH Apple Music của nước đó (app theo dõi ${of} quốc gia).`])
+        + nsSrc([["Apple Music", "https://music.apple.com/vn/browse", "BXH Top Songs từng quốc gia"], ["kworb.net", amKworb("vn")]]))}
+    </div>`;
+}
+
+/* =============================================================== social */
+const SO = {
+  facebook: { name: "Facebook", color: "#1877f2", cls: "c-fb" }, instagram: { name: "Instagram", color: "#e1306c", cls: "c-ig" },
+  tiktok: { name: "TikTok", color: "#25f4ee", cls: "c-tt" }, x: { name: "X", color: "#a1a1aa", cls: "c-x" },
+  threads: { name: "Threads", color: "#d4d4d8", cls: "c-th" },
+  youtube: { name: "YouTube", color: "#ff0033" }, spotify: { name: "Spotify", color: "#1ed760" },
+};
+// Platform logos (Simple Icons, CC0 licence): tap one to show that platform's numbers.
+const SO_ICON = {"facebook":"M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z","instagram":"M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077","tiktok":"M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z","x":"M14.234 10.162 22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z","apple":"M23.994 6.124a9.23 9.23 0 00-.24-2.19c-.317-1.31-1.062-2.31-2.18-3.043a5.022 5.022 0 00-1.877-.726 10.496 10.496 0 00-1.564-.15c-.04-.003-.083-.01-.124-.013H5.986c-.152.01-.303.017-.455.026-.747.043-1.49.123-2.193.4-1.336.53-2.3 1.452-2.865 2.78-.192.448-.292.925-.363 1.408-.056.392-.088.785-.1 1.18 0 .032-.007.062-.01.093v12.223c.01.14.017.283.027.424.05.815.154 1.624.497 2.373.65 1.42 1.738 2.353 3.234 2.801.42.127.856.187 1.293.228.555.053 1.11.06 1.667.06h11.03a12.5 12.5 0 001.57-.1c.822-.106 1.596-.35 2.295-.81a5.046 5.046 0 001.88-2.207c.186-.42.293-.87.37-1.324.113-.675.138-1.358.137-2.04-.002-3.8 0-7.595-.003-11.393zm-6.423 3.99v5.712c0 .417-.058.827-.244 1.206-.29.59-.76.962-1.388 1.14-.35.1-.706.157-1.07.173-.95.045-1.773-.6-1.943-1.536a1.88 1.88 0 011.038-2.022c.323-.16.67-.25 1.018-.324.378-.082.758-.153 1.134-.24.274-.063.457-.23.51-.516a.904.904 0 00.02-.193c0-1.815 0-3.63-.002-5.443a.725.725 0 00-.026-.185c-.04-.15-.15-.243-.304-.234-.16.01-.318.035-.475.066-.76.15-1.52.303-2.28.456l-2.325.47-1.374.278c-.016.003-.032.01-.048.013-.277.077-.377.203-.39.49-.002.042 0 .086 0 .13-.002 2.602 0 5.204-.003 7.805 0 .42-.047.836-.215 1.227-.278.64-.77 1.04-1.434 1.233-.35.1-.71.16-1.075.172-.96.036-1.755-.6-1.92-1.544-.14-.812.23-1.685 1.154-2.075.357-.15.73-.232 1.108-.31.287-.06.575-.116.86-.177.383-.083.583-.323.6-.714v-.15c0-2.96 0-5.922.002-8.882 0-.123.013-.25.042-.37.07-.285.273-.448.546-.518.255-.066.515-.112.774-.165.733-.15 1.466-.296 2.2-.444l2.27-.46c.67-.134 1.34-.27 2.01-.403.22-.043.442-.088.663-.106.31-.025.523.17.554.482.008.073.012.148.012.223.002 1.91.002 3.822 0 5.732z","threads":"M18.263 11.097c-.03-3.486-1.92-5.586-5.111-5.586-2.13 0-3.922.963-4.863 2.499l2.062 1.438c.535-.843 1.272-1.543 2.628-1.543 1.528 0 2.318.85 2.544 2.431a15 15 0 0 0-2.236-.173c-4.125 0-6.068 1.867-6.068 4.336s1.943 3.99 4.804 3.99c3.139 0 5.013-2.115 5.781-4.735.798.361 1.348 1.204 1.348 2.47 0 3.387-3.907 5.232-7.22 5.232-4.885 0-8.077-3.207-8.077-8.424 0-6.392 4.223-10.487 9.9-10.487 3.808 0 5.69 1.671 6.97 3.914l2.108-1.475C21.44 2.078 18.331 0 13.663 0 6.227 0 1.168 5.277 1.168 12.934c0 7 4.953 11.066 10.856 11.066 4.878 0 9.809-2.846 9.809-7.716 0-2.545-1.46-4.231-3.569-5.187m-6.33 4.855c-1.077 0-2.026-.512-2.026-1.453 0-1.483 1.822-1.934 3.606-1.934.678 0 1.34.045 1.927.173-.422 1.927-1.671 3.215-3.508 3.214Z"};
+// What a post's interactions are on each network (engagement rate = interactions ÷ followers).
+const SO_COLS = {
+  facebook: [["reactions", "Cảm xúc"], ["comments", "Bình luận"], ["shares", "Chia sẻ"]],
+  instagram: [["likes", "Lượt thích"], ["comments", "Bình luận"]],
+  tiktok: [["views", "Lượt xem"], ["likes", "Lượt thích"], ["comments", "Bình luận"], ["shares", "Chia sẻ"], ["saves", "Lưu"]],
+  x: [["views", "Lượt xem"], ["likes", "Lượt thích"], ["reposts", "Đăng lại"], ["replies", "Trả lời"], ["quotes", "Trích dẫn"], ["bookmarks", "Lưu"]],
+  threads: [["likes", "Lượt thích"], ["replies", "Trả lời"], ["reposts", "Đăng lại"], ["quotes", "Trích dẫn"], ["shares", "Chia sẻ"]],
+};
+// Facebook and TikTok round some numbers for visitors (71,4K): those are shown with "≈".
+const isApprox = (v, rounded) => rounded && isNum(v) && v >= 1000 && v % 100 === 0;
+const soNum = (v, rounded) => (isNum(v) ? `${isApprox(v, rounded) ? "≈ " : ""}${fmt(v)}` : NA);
+// ER rating in 5 levels. Each network has its own normal range (Facebook far below Instagram and TikTok), so each
+// gets its own thresholds, set for big accounts (hundreds of thousands to millions of followers).
+const ER_SCALE = { facebook: [0.0005, 0.0015, 0.004, 0.01], instagram: [0.005, 0.01, 0.02, 0.035], tiktok: [0.005, 0.01, 0.03, 0.06], x: [0.0003, 0.001, 0.003, 0.006], threads: [0.005, 0.01, 0.025, 0.05] };
+const ER_LABEL = ["Low", "Average", "Good", "Very good", "Excellent"];
+const erLevel = (key, er) => (ER_SCALE[key] && isNum(er) ? ER_SCALE[key].filter((t) => er >= t).length : null);
+function erTag(key, er) {
+  const l = erLevel(key, er);
+  return l === null ? "" : `<span class="tag er er-${l + 1}">${ER_LABEL[l]}</span>`;
+}
+const erPct = (x) => `${NF.format(Math.round(x * 10000) / 100)}%`;
+function erScale(key) {
+  const s = ER_SCALE[key];
+  return s ? `Xếp loại ER ${SO[key].name}: ${ER_LABEL.map((l, i) => `<b>${l}</b> ${i === 0 ? `dưới ${erPct(s[0])}` : i === 4 ? `từ ${erPct(s[3])}` : `${erPct(s[i - 1])} – ${erPct(s[i])}`}`).join(" · ")}.` : "";
+}
+// Facebook's "2d", "5h" (relative to when the list was read) in Vietnamese; dates are shown anyway.
+function fbAge(a) {
+  const m = /^(\d+)\s?(m|min|mins|h|hr|hrs|d|w)$/i.exec(String(a || "").trim());
+  if (m) return `${m[1]} ${{ m: "phút", min: "phút", mins: "phút", h: "giờ", hr: "giờ", hrs: "giờ", d: "ngày", w: "tuần" }[m[2].toLowerCase()]} trước`;
+  return /^just now/i.test(a || "") ? "vừa đăng" : /^yesterday/i.test(a || "") ? "hôm qua" : "";
+}
+// "8.1M" (Instagram's own rounding without a login) -> 8100000
+function shortNum(t) {
+  const m = /^([\d.,]+)\s*([KMB]?)$/i.exec(String(t || "").trim());
+  return m ? Math.round(parseFloat(m[1].replace(",", ".")) * { "": 1, K: 1e3, M: 1e6, B: 1e9 }[m[2].toUpperCase()]) : null;
+}
+const soWord = (key) => `<span class="${(SO[key] || {}).cls || ""}">${SO[key].name}</span>`;
+function soSwitch(keys, sel) {
+  return `<div class="so-switch" role="tablist" aria-label="Chọn nền tảng" style="--n:${keys.length}">${keys.map((k) => `<button type="button" role="tab" class="so-logo so-${k}${k === sel ? " on" : ""}" data-net="${k}" aria-selected="${k === sel}" title="${k === "apple" ? "Apple Music" : SO[k].name}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SO_ICON[k]}"/></svg><span>${k === "apple" ? "Apple Music" : SO[k].name}</span></button>`).join("")}</div>`;
+}
+function soGain(g, span, full) {
+  if (!isNum(g)) return [NA, "Có số sau 2 lần cập nhật"];
+  return [`<span class="${g > 0 ? "up" : g < 0 ? "down" : "faint"}">${signed(g)}</span>`, span < full - 1800 ? `trong ${spanVi(span)} (mới bắt đầu theo dõi)` : ""];
+}
+const soAvg = (n) => { const v = n.latest.map((p) => p.interactions).filter(isNum); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const soFollowers = (n) => (isNum(n.followers) ? fmt(n.followers) : n.followers_text ? `≈ ${shortVi(shortNum(n.followers_text))}` : NA);
+const soCount = (n) => (n.latest.length && n.latest.length < 5 ? n.latest.length : 5);
+function soKpis(n) {
+  const [g24, n24] = soGain(n.gain_24h, n.span_24h, 86400), [g7, n7] = soGain(n.gain_7d, n.span_7d, 7 * 86400);
+  const avg = soAvg(n), newest = n.latest[0];
+  const approxEr = n.rounded && n.latest.some((p) => SO_COLS[n.key] && SO_COLS[n.key].some(([f]) => isApprox(p[f], p.rounded)));
+  const when = (p) => (p ? (n.key === "facebook" ? `≈ ${fmtDate(p.at)}` : fmtDT(p.at)) : NA);
+  const extra = {
+    facebook: [nsKpi("Đang nói về trang", na(n.talking), "Người tương tác với trang trong 7 ngày qua · Facebook công bố"),
+      nsKpi("Bài mới nhất", when(newest), newest ? `${fmt(newest.interactions)} tương tác` : "")],
+    instagram: [nsKpi("Bài đăng", na(n.posts), "Tổng số bài trên trang cá nhân"),
+      nsKpi("Bài mới nhất", when(newest), newest ? `${fmt(newest.interactions)} tương tác` : "")],
+    tiktok: [nsKpi("Video", na(n.posts), isNum(n.likes) ? `Tổng số video · <b class="num">${fmt(n.likes)}</b> lượt thích cả kênh` : "Tổng số video trên kênh"),
+      nsKpi("Bài mới nhất", when(newest), newest ? `${SO_COLS.tiktok.some(([f]) => isApprox(newest[f], newest.rounded)) ? "≈ " : ""}${fmt(newest.interactions)} tương tác${isNum(newest.views) ? ` · ${isApprox(newest.views, newest.rounded) ? "≈ " : ""}${fmt(newest.views)} lượt xem` : ""}` : "")],
+    threads: [nsKpi("Bài đăng", na(n.posts), "Tổng số thread trên trang · Threads công bố"),
+      nsKpi("Bài mới nhất", when(newest), newest ? `${fmt(newest.interactions)} tương tác` : "")],
+    x: [nsKpi("Bài đăng", na(n.posts), "Gồm cả trả lời và đăng lại"),
+      nsKpi("Bài mới nhất", when(newest), newest ? `${fmt(newest.interactions)} tương tác` : "")],
+  }[n.key];
+  const noPosts = "Chờ lần đọc bài đăng kế tiếp";
+  return `<div class="grid g4">
+    ${nsKpi("Follower", soFollowers(n), n.exact ? `${SO[n.key].name} công bố · số chính xác` : n.followers_text ? `${SO[n.key].name} làm tròn số này` : "", { red: true })}
+    ${nsKpi("Tăng 24 giờ", g24, n24)}
+    ${nsKpi("Tăng 7 ngày", g7, n7)}
+    ${nsKpi(`ER · ${soCount(n)} bài gần nhất`, isNum(n.er) ? `${approxEr ? "≈ " : ""}${pct(n.er, 2)}` : NA, isNum(n.er) ? `${erTag(n.key, n.er)} Trung bình ${n.er_posts} bài · tương tác ÷ follower` : noPosts)}
+    ${nsKpi("Tương tác TB mỗi bài", isNum(avg) ? `${approxEr ? "≈ " : ""}${fmt(avg)}` : NA, isNum(avg) ? `${n.latest.length} bài gần nhất` : noPosts)}
+    ${extra.join("")}
+    ${nsKpi("Cập nhật", n.checked_at ? fmtDT(n.checked_at) : NA, n.error ? `Lần gần nhất chưa đọc được · giữ số cũ` : "Tự động ~15 phút/lần")}
+  </div>`;
+}
+function soPostTags(n, p) {
+  const t = [];
+  if (p.pinned) t.push("Ghim");
+  if (p.collab) t.push("Collab");
+  if (p.reel) t.push("Reel");
+  else if (p.kind === "video" && n.key !== "tiktok") t.push("Video");
+  else if (p.kind === "album") t.push("Nhiều ảnh");
+  return t.map((x) => `<span class="tag kind">${x}</span>`).join("");
+}
+function soPosts(n) {
+  const cols = SO_COLS[n.key];
+  if (!n.latest.length) return nsEmpty(n.source === "embed" ? "Cần đăng nhập Instagram để xem số liệu từng bài." : "Đang chờ lần đọc bài đăng đầu tiên.");
+  const head = cols.map(([, label]) => `<th class="r">${label}</th>`).join("");
+  const rows = n.latest.map((p) => {
+    const cap = String(p.text || "").split("\n").map((s) => s.trim()).filter(Boolean)[0] || "";
+    const approxRow = cols.some(([f]) => isApprox(p[f], p.rounded));
+    const at = n.key === "facebook" ? `≈ ${fmtDate(p.at)}<div class="faint so-sub">${fbAge(p.age)}</div>` : `${fmtDate(p.at)}<div class="faint so-sub">${p.at ? fmtDT(p.at).slice(0, 5) : ""}</div>`;
+    return `<tr>
+      <td class="num">${at}</td>
+      <td class="so-post">${soPostTags(n, p)}<div class="cap">${cap ? esc(cap) : `<span class="faint">(không có chú thích)</span>`}</div>${p.url ? `<a class="src-link" href="${esc(p.url)}" target="_blank" rel="noopener">Xem bài ↗</a>` : ""}</td>
+      ${cols.map(([f]) => `<td class="r num">${soNum(p[f], p.rounded)}</td>`).join("")}
+      <td class="r num"><b>${isNum(p.interactions) ? `${approxRow ? "≈ " : ""}${fmt(p.interactions)}` : NA}</b></td>
+      <td class="r num"><b class="red">${isNum(p.er) ? `${approxRow ? "≈ " : ""}${pct(p.er, 2)}` : NA}</b>${isNum(p.er) ? `<div>${erTag(n.key, p.er)}</div>` : ""}</td>
+    </tr>`;
+  }).join("");
+  return `<div class="table-wrap so-table"><table><thead><tr><th>Đăng lúc</th><th>Bài đăng</th>${head}<th class="r">Tương tác</th><th class="r">ER</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="chart-hint">↔ Kéo ngang để xem hết</div>`;
+}
+function soNotes(n) {
+  const notes = [];
+  if (n.key === "facebook") notes.push("Facebook làm tròn số của các bài cũ hơn (VD 71,4K) — hiện kèm dấu ≈; bài mới nhất có số chính xác.", "Ngày đăng là gần đúng: Facebook chỉ hiện “2 ngày trước”.", "Danh sách bài cập nhật mỗi 30 phút; bài mới hiện ngay ở lần cập nhật kế tiếp (~15 phút).");
+  if (n.key === "tiktok") notes.push("Lượt xem, lượt thích, chia sẻ: TikTok làm tròn (VD 154,3K) — hiện kèm dấu ≈. Bình luận và lượt lưu là số chính xác.", "Danh sách video cập nhật mỗi 2 giờ; tổng tương tác = lượt thích + bình luận + chia sẻ.");
+  if (n.key === "instagram") notes.push(n.source === "embed" ? "Chưa đọc được bằng tài khoản đăng nhập: follower là số Instagram làm tròn." : "Số chính xác, cập nhật ~15 phút/lần; tổng tương tác = lượt thích + bình luận.", "Collab: bài đăng chung với tài khoản khác, có hiện trên trang của Sơn Tùng. Ghim: bài được ghim đầu trang.");
+  if (n.key === "threads") notes.push(`Số chính xác, cập nhật ~15 phút/lần${n.latest.length && n.latest.length < 5 ? `; Threads chỉ hiện ${n.latest.length} bài gần nhất cho người xem chưa đăng nhập` : ""}.`, "Tổng tương tác = lượt thích + trả lời + đăng lại + trích dẫn + chia sẻ.");
+  if (n.key === "x") notes.push("Số chính xác; danh sách bài cập nhật mỗi 30 phút (không tính bài đăng lại và bài trả lời).", "Tổng tương tác = lượt thích + đăng lại + trả lời + trích dẫn. Lượt lưu và lượt xem không tính vào ER.");
+  if (n.posts_error && n.latest.length) notes.push("Lần đọc bài đăng gần nhất chưa thành công — đang hiện số của lần trước.");
+  notes.push(erScale(n.key));
+  return nsNotes(notes.filter(Boolean));
+}
+function soSection(n) {
+  const sources = { x: [["FxTwitter", "https://github.com/FxEmbed/FxEmbed", "số liệu hồ sơ X"]] }[n.key] || [];
+  return `<div class="section" id="so-${n.key}">
+    <h2 class="h3 ns-sec ${SO[n.key].cls}">${SO[n.key].name} <a class="so-handle" href="${esc(n.url)}" target="_blank" rel="noopener">@${esc(n.handle)} ↗</a></h2>
+    ${soKpis(n)}
+    ${nsSrc([[`${SO[n.key].name} · @${n.handle}`, n.url], ...sources])}
+    <div class="card" style="margin-top:18px">
+      <h3 class="card-title">Follower theo thời gian${n.since ? ` <span class="faint">từ ${fmtDT(n.since)}</span>` : ""}</h3>
+      <div class="chart-box sm"><canvas id="soChart-${n.key}"></canvas></div>
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h3 class="card-title">${soCount(n)} bài gần nhất${n.posts_at ? ` <span class="faint">cập nhật ${fmtDT(n.posts_at)}</span>` : ""}</h3>
+      ${soPosts(n)}
+      ${soNotes(n)}
+      ${nsSrc([[`${SO[n.key].name} · @${n.handle}`, n.url]])}
+    </div>
+  </div>`;
+}
+function soApple(a) {
+  const rows = a.songs || [];
+  const body = rows.length ? rows.map((r) => `<tr><td class="num"><b>#${r.pos}</b></td><td><b>${esc(r.title)}</b>${r.artist && r.artist !== "Sơn Tùng M-TP" ? `<div class="faint" style="font-size:12.5px">${esc(r.artist)}</div>` : ""}</td>
+      <td class="r">${amChange(r.change)}</td><td class="r num">${isNum(r.best) ? `#${r.best}` : NA}</td></tr>`).join("")
+    : `<tr><td colspan="4">${nsEmpty(a.checked_at ? "Hôm nay chưa có bài nào của Sơn Tùng M-TP trong Top 200." : "Đang chờ lần đọc BXH đầu tiên.")}</td></tr>`;
+  return `<div class="section" id="so-apple">
+    <h2 class="h3 ns-sec c-am">Apple Music <a class="so-handle" href="${AM_ARTIST}" target="_blank" rel="noopener">Sơn Tùng M-TP ↗</a></h2>
+    <div class="grid g4">
+      ${nsKpi("Bài trong Top 200 Việt Nam", a.checked_at ? fmt(rows.length) : NA, "BXH Top Songs hằng ngày", { red: true })}
+      ${nsKpi("Hạng cao nhất hôm nay", rows.length ? `#${rows[0].pos}` : NA, rows.length ? esc(rows[0].title) : "")}
+      ${nsKpi("BXH cập nhật", a.updated ? esc(a.updated) : NA, "Giờ kworb.net ghi nhận (giờ Mỹ)")}
+      ${nsKpi("App kiểm tra lúc", a.checked_at ? fmtDT(a.checked_at) : NA, "Mỗi 3 giờ")}
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h3 class="card-title">🏆 Sơn Tùng M-TP trên BXH Apple Music Việt Nam</h3>
+      <div class="table-wrap"><table><thead><tr><th>Hạng</th><th>Bài hát</th><th class="r">Thay đổi</th><th class="r">Cao nhất</th></tr></thead><tbody>${body}</tbody></table></div>
+      ${nsNotes(["Apple Music không công khai số lượt nghe — theo dõi thứ hạng trên BXH Top Songs hằng ngày (Top 200).", "Thay đổi: so với BXH hôm trước. Cao nhất: hạng tốt nhất từ khi app bắt đầu theo dõi."])}
+      ${nsSrc([["Apple Music", AM_ARTIST, "trang nghệ sĩ"], ["kworb.net", amKworb("vn"), "BXH Apple Music Việt Nam hằng ngày"]])}
+    </div>
+  </div>`;
+}
+async function pageSocial() {
+  const d = await api("/api/social");
+  S.soData = d;
+  const nets = d.networks || [];
+  const keys = nets.map((n) => n.key).concat("apple");
+  const sel = keys.includes(S.soNet) ? S.soNet : keys[0];
+  const sumRow = (n) => {
+    const [g24] = soGain(n.gain_24h, n.span_24h, 86400), [g7] = soGain(n.gain_7d, n.span_7d, 7 * 86400);
+    return `<tr class="clickable" data-so="${n.key}"><td><b>${soWord(n.key)}</b> <span class="faint">@${esc(n.handle)}</span></td>
+      <td class="r num"><b>${soFollowers(n)}</b></td><td class="r num">${g24}</td><td class="r num">${g7}</td>
+      <td class="r num">${isNum(n.er) ? `${pct(n.er, 2)} ${erTag(n.key, n.er)}` : NA}</td><td class="num" style="white-space:nowrap">${n.checked_at ? fmtDT(n.checked_at) : NA}</td></tr>`;
+  };
+  return `<section class="page so-page">
+    ${pageHead("Mạng", "xã hội.", `Tracking follower &amp; tương tác của Sơn Tùng M-TP trên ${soWord("facebook")}, ${soWord("instagram")}, ${soWord("tiktok")}, ${soWord("x")}, ${soWord("threads")} và BXH <span class="c-am">Apple Music</span>.<br>Tự động cập nhật ~15 phút/lần`, "photo-social.jpg", "Sơn Tùng M-TP", "r")}
+    <div class="card">
+      <h3 class="card-title">Tổng quan</h3>
+      <div class="table-wrap"><table><thead><tr><th>Nền tảng</th><th class="r">Follower</th><th class="r">Tăng 24 giờ</th><th class="r">Tăng 7 ngày</th><th class="r">ER · 5 bài gần nhất</th><th>Cập nhật</th></tr></thead>
+        <tbody>${nets.map(sumRow).join("") || `<tr><td colspan="6"><div class="empty">Đang đọc số liệu lần đầu — có sau lần cập nhật kế tiếp (~15 phút).</div></td></tr>`}</tbody></table></div>
+      <div class="chart-hint">↔ Kéo ngang để xem hết</div>
+      ${nsSrc(nets.map((n) => [SO[n.key].name, n.url]))}
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h3 class="card-title">So sánh follower giữa các nền tảng <span class="faint">cột cao hơn = nhiều follower hơn</span></h3>
+      <div class="chart-scroll"><div class="chart-box" style="--chart-min:560px"><canvas id="soCompare"></canvas></div></div>
+      <div class="chart-hint">↔ Kéo ngang để xem hết</div>
+      ${nsNotes(["YouTube chỉ công bố 3 chữ số đầu của số subscribers (VD 11,9 triệu).", "Spotify: số người theo dõi nghệ sĩ trên Spotify."])}
+    </div>
+    ${soSwitch(keys, sel)}
+    ${sel === "apple" ? soApple(d.apple || {}) : soSection(nets.find((n) => n.key === sel))}
+    ${methodNote("Cách tính:", [
+      "Follower: số do từng nền tảng công bố, app đọc ~15 phút/lần; biểu đồ giữ 1 điểm mỗi giờ.",
+      "Tăng 24 giờ / 7 ngày: so với số follower 24 giờ / 7 ngày trước (nội suy giữa các lần đọc). Mới theo dõi thì tính từ lần đọc đầu tiên.",
+      ["ER (engagement rate) mỗi bài = tổng tương tác ÷ số follower hiện tại. ER trung bình = trung bình của 5 bài gần nhất.", [
+        "Facebook: cảm xúc + bình luận + chia sẻ",
+        "Instagram: lượt thích + bình luận",
+        "TikTok: lượt thích + bình luận + chia sẻ",
+        "X: lượt thích + đăng lại + trả lời + trích dẫn",
+        "Threads: lượt thích + trả lời + đăng lại + trích dẫn + chia sẻ",
+      ]],
+      ["Xếp loại ER theo 5 mức: <b>Low</b> · <b>Average</b> · <b>Good</b> · <b>Very good</b> · <b>Excellent</b>.", [
+        "Mỗi nền tảng có mức tương tác bình thường khác nhau (Facebook, X thấp hơn nhiều so với Instagram, TikTok), nên mỗi nền tảng có ngưỡng riêng",
+        "Ngưỡng dành cho tài khoản lớn, hàng trăm nghìn tới hàng triệu follower (tài khoản càng lớn, ER bình thường càng thấp)",
+        ...Object.keys(ER_SCALE).map(erScale),
+      ]],
+      "5 bài gần nhất: tính theo thời gian đăng (bài ghim cũ hơn không tính). Bài mới: Facebook, TikTok, Instagram, Threads hiện ở lần cập nhật kế tiếp (~15 phút); X mỗi 30 phút. Số của từng bài: Facebook, X mỗi 30 phút; TikTok mỗi 2 giờ; Instagram, Threads ~15 phút/lần.",
+      "<b>≈</b>: số đã được nền tảng làm tròn. <b>N/A</b>: chưa có số liệu.",
+    ])}
+  </section>`;
+}
+function afterSocial() {
+  const d = S.soData;
+  if (!d) return;
+  // A logo (or a row of the overview) shows that platform's numbers below the logos.
+  const pick = (key, scroll) => {
+    S.soNet = key;
+    render(true).then(() => {
+      const el = $(".so-switch"), nav = $("#tabs");
+      if (scroll && el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (nav ? nav.getBoundingClientRect().height : 0) - 14, behavior: "smooth" });
+    });
+  };
+  $$(".so-logo").forEach((b) => (b.onclick = () => { if (!b.classList.contains("on")) pick(b.dataset.net, false); }));
+  $$("[data-so]").forEach((tr) => (tr.onclick = () => pick(tr.dataset.so, true)));
+  const rows = (d.summary || []).map((r) => ({ key: r.key, value: isNum(r.followers) ? r.followers : shortNum(r.text) }))
+    .filter((r) => isNum(r.value)).sort((a, b) => b.value - a.value)
+    .map((r) => ({ name: SO[r.key].name, value: r.value, color: SO[r.key].color }));
+  if ($("#soCompare")) barChart($("#soCompare"), rows, { emptyMax: 10000000 });
+  const t = nowSec();
+  for (const n of d.networks || []) {
+    const cv = $(`#soChart-${n.key}`);
+    if (!cv) continue;
+    const series = [{ name: "Follower", points: n.points || [], color: SO[n.key].color, main: true }];
+    if ((n.points || []).length >= 2) lineChart(cv, series);
+    else lineChart(cv, [{ ...series[0], points: [] }], { frame: { min: t - 86400, max: t, step: 3 * 3600, yMax: n.followers || 10000000 } });
+  }
+}
+
+/* =============================================================== rivals */
+async function pageRivals() {
+  const st = S.state;
+  const set = st.settings;
+  return `<section class="page">
+    ${pageHead("Đường", "đua.", `${STATIC ? "" : "Thêm nhiều đối thủ cùng lúc, "}so khoảng cách với ${esc(st.main ? st.main.name : "nghệ sĩ chính")} theo thời gian thực.`, "photo-track.jpg", "Trên đường đua", "r")}
+    <div class="grid ${STATIC ? "" : "g2"}">
+      ${STATIC ? "" : `<div class="card">
+        <h3 class="card-title">Thêm đối thủ (nhiều người một lúc)</h3>
+        <p class="muted" style="margin-top:-6px;font-size:13.5px">Mỗi dòng một người: link Spotify nghệ sĩ, link bài hát, hoặc gõ tên (VD: <i>tlinh</i>).</p>
+        <textarea class="input" id="rivalInput" placeholder="https://open.spotify.com/artist/...&#10;Hoàng Dũng&#10;Low G"></textarea>
+        <div class="row" style="margin-top:10px"><button class="btn" id="rivalAdd">Thêm đối thủ</button><span class="faint" id="rivalMsg" style="font-size:13px"></span></div>
+        <div style="margin-top:14px"><input class="input" id="rivalSearch" placeholder="Hoặc tìm nhanh trên Spotify…"><div class="list" id="rivalResults"></div></div>
+      </div>`}
+      <div class="card">
+        <h3 class="card-title">Quy tắc cảnh báo</h3>
+        <div class="list">
+          <div class="list-item"><span class="tag overtaken">ĐÃ VƯỢT MẶT</span><div class="t" style="white-space:normal">Đối thủ có nhiều stream hơn</div><span></span></div>
+          <div class="list-item"><span class="tag danger">NGUY HIỂM</span><div class="t" style="white-space:normal">Khoảng cách ≤ <b class="num">${fmt(set.danger_gap)}</b></div><span></span></div>
+          <div class="list-item"><span class="tag potential">TIỀM NĂNG</span><div class="t" style="white-space:normal">Khoảng cách ${fmt(set.danger_gap)} – ${fmt(set.potential_gap)}</div><span></span></div>
+          <div class="list-item"><span class="tag safe">CHƯA CÓ VẤN ĐỀ</span><div class="t" style="white-space:normal">Khoảng cách &gt; <b class="num">${fmt(set.potential_gap)}</b></div><span></span></div>
+        </div>
+        <p class="faint" style="font-size:12.5px;margin-bottom:0">Danh sách đối thủ = <b>Top ${set.auto_rival_top} Vpop theo tổng stream mới nhất</b> (tự cập nhật mỗi lần quét) + bất kỳ ai cách ≤ ${fmt(set.potential_gap)} + người bạn tự thêm. Người bạn xoá sẽ không tự quay lại. ${STATIC ? "Ai vào vùng nguy hiểm/vượt mặt, bạn nhận thông báo riêng ngay." : `Đổi ngưỡng trong <a href="#/cai-dat">Cài đặt</a>; ai vào vùng nguy hiểm/vượt mặt, app báo ngay.`}</p>
+      </div>
+    </div>
+    <div class="section"><div class="table-wrap"><table>
+      <thead><tr><th>Đối thủ</th><th class="r">Tổng stream</th><th class="r">Đứng tên đầu</th><th class="r">Khoảng cách</th><th>Vùng</th><th class="r">Monthly listeners</th><th class="r">Stream/ngày</th><th>Dự kiến vượt</th><th>Đối chiếu</th>${STATIC ? "" : "<th></th>"}</tr></thead>
+      <tbody>${st.rivals.map((r) => `<tr class="clickable" data-artist="${r.id}">
+        <td><div class="song-cell" style="min-width:190px">${avatar(r.image, r.name)}<div><b>${esc(r.name)}</b><small><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${r.color}"></i> ${r.track_count ? fmt(r.track_count) + " bài" : "đang đếm…"} · ${r.auto ? "Top " + st.settings.auto_rival_top + " tự động" : "bạn thêm"} · ${fmtDT(r.last_checked_at)}</small></div></div></td>
+        <td class="r num"><b>${fmt(r.total)}</b></td>
+        <td class="r num">${fmt(r.lead)}</td>
+        <td class="r num">${isNum(r.gap) ? (r.gap < 0 ? `<span class="down">vượt ${fmt(-r.gap)}</span>` : fmt(r.gap)) : "—"}</td>
+        <td>${zoneTag(r.zone)}</td>
+        <td class="r num">${fmt(r.monthly_listeners)}</td>
+        <td class="r num">${isNum(r.rate) ? fmt(r.rate) : "—"}</td>
+        <td>${r.overtake_at ? `<span class="down">~${fmtDate(r.overtake_at)}</span>` : `<span class="faint">—</span>`}</td>
+        <td>${refLinks(r)}</td>
+        ${STATIC ? "" : `<td style="white-space:nowrap"><button class="btn ghost sm" data-main="${r.id}" title="Đặt làm nghệ sĩ chính">★</button> <button class="btn ghost sm" data-remove="${r.id}">Xoá</button></td>`}
+      </tr>`).join("") || `<tr><td colspan="10"><div class="empty">Chưa có đối thủ nào.</div></td></tr>`}</tbody>
+    </table></div>
+    ${src([["Spotify (từng nghệ sĩ)", "https://open.spotify.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}</div>
+  </section>`;
+}
+function afterRivals() {
+  const add = $("#rivalAdd");
+  if (!add) return;
+  add.onclick = async () => {
+    const v = $("#rivalInput").value.trim();
+    if (!v) return;
+    add.disabled = true;
+    $("#rivalMsg").textContent = "Đang tìm trên Spotify…";
+    try {
+      const r = await api("/api/artists", { method: "POST", body: { input: v, role: "rival" } });
+      $("#rivalMsg").textContent = `Đã thêm ${r.added.length}${r.errors.length ? ` · lỗi: ${r.errors.map((e) => e.input + " (" + e.error + ")").join("; ")}` : ""}`;
+      if (r.added.length) { toast({ title: `Đã thêm: ${r.added.map((a) => a.name).join(", ")}`, body: "Đang đếm stream, vài phút sẽ có số liệu.", level: "success" }); await refreshState(); }
+    } catch (e) { $("#rivalMsg").textContent = e.message; }
+    add.disabled = false;
+  };
+  const search = $("#rivalSearch");
+  search.oninput = debounce(async () => {
+    const q = search.value.trim();
+    if (q.length < 2) { $("#rivalResults").innerHTML = ""; return; }
+    try {
+      const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
+      $("#rivalResults").innerHTML = r.results.map((a) => `<div class="list-item">${avatar(a.image)}<div class="t">${esc(a.name)}</div><button class="btn sm" data-addid="${a.id}">+ Theo dõi</button></div>`).join("") || `<div class="empty">Không thấy</div>`;
+      $$("[data-addid]").forEach((b) => (b.onclick = async () => {
+        b.disabled = true;
+        await api("/api/artists", { method: "POST", body: { inputs: [b.dataset.addid], role: "rival" } });
+        toast({ title: "Đã thêm đối thủ", level: "success" });
+        await refreshState();
+      }));
+    } catch (e) { $("#rivalResults").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }, 400);
+  $$("[data-remove]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    if (!confirm("Bỏ theo dõi đối thủ này?")) return;
+    await api(`/api/artists/${b.dataset.remove}`, { method: "DELETE" });
+    await refreshState();
+  }));
+  $$("[data-main]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    if (!confirm("Đặt người này làm nghệ sĩ chính?")) return;
+    await api(`/api/artists/${b.dataset.main}/main`, { method: "POST" });
+    await refreshState();
+  }));
+}
+
+/* ============================================================ top vpop */
+async function pageTop() {
+  const data = await api("/api/leaderboard");
+  const rows = data.rows;
+  const top = rows.filter((r) => isNum(r.value)).slice(0, 5);
+  return `<section class="page">
+    ${pageHead("Top 5", "Vpop.", "Nghệ sĩ Vpop có tổng stream Spotify cao nhất.", "photo-stadium.jpg", "Khán đài chờ đợi")}
+    <div class="podium">${top.map((r, i) => `<div class="pod ${i === 0 ? "first" : ""} clickable" data-artist="${r.id}"><div class="place">${i + 1}</div>${r.image ? `<img src="${esc(r.image)}" alt="">` : ""}<b>${esc(r.name)}</b><div class="v num">${fmt(r.value)}</div><div class="faint" style="font-size:12px">stream</div></div>`).join("") || `<div class="empty">Đang đếm…</div>`}</div>
+    <div class="section">
+      <div class="row" style="margin-bottom:12px"><h3 class="h3">Bảng đầy đủ</h3><span class="spacer"></span>
+        ${STATIC ? "" : `<input class="input" id="poolInput" placeholder="Thêm nghệ sĩ Vpop vào bảng (link/tên)" style="max-width:320px"><button class="btn sm" id="poolAdd">Thêm</button>`}</div>
+      <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th><th class="r">Tổng stream</th><th class="r">Monthly listeners</th><th class="r">Bài hát</th><th>Đếm lúc</th>${STATIC ? "" : "<th></th>"}</tr></thead>
+      <tbody>${rows.map((r) => `<tr class="clickable" data-artist="${r.id}">
+        <td><span class="rank ${r.rank && r.rank <= 5 ? "top" : ""}">${r.rank || "—"}</span></td>
+        <td><div class="song-cell" style="min-width:160px">${avatar(r.image)}<b>${esc(r.name)}</b>${r.is_main ? ` <span class="tag overtaken">GOAT</span>` : r.role === "rival" && !NEUTRAL ? ` <span class="pill">Đối thủ</span>` : ""}</div></td>
+        <td class="r num"><b>${isNum(r.value) ? fmt(r.value) : r.scan_state === "skipped" ? `<span class="faint">≥ ${fmt(r.top10_sum)}</span>` : "đang đếm…"}</b></td>
+        <td class="r num">${fmt(r.monthly_listeners)}</td><td class="r num">${fmt(r.track_count)}</td>
+        <td class="faint" style="font-size:12.5px;white-space:nowrap">${fmtDT(r.last_scan_at)}</td>
+        ${STATIC ? "" : `<td>${r.role === "pool" ? `<button class="btn ghost sm" data-track="${r.id}">+ Đối thủ</button>` : ""}</td>`}</tr>`).join("")}</tbody></table></div>
+      ${src([["Spotify (từng nghệ sĩ)", "https://open.spotify.com/"], ["Đối chiếu: app.artist.tools", artistTools()]])}
+    </div>
+  </section>`;
+}
+function afterTop() {
+  $$("[data-track]").forEach((b) => (b.onclick = async (e) => {
+    e.stopPropagation();
+    b.disabled = true;
+    await api("/api/artists", { method: "POST", body: { inputs: [b.dataset.track], role: "rival" } });
+    toast({ title: "Đã thêm vào danh sách đối thủ", level: "success" });
+    await refreshState();
+  }));
+  const add = $("#poolAdd");
+  if (!add) return;
+  add.onclick = async () => {
+    const v = $("#poolInput").value.trim();
+    if (!v) return;
+    add.disabled = true;
+    try {
+      const r = await api("/api/artists", { method: "POST", body: { input: v, role: "pool" } });
+      toast({ title: `Đã thêm ${r.added.map((a) => a.name).join(", ") || "0 nghệ sĩ"} vào bảng Top Vpop`, body: r.errors.map((e) => e.error).join("; "), level: r.added.length ? "success" : "warning" });
+      render(true);
+    } catch (e) { toast({ title: e.message, level: "warning" }); }
+    add.disabled = false;
+  };
+}
+
+/* ============================================================== records */
+async function pageRecords() {
+  let data;
+  try { data = await api("/api/records"); } catch (e) { data = null; }
+  // Every row: name + 2 one-line details, so all rows (and side-by-side boards) have the same height.
+  const board = (title, rows, valueKey, sub, emptyText = "Đang thu thập dữ liệu…") => card(title, rows && rows.length ? `<div class="list board">${rows.map((r, i) => `
+    <div class="list-item ${r.artist_id || r.track_id ? "clickable" : ""}" ${r.track_id ? `data-song="${r.track_id}"` : r.artist_id ? `data-artist="${r.artist_id}"` : ""}>
+      <span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span>
+      <div class="board-who">${r.image ? `<img class="avatar" src="${esc(r.image)}" alt="" loading="lazy">` : `<span class="avatar"></span>`}<div style="min-width:0"><div class="t">${esc(r.name)}</div>${sub(r).map((line) => `<div class="s">${line}</div>`).join("")}</div></div>
+      <b class="num">${fmt(r[valueKey])}</b></div>`).join("")}</div>` : `<div class="empty">${emptyText}</div>`);
+  const d = data || {};
+  const srcLine = (name, url) => `nguồn: ${url ? `<a class="src-link" href="${esc(url)}" target="_blank" rel="noopener">${esc(name)} ↗</a>` : esc(name)}`;
+  const lbl = (word) => `<span class="lbl">${word} </span>`; // hidden on phones so the full date fits
+  const peakSub = (r) => [r.when ? "đạt " + esc(r.when) : r.ts ? (r.manual ? "ngày " + fmtDate(r.ts) : "đạt " + fmtDT(r.ts)) : "không rõ ngày", srcLine(r.source, r.source_url)];
+  const people = [S.state.main, ...S.state.rivals].filter(Boolean);
+  const wait24 = "Chờ Spotify cập nhật lượt nghe (thường 1 lần/ngày) — sau đó bảng tự có số.";
+  return `<section class="page">
+    ${pageHead("Kỷ lục", "Vpop.", "Top 5 các chỉ số lớn nhất của Vpop trên Spotify.", "photo-collage.jpg", "Những mảnh ghép")}
+    ${noteBox([
+      "Spotify chỉ công bố số <b>hiện tại</b>.",
+      ["<b>Peak monthly listeners</b> = số cao nhất trong:", [
+        "số đỉnh do <b>kworb.net</b> ghi nhận hằng ngày từ Spotify (từ 03/2023, đối chiếu ảnh lưu trang Spotify trên Wayback Machine)",
+        `lịch sử 28 ngày của MusicMetricsVault${d.ml_history_since ? ` (từ ${fmtDate(d.ml_history_since)})` : ""}`,
+        `số app tự ghi nhận (từ ${fmtDT(d.since)})`,
+        STATIC ? "" : "kỷ lục bạn nhập ở ô bên dưới",
+      ]],
+      "Thời điểm đạt peak monthly listeners là ước tính theo tháng.",
+      "<b>Stream 24h qua</b> tính từ các lần Spotify cập nhật kể từ khi app chạy.",
+      `<b>Peak 24h stream</b> = số stream cao nhất mà mỗi bài Vpop từng đạt trong 1 ngày tại Việt Nam, theo bảng xếp hạng Spotify Top 200 Việt Nam hằng ngày${d.peak24_chart_to ? ` (tới ngày ${isoDate(d.peak24_chart_to)})` : ""}, kèm ngày đạt đỉnh.`,
+    ])}
+    <div class="grid g2" style="margin-top:18px">
+      ${board("🎧 Top 5 Monthly Listeners hiện tại", d.ml_now, "value", (r) => [`${lbl("cập nhật")}${fmtDT(r.ts)}`, srcLine("Spotify", spotifyArtist(r.artist_id))])}
+      ${board("👑 Peak Monthly Listeners", d.ml_peak, "value", peakSub)}
+      ${board("🔥 Nghệ sĩ nhiều stream nhất", d.artists_total, "value", (r) => [`${fmt(r.track_count)} bài trên Spotify`, `${lbl("đếm lúc")}${fmtDT(r.ts)}`])}
+      ${board("💿 Bài hát nhiều stream nhất Spotify", d.songs_total, "value", (r) => [esc(r.artist_names || ""), `${lbl("cập nhật")}${fmtDT(r.ts)}`])}
+      ${board("⚡ Stream cao nhất trong 24h qua", d.songs_24h, "value", (r) => [esc(r.artist_names || ""), `${lbl("cập nhật")}${fmtDT(r.ts)}`], wait24)}
+      ${board("🏆 Peak 24h stream", d.songs_peak24, "value", (r) => [esc(r.artist_names || ""), r.date ? `${lbl("đạt đỉnh")}ngày ${isoDate(r.date)}` : `<span class="faint">chưa rõ ngày đạt đỉnh</span>`], "Đang lấy kỷ lục từ bảng xếp hạng Spotify Việt Nam…")}
+    </div>
+    ${STATIC ? "" : `<div class="card" style="margin-top:18px">
+      <h3 class="card-title">Nhập kỷ lục monthly listeners từ nguồn khác</h3>
+      <div class="grid g4" style="align-items:end">
+        <div class="field"><label>Nghệ sĩ</label><select class="input" id="pkArtist">${people.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></div>
+        <div class="field"><label>Peak (số chính xác)</label><input class="input num" id="pkValue" placeholder="VD 2.485.123" inputmode="numeric"></div>
+        <div class="field"><label>Ngày đạt</label><input class="input" id="pkDate" type="date"></div>
+        <div class="field"><label>Nguồn</label><input class="input" id="pkSource" value="app.artist.tools"></div>
+      </div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="pkSave">Lưu kỷ lục</button><button class="btn ghost" id="pkClear">Xoá kỷ lục đã nhập</button><span class="faint" id="pkMsg" style="font-size:13px"></span></div>
+    </div>`}
+    ${src([["Spotify (monthly listeners & playcount)", "https://open.spotify.com/"], ["kworb.net (đỉnh monthly listeners)", "https://kworb.net/spotify/listeners.html"], ["MusicMetricsVault (lịch sử ML)", "https://www.musicmetricsvault.com/"], ["Spotify Charts Việt Nam (Peak 24h)", "https://charts.spotify.com/charts/view/regional-vn-daily/latest"], ["kworb.net (Peak 24h)", "https://kworb.net/spotify/country/vn_daily_totals.html"], ["Đối chiếu: app.artist.tools", artistTools()]])}
+  </section>`;
+}
+function afterRecords() {
+  if (!$("#pkSave")) return;
+  const send = async (value) => {
+    const id = $("#pkArtist").value;
+    try {
+      await api(`/api/artists/${id}/peak`, { method: "POST", body: { value, date: $("#pkDate").value, source: $("#pkSource").value } });
+      toast({ title: value ? "Đã lưu kỷ lục peak" : "Đã xoá kỷ lục đã nhập", level: "success" });
+      render(true);
+    } catch (e) { $("#pkMsg").textContent = e.message; }
+  };
+  $("#pkSave").onclick = () => {
+    const v = $("#pkValue").value.replace(/[^\d]/g, "");
+    if (!v) { $("#pkMsg").textContent = "Nhập số monthly listeners nhé"; return; }
+    send(v);
+  };
+  $("#pkClear").onclick = () => send("");
+}
+
+/* ============================================================= viberate */
+async function pageViberate() {
+  const v = await api("/api/viberate");
+  return `<section class="page">
+    ${pageHead("Viberate", "Top 10.", `Top Artist from Vietnam - chỉ số <b>Viberate Popularity</b><br>Cập nhật mới nhất lúc <b>${fmtDT(v.fetched_at)}</b>`, "son-tung-cutout.png", "Sơn Tùng M-TP", "cutout")}
+    <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th><th>Thể loại</th><th class="r">Viberate Popularity</th><th class="r">Thay đổi</th><th class="r">Cách #1</th></tr></thead>
+    <tbody>${v.rows.map((r) => `<tr ${r.is_main ? 'style="background:var(--red-soft)"' : ""}>
+      <td><span class="rank ${r.rank <= 3 ? "top" : ""}">${r.rank}</span></td>
+      <td><div class="song-cell">${r.image ? `<img class="avatar" src="${esc(r.image)}" alt="" loading="lazy" style="width:48px;height:48px">` : ""}<b>${esc(r.name)}</b>${r.is_main ? ` <span class="tag overtaken">GOAT</span>` : ""}</div></td>
+      <td>${esc(r.genre || "")}</td>
+      <td class="r num"><b>${fmt(r.popularity)}</b></td>
+      <td class="r num">${isNum(r.delta) ? `<span class="${r.delta >= 0 ? "up" : "down"}">${signed(r.delta)}</span>` : `<span class="faint">—</span>`}</td>
+      <td class="r num">${r.rank === 1 ? "—" : fmt(v.rows[0].popularity - r.popularity)}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty">Đang lấy bảng xếp hạng Viberate…</div></td></tr>`}</tbody></table></div>
+    <div class="card" style="margin-top:18px"><h3 class="card-title">Biểu đồ Viberate Popularity <span class="faint">cột cao hơn = phổ biến hơn</span></h3><div class="chart-box tall" id="vbBox"><canvas id="vbBar"></canvas></div></div>
+    ${src([["Viberate · Top Artists From Vietnam", "https://www.viberate.com/music-charts/top-artists-from-vietnam/"]])}
+    <p class="faint" style="font-size:12.5px">App chỉ tải bảng xếp hạng ${S.state.settings.viberate_refresh_hours} giờ/lần để không bị chặn.</p>
+  </section>`;
+}
+async function afterViberate() {
+  const v = await api("/api/viberate");
+  if (!v.rows.length) return;
+  barChart($("#vbBar"), v.rows.map((r) => ({ name: r.name, value: r.popularity, main: r.is_main })));
+}
+
+/* =============================================================== alerts */
+async function pageAlerts() {
+  const data = await api("/api/alerts?limit=300");
+  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  return `<section class="page">
+    ${pageHead("Thông", "báo.", "Thông báo các cột mốc quan trọng.", "photo-bed.jpg", "Chờ tin vui", "r")}
+    <div class="row" style="margin-bottom:16px">
+      <button class="btn" id="permBtn" ${perm === "granted" || perm === "unsupported" ? "disabled" : ""}>${perm === "granted" ? "✓ Đã bật thông báo trình duyệt" : "Bật thông báo trình duyệt"}</button>
+      ${STATIC ? "" : `<button class="btn ghost" id="testBtn">Gửi thông báo thử</button>`}
+      <button class="btn ghost" id="seenBtn">Đánh dấu đã xem</button>
+    </div>
+    <div class="card">${alertList(data.alerts)}</div>
+  </section>`;
+}
+function afterAlerts() {
+  $("#permBtn").onclick = async () => { await Notification.requestPermission(); render(true); };
+  if (STATIC) {
+    markAlertsSeen();
+    $("#seenBtn").onclick = markAlertsSeen;
+    return;
+  }
+  $("#testBtn").onclick = async () => {
+    const r = await api("/api/notify/test", { method: "POST" });
+    const info = r.results.map((x) => `${x.channel}: ${x.ok ? "OK" : "lỗi " + x.info}`).join(" · ");
+    if (info) toast({ title: "Kết quả gửi thử", body: info, level: "info" });
+  };
+  $("#seenBtn").onclick = async () => { await api("/api/alerts/seen", { method: "POST" }); await refreshState(); };
+  api("/api/alerts/seen", { method: "POST" }).then(() => { if (S.state) S.state.alerts.unseen = 0; updateChrome(); });
+}
+
+/* ============================================================= settings */
+async function pageSettings() {
+  const s = await api("/api/settings");
+  const up = s.upcoming || {};
+  const num = (k, label, hint = "") => `<div class="field"><label for="s_${k}">${label}</label><input class="input num" id="s_${k}" data-key="${k}" data-type="int" value="${s[k]}" inputmode="numeric">${hint ? `<small class="faint">${hint}</small>` : ""}</div>`;
+  const sw = (k, label) => `<label class="switch"><input type="checkbox" data-key="${k}" data-type="bool" ${s[k] ? "checked" : ""}><span>${label}</span></label>`;
+  return `<section class="page">
+    ${pageHead("Cài", "đặt.", "Tuỳ chỉnh tần suất cập nhật, mốc thông báo, ngưỡng nguy hiểm và kênh nhận thông báo.", "photo-cap.jpg", "Sẵn sàng")}
+    <div class="grid g2">
+      ${card("Cập nhật & mốc", `<div class="grid g2">
+        ${num("refresh_minutes", "Kiểm tra Spotify mỗi (phút)", "Mặc định 15 phút")}
+        ${num("target", "Mục tiêu lớn", "VD 1.000.000.000")}
+        ${num("milestone_step", "Báo mốc tổng stream mỗi", "VD 10.000.000")}
+        ${num("song_milestone_step", "Báo mốc bài hát mỗi")}
+        ${num("new_song_step", "Bài mới (< mốc trên) báo mỗi", "VD 1.000.000")}
+        ${num("viberate_refresh_hours", "Lấy Viberate mỗi (giờ)")}
+      </div>`)}
+      ${card("Ngưỡng đối thủ", `<div class="grid g2">
+        ${num("danger_gap", "NGUY HIỂM khi cách ≤")}
+        ${num("potential_gap", "TIỀM NĂNG khi cách ≤")}
+        ${num("auto_rival_top", "Tự động theo dõi Top N Vpop", "Đối thủ = Top N theo tổng stream mới nhất")}
+      </div>
+      <div class="field" style="margin-top:14px"><label>So sánh theo</label>
+        <select class="input" data-key="compare_basis"><option value="total" ${s.compare_basis === "total" ? "selected" : ""}>Tổng stream — mọi bài có tên (giống artist.tools)</option><option value="lead" ${s.compare_basis === "lead" ? "selected" : ""}>Chỉ bài nghệ sĩ đứng tên đầu tiên</option></select></div>
+      <div style="margin-top:14px">${sw("rival_milestones", "Báo cả mốc stream của đối thủ")}</div>`)}
+      ${card("Bài sắp phát hành", `<div class="grid g2">
+        <div class="field"><label>Tên bài</label><input class="input" id="upTitle" value="${esc(up.title || "")}"></div>
+        <div class="field"><label>Thời gian (giờ Việt Nam)</label><input class="input" id="upAt" type="datetime-local" value="${esc((up.release_at || "").slice(0, 16))}"></div>
+      </div><p class="faint" style="font-size:12.5px">App sẽ đếm ngược trên ảnh bìa và tự ghim bài khi nó xuất hiện trên Spotify.</p>`)}
+      ${card("Kênh thông báo", `<div style="display:flex;flex-direction:column;gap:12px">
+        ${sw("notify_macos", "Thông báo macOS (kể cả khi tắt trình duyệt)")}
+        ${sw("notify_sound", "Phát âm thanh")}
+        <div class="field"><label>Telegram bot token (tuỳ chọn)</label><input class="input" data-key="telegram_token" value="${esc(s.telegram_token)}" placeholder="123456:ABC…"></div>
+        <div class="field"><label>Telegram chat id</label><input class="input" data-key="telegram_chat_id" value="${esc(s.telegram_chat_id)}"></div>
+        <div class="field"><label>Discord webhook (tuỳ chọn)</label><input class="input" data-key="discord_webhook" value="${esc(s.discord_webhook)}" placeholder="https://discord.com/api/webhooks/…"></div>
+      </div>`)}
+    </div>
+    <div class="row" style="margin-top:18px"><button class="btn" id="saveSettings">Lưu cài đặt</button><button class="btn ghost" id="fullRefresh">Đếm lại toàn bộ ngay</button><span class="faint" id="setMsg"></span></div>
+  </section>`;
+}
+function afterSettings() {
+  $("#saveSettings").onclick = async () => {
+    const body = {};
+    $$("[data-key]").forEach((el) => {
+      const k = el.dataset.key;
+      if (el.dataset.type === "bool") body[k] = el.checked;
+      else if (el.dataset.type === "int") body[k] = Number(String(el.value).replace(/[^\d]/g, ""));
+      else body[k] = el.value;
+    });
+    const at = $("#upAt").value;
+    body.upcoming = { title: $("#upTitle").value.trim(), release_at: at ? at + ":00+07:00" : "" };
+    try {
+      await api("/api/settings", { method: "POST", body });
+      $("#setMsg").textContent = "Đã lưu ✓";
+      toast({ title: "Đã lưu cài đặt", level: "success" });
+      await refreshState(false);
+    } catch (e) { $("#setMsg").textContent = e.message; }
+  };
+  $("#fullRefresh").onclick = async () => { await api("/api/refresh", { method: "POST", body: { full: true } }); toast({ title: "Đang đếm lại toàn bộ…", level: "info" }); };
+}
+
+/* ========================================================== detail modal */
+async function openSong(id) {
+  const d = await api(`/api/songs/${id}`);
+  const t = d.song;
+  openModal(`
+    <div class="song-cell" style="gap:16px">${t.cover ? `<img src="${esc(t.cover)}" alt="" style="width:84px;height:84px">` : ""}
+      <div><div class="eyebrow" style="margin:0">${esc((t.artists || []).map((a) => a.name).join(", "))}</div><h2 class="h2" style="font-size:34px">${esc(t.name)}</h2>
+      <div class="muted">${esc(t.album_name || "")} · phát hành ${isoDate(t.release_date)}</div></div></div>
+    <div class="grid g3" style="margin-top:18px">
+      <div class="card kpi"><small>Stream hiện tại</small><div class="v num">${fmt(t.playcount)}</div><div class="d">${deltaHtml(t.last_delta, t.last_delta_at)}</div></div>
+      <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(t.next_milestone)}</div><div class="d">còn ${fmt(t.to_next)}</div></div>
+      <div class="card kpi"><small>Stream / ngày</small><div class="v num">${isNum(t.rate) ? fmt(t.rate) : "—"}</div><div class="d faint">theo dõi từ ${fmtDT(t.first_seen_at)}</div></div>
+    </div>
+    <h3 class="h3" style="margin:18px 0 8px">Stream tăng mỗi ngày</h3>
+    <div class="chart-box sm" id="songDayBox"><canvas id="songDay"></canvas></div>
+    <div class="chart-empty-static" id="songDayEmpty" hidden>📈 Chưa có số stream tăng mỗi ngày: app theo dõi bài này từ <b>${fmtDT(t.first_seen_at)}</b>, tới giờ Spotify chưa cập nhật lượt nghe lần nào (Spotify cập nhật khoảng <b>1 lần/ngày</b>).</div>
+    <div class="chart-box sm" id="songTotBox" style="margin-top:12px"><canvas id="songChart"></canvas></div>
+    <h3 class="h3" style="margin:18px 0 10px">Lịch sử ghi nhận</h3>
+    <div class="table-wrap"><table><thead><tr><th>Thời gian</th><th class="r">Stream</th><th class="r">Tăng thêm</th></tr></thead><tbody>
+      ${d.points.slice().reverse().map((p, i, arr) => `<tr><td>${fmtFull(p[0])}</td><td class="r num"><b>${fmt(p[1])}</b></td><td class="r num">${i < arr.length - 1 ? `<span class="up">${signed(p[1] - arr[i + 1][1])}</span>` : `<span class="faint">lần đầu</span>`}</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="row" style="margin-top:14px">${csvButton("t:" + t.id, "plays", "Tải CSV")}<a class="btn ghost sm" href="https://open.spotify.com/track/${t.id}" target="_blank" rel="noopener">Mở trên Spotify</a></div>`);
+  const daily = (d.daily || []).slice(-30);
+  if (daily.length) barChart($("#songDay"), daily.map(([ts, v]) => ({ name: fmtDate(ts), value: v, color: "#e50914" })));
+  else { $("#songDayBox").hidden = true; $("#songDayEmpty").hidden = false; }
+  if (new Set(d.points.map((p) => p[1])).size > 1) lineChart($("#songChart"), [{ name: "Tổng stream", points: d.points.map((p) => [p[0], p[1]]), color: "#e50914", main: true }]);
+  else $("#songTotBox").hidden = true;
+}
+async function openArtist(id) {
+  const d = await api(`/api/artists/${id}`);
+  const a = d.artist;
+  const [tot, ml] = await Promise.all([
+    api(`/api/series?metric=total&entities=a:${id}`),
+    api(`/api/series?metric=ml&entities=a:${id}`),
+  ]);
+  const roleText = a.role === "main" ? "Nghệ sĩ chính" : a.role === "rival" ? (a.auto ? "Đối thủ (Top Vpop tự động)" : "Đối thủ (bạn thêm)") : "Bảng Top Vpop";
+  openModal(`
+    <div class="song-cell" style="gap:16px">${avatar(a.image)}<div><h2 class="h2" style="font-size:36px">${esc(a.name)}</h2><div class="muted">${roleText} · kiểm tra ${fmtDT(a.last_checked_at, true)}</div></div></div>
+    <div class="grid g4" style="margin-top:18px">
+      <div class="card kpi"><small>Tổng stream</small><div class="v num">${fmt(a.total)}</div><div class="d">${deltaHtml(a.last_delta, a.last_delta_at)}</div></div>
+      <div class="card kpi"><small>Monthly listeners</small><div class="v num">${fmt(a.monthly_listeners)}</div><div class="d">${deltaHtml(a.ml_delta, a.ml_delta_at)}</div></div>
+      <div class="card kpi"><small>Followers</small><div class="v num">${fmt(a.followers)}</div></div>
+      <div class="card kpi"><small>${isNum(a.gap) ? "So với nghệ sĩ chính" : "Bài hát"}</small><div class="v num">${isNum(a.gap) ? signed(-a.gap) : fmt(a.track_count)}</div><div class="d">${a.zone ? zoneTag(a.zone) : ""}</div></div>
+    </div>
+    <div class="grid g3" style="margin-top:12px">
+      <div class="card kpi"><small>Đứng tên đầu</small><div class="v num" style="font-size:22px">${fmt(a.lead)}</div></div>
+      <div class="card kpi"><small>Solo</small><div class="v num" style="font-size:22px">${fmt(a.solo)}</div></div>
+      <div class="card kpi"><small>Bài chung / feat</small><div class="v num" style="font-size:22px">${fmt(a.feature)}</div></div>
+    </div>
+    <h3 class="h3" style="margin:18px 0 8px">Monthly listeners theo ngày</h3>
+    <div class="chart-box sm"><canvas id="artistMl"></canvas></div>
+    <div class="chart-box sm" id="artistTotBox" style="margin-top:12px"><canvas id="artistChart"></canvas></div>
+    ${a.top_cities && a.top_cities.length ? `<h3 class="h3" style="margin:18px 0 8px">Thành phố nghe nhiều nhất</h3><div class="list">${a.top_cities.map((c, i) => `<div class="list-item"><span class="rank">${i + 1}</span><div class="t">${esc(c.city)}, ${esc(c.country)}</div><b class="num">${fmt(c.listeners)}</b></div>`).join("")}</div>` : ""}
+    ${d.songs.length ? `<h3 class="h3" style="margin:18px 0 8px">Bài hát nổi bật</h3><div class="list">${d.songs.slice(0, 10).map((t, i) => `<div class="list-item"><span class="rank">${i + 1}</span><div class="t">${esc(t.name)}</div><b class="num">${fmt(t.playcount)}</b></div>`).join("")}</div>` : ""}
+    <div class="row" style="margin-top:14px">${csvButton("a:" + a.id, "total", "Tải CSV tổng stream")}${csvButton("a:" + a.id, "ml", "Tải CSV monthly listeners")}</div>
+    <div class="src">Nguồn / đối chiếu: ${refLinks(a, true)} · <a href="${artistTools()}" target="_blank" rel="noopener">app.artist.tools ↗</a></div>`);
+  const color = a.role === "main" ? "#e50914" : a.color;
+  const m = ml.series[0];
+  if (m && m.points.length) lineChart($("#artistMl"), [{ name: "Monthly listeners", points: m.points, color, main: true }]);
+  const s = tot.series[0];
+  if (s && new Set(s.points.map((p) => p[1])).size > 1) lineChart($("#artistChart"), [{ name: "Tổng stream", points: s.points, color, main: true }]);
+  else $("#artistTotBox").hidden = true;
+}
+let modalCharts = [];
+function openModal(html) {
+  const m = $("#modal");
+  $("#modalBody").innerHTML = html;
+  m.hidden = false;
+  document.body.style.overflow = "hidden";
+  fitNumbers(m);
+}
+function closeModal() {
+  $("#modal").hidden = true;
+  document.body.style.overflow = "";
+}
+
+/* ======================================================= chrome & render */
+const PAGES = {
+  dashboard: [pageDashboard, afterDashboard], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
+  youtube: [pageYoutube, afterYoutube], newsong: [pageNewSong, afterNewSong], social: [pageSocial, afterSocial],
+  rivals: [pageRivals, afterRivals], top: [pageTop, afterTop], records: [pageRecords, afterRecords],
+  viberate: [pageViberate, afterViberate], alerts: [pageAlerts, afterAlerts], settings: [pageSettings, afterSettings],
+};
+let renderSeq = 0;
+// An iframe restarts whenever it leaves the page, so a live embed marked data-keep (the subscriber counter) stays where
+// it is and the rest of the page is rebuilt around it. Returns false when the new page has no such embed.
+function patchAround(root, html) {
+  const old = root.querySelector("[data-keep]");
+  if (!old) return false;
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  const fresh = tpl.content.querySelector(`[data-keep="${CSS.escape(old.dataset.keep)}"]`);
+  if (!fresh) return false;
+  const chain = (el, top) => { const c = [el]; while (el !== top) c.unshift((el = el.parentNode)); return c; };
+  const a = chain(old, root), b = chain(fresh, tpl.content);
+  if (a.length !== b.length || a.some((n, i) => i && n.tagName !== b[i].tagName)) return false;
+  for (let i = 0; i < a.length - 1; i++) {
+    const keep = a[i + 1], pivot = b[i + 1];
+    [...a[i].childNodes].forEach((n) => n !== keep && n.remove());
+    let before = true;
+    for (const n of [...b[i].childNodes]) {
+      if (n === pivot) before = false;
+      else if (before) a[i].insertBefore(n, keep);
+      else a[i].appendChild(n);
+    }
+    if (i + 1 < a.length - 1) {
+      for (const at of [...keep.attributes]) if (!pivot.hasAttribute(at.name)) keep.removeAttribute(at.name);
+      for (const at of [...pivot.attributes]) keep.setAttribute(at.name, at.value);
+    }
+  }
+  return true;
+}
+async function render(keepScroll = false, refocus = null) {
+  const seq = ++renderSeq;
+  const [view, after] = PAGES[S.page] || PAGES.dashboard;
+  const y = window.scrollY;
+  let html;
+  try { html = await view(); } catch (e) { html = `<section class="page"><div class="empty">Lỗi: ${esc(e.message)}</div></section>`; }
+  if (seq !== renderSeq) return;
+  destroyCharts();
+  const caret = refocus && $(refocus) ? $(refocus).selectionStart : null;
+  if (!patchAround($("#app"), html)) $("#app").innerHTML = html;
+  if (keepScroll) window.scrollTo(0, y);
+  if (refocus && $(refocus)) { $(refocus).focus(); if (caret != null) $(refocus).setSelectionRange(caret, caret); }
+  fitHeadings();
+  if (after) { try { await after(); } catch (e) { console.error(e); } }
+}
+function route() {
+  // private link / #khoa opened in a tab that was already open
+  if (STATIC && (KEY_HASH.test(location.hash) || location.hash === "#khoa") && applyKeyHash(true)) return;
+  if (LOCKED) return;
+  const key = location.hash.replace(/^#\/?/, "").split("?")[0];
+  let page = ROUTES[key] || "dashboard";
+  if (STATIC && (page === "settings" || (NEUTRAL && page === "rivals"))) {
+    page = "dashboard";
+    history.replaceState(null, "", "#/");
+  }
+  S.page = page;
+  if (page !== "newsong") liveClose(); // the premiere's live counts are only listened to on New Songs
+  $$("#tabs a").forEach((a) => a.classList.toggle("active", a.dataset.page === S.page));
+  render(false);
+  if (window.scrollY > $(".cover").offsetHeight) window.scrollTo({ top: $(".cover").offsetHeight - 2 });
+  routed = true;
+  countView();
+}
+/* Visitor counter (GoatCounter, no cookies; the stats are only visible in the owner's GoatCounter account).
+   Public website only — never the owner's private view (rieng.html) or a local copy. Each tab counts as its own
+   page ("/new-songs"…); the raw #hash is never sent, as the private link carries a key there. */
+let counterReady = false, routed = false;
+function countView() {
+  if (!counterReady || !routed) return;
+  const key = location.hash.replace(/^#\/?/, "").split("?")[0];
+  const tab = $(`#tabs a[data-page="${S.page}"]`);
+  window.goatcounter.count({ path: ROUTES[key] ? `/${key}` : "/", title: tab ? tab.textContent.trim() : document.title });
+}
+function loadCounter() {
+  if (!STATIC || PRIVATE_PAGE || !CFG.goatcounter) return;
+  window.goatcounter = { no_onload: true };
+  const s = document.createElement("script");
+  s.async = true;
+  s.src = "https://gc.zgo.at/count.js";
+  s.dataset.goatcounter = CFG.goatcounter;
+  s.onload = () => { counterReady = !!(window.goatcounter && window.goatcounter.count); countView(); };
+  document.head.appendChild(s);
+}
+async function refreshState(rerender = true) {
+  try {
+    const st = await api("/api/state");
+    if (STATIC) prepareStaticState(st);
+    S.state = st;
+    updateChrome();
+    if (rerender && !isTyping()) render(true);
+  } catch (e) {
+    setLive("err", STATIC ? "Chưa tải được dữ liệu — đang thử lại…" : "Mất kết nối máy chủ");
+  }
+}
+
+/* website: poll the JSON snapshot, unseen alerts are remembered per device */
+// Installed private app with no key on this phone yet: paste the private link once.
+function renderUnlock() {
+  $("#tabs").hidden = true;
+  setLive("err", "Bản riêng chưa mở khoá");
+  $("#app").innerHTML = `<section class="page"><div class="card unlock">
+    <h3 class="card-title">🔒 Mở khoá bản riêng</h3>
+    <p class="muted" style="margin-top:-4px">App này chưa có khoá trên máy. Dán <b>link riêng</b> của bạn (link có <code>#k=</code>) rồi bấm <b>Mở khoá</b> — chỉ cần làm 1 lần.</p>
+    <input class="input" id="unlockInput" placeholder="…/rieng.html#k=…" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="row" style="margin-top:12px"><button class="btn" id="unlockBtn">Mở khoá</button><button class="btn ghost" id="unlockPaste">Dán link đã copy</button><a class="btn ghost" href="./">Xem bản public</a></div>
+    <p class="faint" id="unlockMsg" style="font-size:13px;margin:10px 0 0"></p>
+  </div></section>`;
+  const msg = (t) => ($("#unlockMsg").textContent = t);
+  $("#unlockPaste").onclick = async () => {
+    try { $("#unlockInput").value = await navigator.clipboard.readText(); msg(""); }
+    catch (e) { msg("Không đọc được link đã copy — nhấn giữ ô ở trên rồi chọn Dán."); }
+  };
+  $("#unlockBtn").onclick = async () => {
+    const v = $("#unlockInput").value.trim();
+    const m = v.match(/#(?:k|rieng)=([A-Za-z0-9_-]{43})/) || v.match(/^([A-Za-z0-9_-]{43})$/);
+    if (!m) return msg("Không thấy khoá trong link này — copy lại nguyên link riêng nhé.");
+    msg("Đang kiểm tra…");
+    try {
+      await unsealVault(await getJSON("data/private.json"), m[1]);
+    } catch (e) {
+      return msg(e.message === "bad key" ? "Khoá không đúng." : "Chưa tải được dữ liệu — kiểm tra mạng rồi thử lại.");
+    }
+    localStorage.setItem("st_vault_key", m[1]);
+    location.reload();
+  };
+}
+/* website: poll the JSON snapshot, unseen alerts are remembered per device */
+function prepareStaticState(st) {
+  if (!st.rivals) st.rivals = st.peers || [];
+  const ids = (st.alerts && st.alerts.ids) || [];
+  const latest = ids.length ? Math.max(...ids) : 0;
+  if (localStorage.getItem("st_seen_alert") === null) localStorage.setItem("st_seen_alert", String(latest));
+  const seen = Number(localStorage.getItem("st_seen_alert")) || 0;
+  st.alerts.unseen = ids.filter((id) => id > seen).length;
+  if (S.lastAlertId != null) (st.alerts.recent || []).filter((a) => a.id > S.lastAlertId).reverse().forEach((a) => onAlert(a, false));
+  S.lastAlertId = Math.max(S.lastAlertId || 0, latest);
+}
+function markAlertsSeen() {
+  const ids = (S.state && S.state.alerts.ids) || [];
+  localStorage.setItem("st_seen_alert", String(ids.length ? Math.max(...ids) : 0));
+  if (S.state) S.state.alerts.unseen = 0;
+  updateChrome();
+}
+async function pollData(manual = false) {
+  try {
+    const res = await fetch(`data/meta.json?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const meta = await res.json();
+    const changed = String(meta.version) !== dataVersion;
+    if (changed) {
+      dataVersion = String(meta.version);
+      await loadVault();
+      await refreshState(S.state != null);
+    }
+    if (manual) toast({ title: changed ? "Đã tải số mới nhất" : "Đang là số mới nhất", body: `Dữ liệu lúc ${fmtDT(meta.generated_at, true)}`, level: "info" });
+  } catch (e) {
+    setLive("err", "Mất kết nối — đang thử lại…");
+  }
+}
+function isTyping() {
+  const el = document.activeElement;
+  return el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && el.type !== "checkbox") || el.tagName === "SELECT") || !$("#modal").hidden;
+}
+function setLive(kind, text) {
+  const chip = $("#liveChip");
+  chip.className = "live-chip " + kind;
+  chip.querySelector("span").textContent = text;
+}
+function updateChrome() {
+  const st = S.state;
+  if (!st) return;
+  const s = st.status || {};
+  if (STATIC) {
+    const at = st.generated_at || s.finished_at;
+    setLive(nowSec() - at > 3 * 3600 ? "err" : "ok", `LIVE · cập nhật ${fmtDT(at, true)} · tự động ~${CFG.refresh_minutes || 15} phút/lần`);
+  } else if (s.state === "running") setLive("busy", s.message || "Đang cập nhật…");
+  else if (s.state === "error") setLive("err", s.message || "Lỗi cập nhật");
+  else setLive("ok", `LIVE · kiểm tra ${fmtDT(s.finished_at || (st.main && st.main.last_checked_at), true)}${s.next_run_at ? ` · lần tới ${fmtDT(s.next_run_at).slice(0, 5)}` : ""}`);
+  const badge = $("#alertBadge");
+  badge.hidden = !st.alerts.unseen;
+  badge.textContent = st.alerts.unseen;
+  $("#refreshBtn").classList.toggle("spin", s.state === "running");
+  tickCountdown();
+}
+
+/* New Songs tab: big countdown, time since the release, the cyclo's place on the road */
+function tickNewSong() {
+  const cd = $("#nsCountdown");
+  if (cd) {
+    const left = Number(cd.dataset.at) - nowSec();
+    if (left <= 0) {
+      if (!cd.dataset.done) { cd.dataset.done = "1"; render(true); } // released: switch to the tracking layout
+    } else {
+      const d = Math.floor(left / 86400), h = Math.floor((left % 86400) / 3600), m = Math.floor((left % 3600) / 60);
+      cd.innerHTML = [[d, "ngày"], [h, "giờ"], [m, "phút"], [left % 60, "giây"]]
+        .map(([v, u]) => `<div class="cdb"><b>${pad(v)}</b><span>${u}</span></div>`).join("");
+    }
+  }
+  const since = $("#nsSince");
+  if (since) {
+    const s = Math.max(0, nowSec() - Number(since.dataset.at));
+    since.textContent = `${s >= 86400 ? `${Math.floor(s / 86400)} ngày ` : ""}${pad(Math.floor((s % 86400) / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+  }
+  const race = $("#nsRace");
+  if (race && !race.classList.contains("arrived")) race.style.setProperty("--p", roadProgress(Number(race.dataset.at)).toFixed(5));
+}
+/* countdown on the cover */
+function tickCountdown() {
+  tickNewSong();
+  const up = S.state && S.state.upcoming;
+  const box = $("#countdown");
+  if (!up || !up.release_at) { box.hidden = true; return; }
+  box.hidden = false;
+  const left = up.release_at - nowSec();
+  const label = `<div class="cd-label"><small>${left > 0 ? "SẮP RA MẮT" : "ĐÃ RA MẮT"}</small><strong>${esc(up.title)}</strong></div>`;
+  if (left > 0) {
+    const d = Math.floor(left / 86400), h = Math.floor((left % 86400) / 3600), m = Math.floor((left % 3600) / 60), sec = left % 60;
+    const boxes = [[d, "ngày"], [h, "giờ"], [m, "phút"], [sec, "giây"]].map(([v, u]) => `<div class="cd-box"><b>${pad(v)}</b><span>${u}</span></div>`).join("");
+    box.innerHTML = label + `<div class="cd-boxes">${boxes}</div>`;
+    const inline = $("#cdInline");
+    if (inline) {
+      inline.innerHTML = `<div class="big-number" style="font-size:40px">${d} ngày ${pad(h)}:${pad(m)}:${pad(sec)}</div>`;
+      fitNumbers(inline);
+    }
+  } else {
+    const t = up.track;
+    // A new song shows 0 until Spotify publishes its first public count (once a day): not "0 stream".
+    box.innerHTML = label + `<div class="cd-done num">${t ? (t.playcount > 0 ? `${fmt(t.playcount)} stream` : "Chờ Spotify công bố stream") : "Đang chờ lên Spotify…"}</div>`;
+  }
+}
+
+/* toasts, browser notifications, sound */
+function toast(a) {
+  const el = document.createElement("div");
+  el.className = "toast " + (a.level || "");
+  el.innerHTML = `<b>${esc(a.title)}</b>${a.body ? `<small>${esc(a.body)}</small>` : ""}`;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), 8000);
+}
+function chime() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [880, 1318].forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = f; o.type = "sine";
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.18);
+      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + i * 0.18 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.18 + 0.5);
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + i * 0.18); o.stop(ctx.currentTime + i * 0.18 + 0.55);
+    });
+  } catch (e) { /* ignore */ }
+}
+function onAlert(a, bump = true) {
+  toast(a);
+  if (S.state && S.state.settings.notify_sound) chime();
+  if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+    try { new Notification(a.title, { body: a.body || "", icon: "assets/icon-192.png" }); } catch (e) { /* ignore */ }
+  }
+  if (bump && S.state) { S.state.alerts.unseen = (S.state.alerts.unseen || 0) + 1; updateChrome(); }
+}
+function connectEvents() {
+  const es = new EventSource("/api/events");
+  const onRefresh = debounce(() => refreshState(true), 1200);
+  es.addEventListener("refresh", onRefresh);
+  es.addEventListener("status", (e) => { if (S.state) { S.state.status = JSON.parse(e.data); updateChrome(); } });
+  es.addEventListener("alert", (e) => onAlert(JSON.parse(e.data)));
+  es.onerror = () => setLive("err", "Mất kết nối — đang thử lại…");
+}
+function debounce(fn, ms) {
+  let t;
+  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+}
+
+/* theme */
+function applyThemeLabel() {
+  const t = document.documentElement.getAttribute("data-theme");
+  $("#themeLabel").textContent = t === "light" ? "Light" : "Dark";
+}
+$("#themeBtn").onclick = () => {
+  const t = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", t);
+  localStorage.setItem("theme", t);
+  applyThemeLabel();
+  render(true);
+};
+$("#refreshBtn").onclick = async () => {
+  if (STATIC) return pollData(true);
+  await api("/api/refresh", { method: "POST", body: {} });
+  toast({ title: "Đang cập nhật số liệu từ Spotify…", level: "info" });
+};
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-close]")) return closeModal();
+  const csv = e.target.closest("[data-csv]");
+  if (csv) return downloadCsv(csv.dataset.csv, csv.dataset.metric).catch((err) => toast({ title: err.message, level: "warning" }));
+  if (e.target.closest("button, a, input, textarea, select, label")) return;
+  const song = e.target.closest("[data-song]");
+  if (song) return openSong(song.dataset.song);
+  const yt = e.target.closest("[data-yt]");
+  if (yt) return openVideo(yt.dataset.yt);
+  const artist = e.target.closest("[data-artist]");
+  if (artist) return openArtist(artist.dataset.artist);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+window.addEventListener("hashchange", route);
+
+if (window.Chart) {
+  Chart.defaults.font.family = "'Be Vietnam Pro', system-ui, sans-serif";
+  Chart.defaults.font.size = 12;
+  Chart.defaults.animation = false; // charts re-render on every live update; draw instantly
+}
+$("#year").textContent = new Date().getFullYear();
+applyThemeLabel();
+window.addEventListener("resize", debounce(fitHeadings, 150));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeadings);
+(async function init() {
+  if (LEAVING) return;
+  if (STATIC) {
+    $$('#tabs a[data-page="settings"]').forEach((a) => a.remove());
+    if (NEUTRAL) $$('#tabs a[data-page="rivals"]').forEach((a) => a.remove());
+    if (PRIVATE_PAGE || localStorage.getItem("st_vault_key")) {
+      // Only on the owner's devices: says which version this is and switches to the other one.
+      const chip = Object.assign(document.createElement("a"), PRIVATE_PAGE
+        ? { className: "vault-chip", href: "./", title: "Đang xem BẢN RIÊNG — bấm để xem bản public" }
+        : { className: "vault-chip public", href: "rieng.html", title: "Đang xem BẢN PUBLIC — bấm để mở bản riêng" });
+      chip.innerHTML = PRIVATE_PAGE ? `🔒<span class="vc-text"> Bản riêng</span>` : `🔓<span class="vc-text"> Bản public</span>`;
+      $(".top-actions").prepend(chip);
+    }
+    if (LOCKED) {
+      renderUnlock();
+      fitHeadings();
+      return;
+    }
+    if (PRIVATE_PAGE && IN_APP_BROWSER) {
+      const note = document.createElement("div");
+      note.className = "owner-note";
+      note.innerHTML = `📲 Đang mở trong trình duyệt của ứng dụng khác (Messenger, Zalo…). Muốn cài <b>app riêng</b>: bấm <b>⋮</b> → <b>Mở bằng Chrome</b>, rồi trong Chrome chọn <b>Cài đặt ứng dụng</b>.`;
+      $("#app").before(note);
+    }
+    $("#refreshBtn").title = "Tải số mới nhất";
+    loadCounter();
+    await pollData();
+    route();
+    setInterval(pollData, 60 * 1000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) pollData(); });
+  } else {
+    await refreshState(false);
+    route();
+    connectEvents();
+    setInterval(() => refreshState(true), 5 * 60 * 1000);
+  }
+  setInterval(tickCountdown, 1000);
+})();
