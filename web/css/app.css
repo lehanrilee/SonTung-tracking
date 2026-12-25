@@ -72,19 +72,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 
 /* ---------------------------------------------------------------- cover */
-.cover { position: relative; background: #000; overflow: hidden; }
+.cover { position: relative; background: #0d0908; overflow: hidden; }
 .cover-img {
   width: 100%;
   aspect-ratio: 2000 / 758;
   max-height: 560px;
-  min-height: 260px;
-  background: #000 url("../assets/cover-supercar.jpg") center 35% / cover no-repeat;
-}
-.cover::after {
-  content: "";
-  position: absolute; inset: auto 0 0 0; height: 45%;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0), var(--bg));
-  pointer-events: none;
+  /* Keep the portrait below the controls and the full lettering visible. */
+  margin-top: max(0px, 68px - 4.7vw);
+  background: linear-gradient(to bottom, transparent 78%, var(--bg)),
+              url("../assets/hon10namroi.webp") center / contain no-repeat;
 }
 .topbar {
   position: absolute; top: 0; left: 0; right: 0; z-index: 3;
@@ -531,9 +527,9 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   .ts-label { display: none; }
   .theme-switch { padding: 4px; }
   .icon-btn { width: 34px; height: 34px; }
-  .cover { padding-top: env(safe-area-inset-top); }
-  /* Tùng sits right, the SUPERCAR logo below the 2-line title */
-  .cover-img { min-height: 250px; background-position: 22% 35%; }
+  .cover { display: flex; flex-direction: column; }
+  .topbar { position: relative; order: -1; }
+  .cover-img { margin-top: 0; }
   .countdown { left: 14px; right: 14px; bottom: 16px; }
   .cd-label { padding: 8px 10px; }
   .cd-label strong { font-size: 17px; }
