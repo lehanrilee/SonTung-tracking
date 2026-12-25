@@ -209,8 +209,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .kpi small { display: block; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .kpi .v { font-size: clamp(24px, 2.4vw, 32px); font-weight: 800; line-height: 1.15; margin-top: 6px; white-space: nowrap; }
 .kpi .d { margin-top: 6px; font-size: 13px; color: var(--muted); }
-#streamHistory { display: flex; align-items: center; gap: 6px; border: 0; padding: 0; margin-top: 10px; background: none; font-weight: 600; font-size: 12.5px; cursor: pointer; }
-#streamHistory span { color: var(--red-2); font-size: 18px; line-height: 1; }
+#streamHistory, .rival-history { display: flex; align-items: center; gap: 6px; border: 0; padding: 0; margin-top: 10px; background: none; font-weight: 600; font-size: 12.5px; cursor: pointer; }
+.rival-history { margin-top: 3px; min-height: 28px; color: var(--text); white-space: nowrap; }
+.rival-history:is(:hover, :focus-visible) { text-decoration: underline; }
+.kpi .rival-history::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+#streamHistory span, button.rival-history span { color: var(--red-2); font-size: 18px; line-height: 1; }
 #streamHistory::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
 #streamHistory:is(:hover, :focus-visible)::after { box-shadow: inset 0 0 0 1px var(--red-2); }
 .up { color: var(--green); font-weight: 700; }

@@ -62,6 +62,8 @@ Chỉ chủ repo thay đổi được, bằng cách sửa `config/tracking.json`
 
 ## Bản riêng của chủ web
 
+Trong **Đối thủ** hoặc **Tổng quan → Radar đối thủ**, bấm **Xem theo ngày** dưới tên một trong 10 đối thủ có nhiều stream nhất. Bạn cũng có thể bấm ô **Tổng stream** trong hồ sơ của họ. Bảng dùng lịch sử của từng nghệ sĩ, có cùng bộ lọc ngày và cách tính như bảng của Sơn Tùng M-TP. Danh sách tự đổi theo thứ hạng và không tính nghệ sĩ chính.
+
 Trang riêng `rieng.html` — cùng giao diện, nhưng hiện thêm số liệu so sánh chi tiết và **toàn bộ** thông báo. Phần dữ liệu này được **mã hoá** (`data/private.json`). Lần đầu trên mỗi máy, mở bằng link có khoá:
 
 ```

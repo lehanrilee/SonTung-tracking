@@ -733,6 +733,18 @@ function pageDashboard() {
   </section>`;
 }
 
+// Private state is already ordered by gap, smallest first. Never use public peers.
+function streamRival(id) {
+  if (!PRIVATE_PAGE || !VAULT.data) return null;
+  return VAULT.data.state.rivals.filter((r) => isNum(r.value)).slice(0, 10).find((r) => r.id === id);
+}
+
+function rivalHistoryButton(artist) {
+  if (!streamRival(artist.id)) return "";
+  return `<button type="button" class="rival-history" data-rival-history="${esc(artist.id)}" aria-haspopup="dialog"
+    aria-label="Xem theo ngày · ${esc(artist.name)}">Xem theo ngày <span aria-hidden="true">→</span></button>`;
+}
+
 const ZONE_PREVIEW = 3;
 function zoneColumn(z, rivals) {
   const list = rivals.filter((r) => r.zone === z);
@@ -741,7 +753,7 @@ function zoneColumn(z, rivals) {
   return `<div class="zone ${z} ${open ? "open" : ""}" data-zone="${z}"><h4>${z === "danger" ? `<span class="danger-word">${ZONE[z].label}</span>` : ZONE[z].label}<em>${list.length}</em></h4>
     <div class="zone-list">${list.map((r, i) => `<div class="rival clickable ${i >= ZONE_PREVIEW ? "extra" : ""}" data-artist="${r.id}">${avatar(r.image, r.name)}
       <div><div class="rival-top"><b>${esc(r.name)}</b><span class="num">${fmt(r.value)}</span></div>
-      <span class="num">${gapText(r)}</span>${r.overtake_at ? ` · <span class="down">có thể vượt ~${fmtDate(r.overtake_at)}</span>` : ""}</div></div>`).join("") || `<div class="zone-empty">Không có ai</div>`}</div>
+      <span class="num">${gapText(r)}</span>${r.overtake_at ? ` · <span class="down">có thể vượt ~${fmtDate(r.overtake_at)}</span>` : ""}${rivalHistoryButton(r)}</div></div>`).join("") || `<div class="zone-empty">Không có ai</div>`}</div>
     ${more > 0 ? `<button class="zone-more" data-zone-toggle="${z}">${open ? "Thu gọn ▴" : `Xem thêm ${more} người ▾`}</button>` : ""}
   </div>`;
 }
@@ -2099,7 +2111,7 @@ async function pageRivals() {
     <div class="section"><div class="table-wrap"><table>
       <thead><tr><th>Đối thủ</th><th class="r">Tổng stream</th><th class="r">Đứng tên đầu</th><th class="r">Khoảng cách</th><th>Vùng</th><th class="r">Monthly listeners</th><th class="r">Stream/ngày</th><th>Dự kiến vượt</th><th>Đối chiếu</th>${STATIC ? "" : "<th></th>"}</tr></thead>
       <tbody>${st.rivals.map((r) => `<tr class="clickable" data-artist="${r.id}">
-        <td><div class="song-cell" style="min-width:190px">${avatar(r.image, r.name)}<div><b>${esc(r.name)}</b><small><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${r.color}"></i> ${r.track_count ? fmt(r.track_count) + " bài" : "đang đếm…"} · ${r.auto ? "Top " + st.settings.auto_rival_top + " tự động" : "bạn thêm"} · ${fmtDT(r.last_checked_at)}</small></div></div></td>
+        <td><div class="song-cell" style="min-width:190px">${avatar(r.image, r.name)}<div><b>${esc(r.name)}</b><small><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${r.color}"></i> ${r.track_count ? fmt(r.track_count) + " bài" : "đang đếm…"} · ${r.auto ? "Top " + st.settings.auto_rival_top + " tự động" : "bạn thêm"} · ${fmtDT(r.last_checked_at)}</small>${rivalHistoryButton(r)}</div></div></td>
         <td class="r num"><b>${fmt(r.total)}</b></td>
         <td class="r num">${fmt(r.lead)}</td>
         <td class="r num">${isNum(r.gap) ? (r.gap < 0 ? `<span class="down">vượt ${fmt(-r.gap)}</span>` : fmt(r.gap)) : "—"}</td>
@@ -2415,7 +2427,11 @@ function streamDays(points, asOf) {
   return days;
 }
 
-async function openStreamHistory(m) {
+let historyTrigger = null;
+async function openStreamHistory(m, trigger = $("#streamHistory")) {
+  const main = m.id === S.state.main?.id;
+  if (!main && !streamRival(m.id)) return;
+  historyTrigger = trigger;
   openModal(`<section class="stream-history">
     <div class="eyebrow">Spotify · ${esc(m.name)}</div>
     <h2 class="h2" id="streamTitle">Stream theo ngày</h2>
@@ -2426,14 +2442,14 @@ async function openStreamHistory(m) {
   dialog.setAttribute("aria-labelledby", "streamTitle");
   dialog.scrollTop = 0;
   $(".modal-x", dialog).focus({ preventScroll: true });
-  const metric = S.state.settings.compare_basis === "lead" ? "lead" : "total";
+  const metric = main && S.state.settings.compare_basis === "lead" ? "lead" : "total";
   let points;
   try {
     const data = await api(`/api/series?metric=${metric}&entities=a:${m.id}`);
     points = data.series[0].points;
   } catch {
     box.innerHTML = `Chưa tải được lịch sử. <button class="btn ghost sm">Thử lại</button>`;
-    $("button", box).onclick = () => openStreamHistory(m);
+    $("button", box).onclick = () => openStreamHistory(m, trigger);
     return;
   }
   if (!box.isConnected || $("#modal").hidden) return;
@@ -2534,7 +2550,7 @@ async function openArtist(id) {
   openModal(`
     <div class="song-cell" style="gap:16px">${avatar(a.image)}<div><h2 class="h2" style="font-size:36px">${esc(a.name)}</h2><div class="muted">${roleText} · kiểm tra ${fmtDT(a.last_checked_at, true)}</div></div></div>
     <div class="grid g4" style="margin-top:18px">
-      <div class="card kpi"><small>Tổng stream</small><div class="v num">${fmt(a.total)}</div><div class="d">${deltaHtml(a.last_delta, a.last_delta_at)}</div></div>
+      <div class="card kpi"><small>Tổng stream</small><div class="v num">${fmt(a.total)}</div><div class="d">${deltaHtml(a.last_delta, a.last_delta_at)}</div>${rivalHistoryButton(a)}</div>
       <div class="card kpi"><small>Monthly listeners</small><div class="v num">${fmt(a.monthly_listeners)}</div><div class="d">${deltaHtml(a.ml_delta, a.ml_delta_at)}</div></div>
       <div class="card kpi"><small>Followers</small><div class="v num">${fmt(a.followers)}</div></div>
       <div class="card kpi"><small>${isNum(a.gap) ? "So với nghệ sĩ chính" : "Bài hát"}</small><div class="v num">${isNum(a.gap) ? signed(-a.gap) : fmt(a.track_count)}</div><div class="d">${a.zone ? zoneTag(a.zone) : ""}</div></div>
@@ -2572,7 +2588,8 @@ function closeModal() {
   document.body.style.overflow = "";
   if (history) {
     $(".modal-card").removeAttribute("aria-labelledby");
-    $("#streamHistory")?.focus({ preventScroll: true });
+    if (historyTrigger?.isConnected) historyTrigger.focus({ preventScroll: true });
+    historyTrigger = null;
   }
 }
 
@@ -2875,6 +2892,11 @@ $("#refreshBtn").onclick = async () => {
 };
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-close]")) return closeModal();
+  const historyButton = e.target.closest("[data-rival-history]");
+  if (historyButton) {
+    const rival = streamRival(historyButton.dataset.rivalHistory);
+    if (rival) return openStreamHistory(rival, historyButton);
+  }
   const csv = e.target.closest("[data-csv]");
   if (csv) return downloadCsv(csv.dataset.csv, csv.dataset.metric).catch((err) => toast({ title: err.message, level: "warning" }));
   if (e.target.closest("button, a, input, textarea, select, label")) return;
