@@ -9,6 +9,7 @@ Mọi con số đều **chính xác tới từng đơn vị** (không làm tròn
 ## Website (bản public, chỉ để xem)
 
 - **Tổng quan**: tóm tắt chỉ số, hạng Top Vpop, hành trình tới **1.000.000.000 stream** (số hiện tại / 1 tỷ, % đã đạt, ngày dự kiến), tiểu sử từ Spotify.
+  - Bấm vào ô **Tổng stream Spotify** trên bản công khai hoặc bản riêng để mở **Stream theo ngày**. Chọn 7 ngày, 30 ngày hoặc tất cả. Đổi **Đến ngày** để đưa ngày muốn xem lên dòng đầu, bấm **Mới nhất** để trở về dữ liệu gần nhất.
 - **So sánh**: biểu đồ tổng stream, monthly listeners, followers của Sơn Tùng M-TP và Top 10 Vpop (theo số mới nhất), diễn biến theo thời gian.
 - **Bài hát**: mọi bài của Tùng trên Spotify, lượt tăng, mốc kế tiếp; tự phát hiện bài mới; đếm ngược tới **SUPERCAR** (20:00 03/12/2026).
 - **YouTube**: kênh *Sơn Tùng M-TP Official* — subscribers YouTube công bố và mốc kế tiếp, bộ đếm subscribers trực tiếp (ước tính của Livecounts.io), tổng lượt xem (không tính Shorts) kèm mốc kế tiếp, từng MV với lượt xem, lượt thích, bình luận (số đầy đủ), tăng trong 24h, mốc kế tiếp; tự phát hiện MV mới (SUPERCAR được ghim và đếm mỗi ~15 phút).
@@ -150,6 +151,9 @@ Spotify liệt kê danh sách phát hành hơi khác nhau theo quốc gia (máy 
 
 Đây cũng là cách tính của **app.artist.tools**: ngày 28/11/2026 cả hai cùng ra **965.338.200** stream cho Sơn Tùng M-TP (khớp từng đơn vị; đếm từ Việt Nam hay từ Mỹ đều ra đúng số này).
 
+- **Stream theo ngày** (Tổng quan) dùng ngày website ghi nhận thay đổi theo giờ Việt Nam. Số trên ô tổng là mức tăng ở lần cập nhật gần nhất. Trong bảng, **Tăng trong ngày** lấy tổng cuối cùng ghi nhận trong ngày trừ tổng cuối cùng hôm trước, gộp cả những ngày Spotify cập nhật nhiều lần. **So với hôm trước** là chênh lệch giữa hai mức tăng liên tiếp. Số âm ở cột này nghĩa là mức tăng thấp hơn hôm trước.
+  - Ngày đầu có dấu * nếu chỉ tính được từ lúc bắt đầu theo dõi. Ngày hiện tại có thể thay đổi khi Spotify cập nhật tiếp.
+  - Ngày chưa có số mới hoặc thiếu mốc để tính sẽ hiện **N/A**. Không chia đều mức tăng qua các ngày bị thiếu.
 - **"Tăng 1 ngày"** (mục *Tăng mạnh*) = số stream một bài tăng giữa 2 lần Spotify cập nhật liền nhau (~1 lần/ngày), quy về 1 ngày. Cần ít nhất 1 lần Spotify cập nhật sau khi bắt đầu theo dõi mới có số.
 
 - **"Đứng tên đầu"** = các bài mà nghệ sĩ được ghi tên **đầu tiên** trên Spotify.

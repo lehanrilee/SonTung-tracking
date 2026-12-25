@@ -667,7 +667,9 @@ function pageDashboard() {
         "Giống cách tính của app.artist.tools.",
       ])}
       <div class="grid g4" style="margin-top:26px">
-        <div class="card card-red kpi"><small>Tổng stream Spotify</small><div class="v num">${fmt(m.value)}</div><div class="d">${deltaHtml(m.last_delta, m.last_delta_at)}</div></div>
+        <div class="card card-red kpi"><small>Tổng stream Spotify</small><div class="v num">${fmt(m.value)}</div><div class="d">${deltaHtml(m.last_delta, m.last_delta_at)}</div>
+          <button type="button" id="streamHistory" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button>
+        </div>
         <div class="card kpi"><small>Người nghe hàng tháng</small><div class="v num">${fmt(m.monthly_listeners)}</div><div class="d">${deltaHtml(m.ml_delta, m.ml_delta_at)}</div></div>
         <div class="card kpi"><small>Người theo dõi</small><div class="v num">${fmt(m.followers)}</div><div class="d">${isNum(m.followers_delta) ? `<span class="${m.followers_delta >= 0 ? "up" : "down"}">${signed(m.followers_delta)}</span>` : `<span class="faint">—</span>`}</div></div>
         <div class="card kpi"><small>Tăng mỗi ngày</small><div class="v num">${isNum(m.rate) ? fmt(m.rate) : "—"}</div><div class="d faint">${isNum(m.rate) ? "stream/ngày, tính từ các lần Spotify cập nhật" : "Có sau lần Spotify cập nhật lượt nghe kế tiếp"}</div></div>
@@ -756,6 +758,7 @@ function afterDashboard() {
   const st = S.state;
   const m = st.main;
   if (!m) return;
+  $("#streamHistory").onclick = () => openStreamHistory(m);
   const rows = [{ name: m.name, value: m.value, main: true }].concat(st.rivals.filter((r) => isNum(r.value)).map((r) => ({ name: r.name, value: r.value, color: r.color })));
   rows.sort((a, b) => b.value - a.value);
   if ($("#cmpBar")) barChart($("#cmpBar"), rows.filter((r) => isNum(r.value)));
@@ -2386,6 +2389,113 @@ function afterSettings() {
 }
 
 /* ========================================================== detail modal */
+// /api/series appends a flat point at the last check. Only real changes count.
+// Use the final total for each Vietnam date, even when Spotify updates in batches.
+function streamDays(points, asOf) {
+  if (!points.length) return [];
+  const updates = new Map();
+  let previous = null;
+  for (const [at, total] of points) {
+    if (total === previous) continue;
+    updates.set(vnMidnight(at), { at, total });
+    previous = total;
+  }
+  const [start, initial] = points[0];
+  const first = vnMidnight(start);
+  const end = vnMidnight(Math.max(asOf || 0, points[points.length - 1][0]));
+  const days = [];
+  for (let day = first; day <= end; day += 86400) {
+    const current = updates.get(day);
+    const prev = days[days.length - 1];
+    const baseline = prev ? prev.total : initial;
+    const gain = current && current.at !== start && isNum(baseline) ? current.total - baseline : null;
+    const diff = isNum(gain) && isNum(prev?.gain) ? gain - prev.gain : null;
+    days.push({ date: vnIso(day), ...current, gain, diff, partial: day === first && isNum(gain) });
+  }
+  return days;
+}
+
+async function openStreamHistory(m) {
+  openModal(`<section class="stream-history">
+    <div class="eyebrow">Spotify · ${esc(m.name)}</div>
+    <h2 class="h2" id="streamTitle">Stream theo ngày</h2>
+    <div class="stream-content" aria-live="polite">Đang tải lịch sử…</div>
+  </section>`);
+  const box = $(".stream-content");
+  const dialog = box.closest(".modal-card");
+  dialog.setAttribute("aria-labelledby", "streamTitle");
+  dialog.scrollTop = 0;
+  $(".modal-x", dialog).focus({ preventScroll: true });
+  const metric = S.state.settings.compare_basis === "lead" ? "lead" : "total";
+  let points;
+  try {
+    const data = await api(`/api/series?metric=${metric}&entities=a:${m.id}`);
+    points = data.series[0].points;
+  } catch {
+    box.innerHTML = `Chưa tải được lịch sử. <button class="btn ghost sm">Thử lại</button>`;
+    $("button", box).onclick = () => openStreamHistory(m);
+    return;
+  }
+  if (!box.isConnected || $("#modal").hidden) return;
+  const days = streamDays(points, S.state.generated_at || m.last_checked_at);
+  const source = src([["Spotify · " + m.name, spotifyArtist(m.id)]]);
+  if (!days.length) {
+    box.innerHTML = `N/A <span class="muted">Chưa có tổng stream đầu tiên.</span>${source}`;
+    return;
+  }
+  const latest = days[days.length - 1].date;
+  box.innerHTML = `<div class="row stream-controls">
+    <div class="seg">${[[7, "7 ngày"], [30, "30 ngày"], [0, "Tất cả"]].map(([n, text]) =>
+      `<button data-span="${n}">${text}</button>`).join("")}</div>
+    <label>Đến ngày <input type="date" min="${days[0].date}" max="${latest}" value="${latest}"></label>
+    <button class="btn ghost sm" data-latest>Mới nhất</button>
+  </div>
+  <div class="table-wrap" tabindex="0" aria-label="Lịch sử stream"><table class="num">
+    <thead><tr><th>Ngày</th><th class="r">Tăng trong ngày</th><th class="r">So với hôm trước</th><th class="r">Tổng stream</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  ${source}
+  <div class="stream-notes"></div>`;
+  const date = $("input", box);
+  const reset = $("[data-latest]", box);
+  const buttons = $$(".seg button", box);
+  let span = 7;
+  function show() {
+    const end = days.findIndex((d) => d.date === date.value);
+    if (end < 0) return;
+    const rows = days.slice(span ? Math.max(0, end + 1 - span) : 0, end + 1).reverse();
+    const peak = Math.max(1, ...rows.map((r) => Math.max(0, r.gain)));
+    reset.disabled = date.value === latest;
+    buttons.forEach((b) => {
+      const on = Number(b.dataset.span) === span;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    $("tbody", box).innerHTML = rows.map(({ date, at, total, gain, diff, partial }) => `<tr>
+      <td>${isoDate(date)}<small>${at ? vnHM(at) : "Chưa có số"}</small></td>
+      <td class="r">${isNum(gain) ? `<b class="${gain < 0 ? "down" : ""}">${signed(gain)}${partial ? "*" : ""}</b>
+        <span class="stream-bar" aria-hidden="true"><i style="width:${100 * Math.max(0, gain) / peak}%"></i></span>` : NA}</td>
+      <td class="r">${isNum(diff) ? `<span class="${diff > 0 ? "up" : diff < 0 ? "down" : "muted"}">${signed(diff)}</span>` : NA}</td>
+      <td class="r">${isNum(total) ? fmt(total) : NA}</td>
+    </tr>`).join("");
+    $(".table-wrap", box).scrollTop = 0;
+    $(".stream-notes", box).innerHTML = methodNote("", [
+      "Mỗi ngày gộp tất cả các lần cập nhật. Giờ bên cạnh ngày là lần tổng stream thay đổi gần nhất theo giờ Việt Nam.",
+      "“So với hôm trước” cho biết hôm đó tăng nhiều hơn hay ít hơn bao nhiêu stream.",
+      rows.some((r) => r.partial) && "* Ngày đầu chỉ tính từ lúc bắt đầu theo dõi (" + vnHM(points[0][0]) + ").",
+      rows.some((r) => !isNum(r.diff)) && "N/A khi chưa có cập nhật hoặc thiếu dữ liệu để so sánh.",
+    ]);
+  }
+  buttons.forEach((b) => b.onclick = () => { span = Number(b.dataset.span); show(); });
+  date.onchange = () => {
+    if (!date.value || date.value > latest) date.value = latest;
+    if (date.value < date.min) date.value = date.min;
+    show();
+  };
+  reset.onclick = () => { date.value = latest; show(); };
+  show();
+}
+
 async function openSong(id) {
   const d = await api(`/api/songs/${id}`);
   const t = d.song;
@@ -2457,8 +2567,13 @@ function openModal(html) {
   fitNumbers(m);
 }
 function closeModal() {
+  const history = !$("#modal").hidden && $("#streamTitle");
   $("#modal").hidden = true;
   document.body.style.overflow = "";
+  if (history) {
+    $(".modal-card").removeAttribute("aria-labelledby");
+    $("#streamHistory")?.focus({ preventScroll: true });
+  }
 }
 
 /* ======================================================= chrome & render */
