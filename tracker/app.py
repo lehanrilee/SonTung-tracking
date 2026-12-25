@@ -12,8 +12,9 @@ from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
 from . import kworb, mmv
-from .analytics import (chart_first_week, classify_gap, daily_gains, daily_rate, eta_days, gain_24h, interpolate,
-                        last_change, milestone_times, next_milestone, overtake_days, per_day_series, value_at)
+from .analytics import (chart_first_week, classify_gap, daily_channel_views, daily_gains, daily_rate, eta_days,
+                        gain_24h, interpolate, last_change, milestone_times, next_milestone, overtake_days,
+                        per_day_series, value_at)
 from .db import DB
 from .engine import (APPLE_COUNTRIES, NEW_SONG_DAYS, NEW_SONG_SP_MARKS, NEW_SONG_YT_MARKS, SOCIAL_ORDER, SOCIAL_POSTS,
                      WATCH_SECONDS, Engine, fmt_time, in_campaign, release_ts, yt_step)
@@ -213,6 +214,7 @@ class App:
                 "subs_next": next_milestone(subs, sstep) if subs else None,
                 "views_all": info.get("views"), "video_count": info.get("videos"),
                 "total": total, "total_gain_24h": tgain, "total_span": tspan, "total_step": tstep,
+                "daily_views": daily_channel_views(tot, state.get("checked_at")),
                 "total_next": next_milestone(total, tstep) if total else None,
                 "long_count": sum(1 for r in rows if r["tab"] in ("videos", "live")),
                 "mv_count": len(videos), "mv_views": sum(v["views"] or 0 for v in videos),

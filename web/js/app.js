@@ -668,7 +668,7 @@ function pageDashboard() {
       ])}
       <div class="grid g4" style="margin-top:26px">
         <div class="card card-red kpi"><small>Tổng stream Spotify</small><div class="v num">${fmt(m.value)}</div><div class="d">${deltaHtml(m.last_delta, m.last_delta_at)}</div>
-          <button type="button" id="streamHistory" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button>
+          <button type="button" id="streamHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button>
         </div>
         <div class="card kpi"><small>Người nghe hàng tháng</small><div class="v num">${fmt(m.monthly_listeners)}</div><div class="d">${deltaHtml(m.ml_delta, m.ml_delta_at)}</div></div>
         <div class="card kpi"><small>Người theo dõi</small><div class="v num">${fmt(m.followers)}</div><div class="d">${isNum(m.followers_delta) ? `<span class="${m.followers_delta >= 0 ? "up" : "down"}">${signed(m.followers_delta)}</span>` : `<span class="faint">—</span>`}</div></div>
@@ -1128,7 +1128,9 @@ async function pageYoutube() {
       ${liveSubs}
       <div class="card kpi"><small>Cập nhật</small><div class="v" style="font-size:20px">${fmtDT(ch.checked_at)}</div><div class="d faint">Tự động ~15 phút/lần</div></div>
       <div class="card kpi"><small>Tổng lượt xem (không tính Shorts)</small><div class="v num">${fmt(ch.total)}</div><div class="d">${gainNote(ch.total_gain_24h, ch.total_span)}</div>
-        ${isNum(ch.total_next) ? toward(totalDone, ch.total_next, `<b class="num">${fmt(ch.total_next - ch.total)}</b> lượt xem`) : ""}</div>
+        ${isNum(ch.total_next) ? toward(totalDone, ch.total_next, `<b class="num">${fmt(ch.total_next - ch.total)}</b> lượt xem`) : ""}
+        <button type="button" id="ytHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button>
+      </div>
       <div class="card kpi"><small>Lượt xem ${fmt(ch.mv_count)} MV</small><div class="v num">${fmt(ch.mv_views)}</div><div class="d">${gainNote(ch.mv_gain_24h, Math.max(0, ...data.videos.map((v) => v.gain_span || 0)))}</div></div>
       <div class="card kpi"><small>Video dài trên kênh</small><div class="v num">${fmt(ch.long_count)}</div><div class="d faint">${fmt(ch.mv_count)} MV · không tính ${isNum(ch.video_count) ? fmt(ch.video_count - ch.long_count) : "các"} Shorts</div></div>
       <div class="card kpi"><small>Bộ đếm của kênh</small><div class="v num">${fmt(ch.views_all)}</div><div class="d faint">Gồm cả Shorts và video đã ẩn/xoá</div></div>
@@ -1189,6 +1191,8 @@ function fitLiveCounter() {
 }
 async function afterYoutube() {
   fitLiveCounter();
+  const history = $("#ytHistory");
+  if (history) history.onclick = () => openViewHistory(S.ytData.channel, history);
   const inp = $("#ytSearch");
   if (inp) inp.oninput = debounce(() => { S.yt.q = inp.value; render(true, "#ytSearch"); }, 250);
   $$("#ytSort button").forEach((b) => (b.onclick = () => { S.yt.sort = b.dataset.v; render(true); }));
@@ -2428,20 +2432,40 @@ function streamDays(points, asOf) {
 }
 
 let historyTrigger = null;
-async function openStreamHistory(m, trigger = $("#streamHistory")) {
-  const main = m.id === S.state.main?.id;
-  if (!main && !streamRival(m.id)) return;
+function openHistoryDialog(trigger, eyebrow, title) {
   historyTrigger = trigger;
   openModal(`<section class="stream-history">
-    <div class="eyebrow">Spotify · ${esc(m.name)}</div>
-    <h2 class="h2" id="streamTitle">Stream theo ngày</h2>
+    <div class="eyebrow">${esc(eyebrow)}</div>
+    <h2 class="h2" id="historyTitle">${esc(title)}</h2>
     <div class="stream-content" aria-live="polite">Đang tải lịch sử…</div>
   </section>`);
   const box = $(".stream-content");
   const dialog = box.closest(".modal-card");
-  dialog.setAttribute("aria-labelledby", "streamTitle");
+  dialog.setAttribute("aria-labelledby", "historyTitle");
   dialog.scrollTop = 0;
   $(".modal-x", dialog).focus({ preventScroll: true });
+  return box;
+}
+
+function openViewHistory(ch, trigger) {
+  const box = openHistoryDialog(trigger, "YouTube · Không tính Shorts", "Lượt xem theo ngày");
+  const source = src([["YouTube · " + (ch.title || "Sơn Tùng M-TP Official"), ch.url || "https://www.youtube.com/@Sontungmtp"]]);
+  renderDailyHistory(box, ch.daily_views || [], {
+    unit: "lượt xem", source,
+    notes: (rows) => [
+      "Mức tăng là chênh lệch giữa hai lần chốt cuối ngày liên tiếp theo giờ Việt Nam.",
+      "Hôm nay tạm tính đến giờ hiển thị. Ô tổng tính theo 24 giờ gần nhất.",
+      "“So với hôm trước” so sánh mức tăng của hai ngày trọn vẹn liên tiếp.",
+      rows.some((r) => r.partial && isNum(r.gain)) && "* Ngày đầu chỉ tính từ lúc bắt đầu theo dõi.",
+      rows.some((r) => !isNum(r.diff)) && "N/A khi chưa đủ dữ liệu.",
+    ],
+  });
+}
+
+async function openStreamHistory(m, trigger = $("#streamHistory")) {
+  const main = m.id === S.state.main?.id;
+  if (!main && !streamRival(m.id)) return;
+  const box = openHistoryDialog(trigger, "Spotify · " + m.name, "Stream theo ngày");
   const metric = main && S.state.settings.compare_basis === "lead" ? "lead" : "total";
   let points;
   try {
@@ -2454,9 +2478,20 @@ async function openStreamHistory(m, trigger = $("#streamHistory")) {
   }
   if (!box.isConnected || $("#modal").hidden) return;
   const days = streamDays(points, S.state.generated_at || m.last_checked_at);
-  const source = src([["Spotify · " + m.name, spotifyArtist(m.id)]]);
+  renderDailyHistory(box, days, {
+    unit: "stream", source: src([["Spotify · " + m.name, spotifyArtist(m.id)]]),
+    notes: (rows) => [
+      "Mỗi ngày gộp tất cả các lần cập nhật. Giờ bên cạnh ngày là lần tổng stream thay đổi gần nhất theo giờ Việt Nam.",
+      "“So với hôm trước” cho biết hôm đó tăng nhiều hơn hay ít hơn bao nhiêu stream.",
+      rows.some((r) => r.partial) && "* Ngày đầu chỉ tính từ lúc bắt đầu theo dõi (" + vnHM(points[0][0]) + ").",
+      rows.some((r) => !isNum(r.diff)) && "N/A khi chưa có cập nhật hoặc thiếu dữ liệu để so sánh.",
+    ],
+  });
+}
+
+function renderDailyHistory(box, days, { unit, source, notes }) {
   if (!days.length) {
-    box.innerHTML = `N/A <span class="muted">Chưa có tổng stream đầu tiên.</span>${source}`;
+    box.innerHTML = `N/A <span class="muted">Chưa có lịch sử ${unit}.</span>${source}`;
     return;
   }
   const latest = days[days.length - 1].date;
@@ -2466,8 +2501,8 @@ async function openStreamHistory(m, trigger = $("#streamHistory")) {
     <label>Đến ngày <input type="date" min="${days[0].date}" max="${latest}" value="${latest}"></label>
     <button class="btn ghost sm" data-latest>Mới nhất</button>
   </div>
-  <div class="table-wrap" tabindex="0" aria-label="Lịch sử stream"><table class="num">
-    <thead><tr><th>Ngày</th><th class="r">Tăng trong ngày</th><th class="r">So với hôm trước</th><th class="r">Tổng stream</th></tr></thead>
+  <div class="table-wrap" tabindex="0" aria-label="Lịch sử ${unit}"><table class="num">
+    <thead><tr><th>Ngày</th><th class="r">Tăng trong ngày</th><th class="r">So với hôm trước</th><th class="r">Tổng ${unit}</th></tr></thead>
     <tbody></tbody>
   </table></div>
   ${source}
@@ -2487,20 +2522,16 @@ async function openStreamHistory(m, trigger = $("#streamHistory")) {
       b.classList.toggle("on", on);
       b.setAttribute("aria-pressed", String(on));
     });
-    $("tbody", box).innerHTML = rows.map(({ date, at, total, gain, diff, partial }) => `<tr>
+    $("tbody", box).innerHTML = rows.map(({ date, at, total, gain, diff, partial, provisional }) => `<tr>
       <td>${isoDate(date)}<small>${at ? vnHM(at) : "Chưa có số"}</small></td>
       <td class="r">${isNum(gain) ? `<b class="${gain < 0 ? "down" : ""}">${signed(gain)}${partial ? "*" : ""}</b>
+        ${provisional ? '<small class="provisional">Tạm tính</small>' : ""}
         <span class="stream-bar" aria-hidden="true"><i style="width:${100 * Math.max(0, gain) / peak}%"></i></span>` : NA}</td>
       <td class="r">${isNum(diff) ? `<span class="${diff > 0 ? "up" : diff < 0 ? "down" : "muted"}">${signed(diff)}</span>` : NA}</td>
       <td class="r">${isNum(total) ? fmt(total) : NA}</td>
     </tr>`).join("");
     $(".table-wrap", box).scrollTop = 0;
-    $(".stream-notes", box).innerHTML = methodNote("", [
-      "Mỗi ngày gộp tất cả các lần cập nhật. Giờ bên cạnh ngày là lần tổng stream thay đổi gần nhất theo giờ Việt Nam.",
-      "“So với hôm trước” cho biết hôm đó tăng nhiều hơn hay ít hơn bao nhiêu stream.",
-      rows.some((r) => r.partial) && "* Ngày đầu chỉ tính từ lúc bắt đầu theo dõi (" + vnHM(points[0][0]) + ").",
-      rows.some((r) => !isNum(r.diff)) && "N/A khi chưa có cập nhật hoặc thiếu dữ liệu để so sánh.",
-    ]);
+    $(".stream-notes", box).innerHTML = methodNote("", notes(rows));
   }
   buttons.forEach((b) => b.onclick = () => { span = Number(b.dataset.span); show(); });
   date.onchange = () => {
@@ -2583,7 +2614,7 @@ function openModal(html) {
   fitNumbers(m);
 }
 function closeModal() {
-  const history = !$("#modal").hidden && $("#streamTitle");
+  const history = !$("#modal").hidden && $("#historyTitle");
   $("#modal").hidden = true;
   document.body.style.overflow = "";
   if (history) {

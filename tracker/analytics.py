@@ -1,6 +1,7 @@
 """Pure helpers: rival danger zones, milestones and growth estimates."""
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Dict, List, Optional, Sequence, Tuple
 
 DAY = 86400
@@ -119,6 +120,30 @@ def gain_24h(points: Sequence[Point]) -> Tuple[Optional[int], int]:
     start = max(points[0][0], t1 - DAY)
     v0 = interpolate(points, start)
     return int(round(v1 - v0)), t1 - start
+
+
+def daily_channel_views(points: Sequence[Point], checked_at: Optional[int]) -> List[Dict]:
+    """Actual last non-Shorts total per Vietnam date. Never spread a gap over missing days."""
+    if not points:
+        return []
+    offset = 7 * 3600
+    closes = {(ts + offset) // DAY: (ts, value) for ts, value, _ in points}
+    start, initial, _ = points[0]
+    first = (start + offset) // DAY
+    last = (max(checked_at or 0, points[-1][0]) + offset) // DAY
+    rows = []
+    baseline, previous_gain = initial, None
+    for day in range(first, last + 1):
+        at, total = closes.get(day, (None, None))
+        gain = total - baseline if total is not None and at != start and baseline is not None else None
+        partial = day == first and (start + offset) % DAY != 0
+        complete_gain = None if partial or day == last else gain
+        diff = complete_gain - previous_gain if complete_gain is not None and previous_gain is not None else None
+        rows.append({"date": (date(1970, 1, 1) + timedelta(days=day)).isoformat(),
+                     "at": at, "total": total, "gain": gain, "diff": diff,
+                     "partial": partial, "provisional": day == last})
+        baseline, previous_gain = total, complete_gain
+    return rows
 
 
 def daily_gains(points: Sequence[Point], tz_offset: int = 7 * 3600) -> List[Tuple[int, int, bool]]:

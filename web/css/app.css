@@ -209,12 +209,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .kpi small { display: block; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .kpi .v { font-size: clamp(24px, 2.4vw, 32px); font-weight: 800; line-height: 1.15; margin-top: 6px; white-space: nowrap; }
 .kpi .d { margin-top: 6px; font-size: 13px; color: var(--muted); }
-#streamHistory, .rival-history { display: flex; align-items: center; gap: 6px; border: 0; padding: 0; margin-top: 10px; background: none; font-weight: 600; font-size: 12.5px; cursor: pointer; }
+.history-link, .rival-history { display: flex; align-items: center; gap: 6px; border: 0; padding: 0; margin-top: 10px; background: none; font-weight: 600; font-size: 12.5px; cursor: pointer; }
 .rival-history { margin-top: 3px; min-height: 28px; color: var(--text); white-space: nowrap; }
 .rival-history:is(:hover, :focus-visible) { text-decoration: underline; }
-#streamHistory span, button.rival-history span { color: var(--red-2); font-size: 18px; line-height: 1; }
-#streamHistory::after, .kpi .rival-history::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
-:is(#streamHistory, .kpi .rival-history):is(:hover, :focus-visible)::after { box-shadow: inset 0 0 0 1px var(--red-2); }
+.history-link span, button.rival-history span { color: var(--red-2); font-size: 18px; line-height: 1; }
+.history-link::after, .kpi .rival-history::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+:is(.history-link, .kpi .rival-history):is(:hover, :focus-visible)::after { box-shadow: inset 0 0 0 1px var(--red-2); }
 .up { color: var(--green); font-weight: 700; }
 .down { color: var(--red-2); font-weight: 700; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--card-2); border: 1px solid var(--line); white-space: nowrap; }
@@ -425,7 +425,7 @@ textarea.input { min-height: 96px; resize: vertical; }
   #modalBody:has(.rival-history) > .song-cell .h2 { font-size: 6.5vw !important; overflow-wrap: anywhere; }
 }
 
-/* Spotify daily history */
+/* Daily Spotify streams and YouTube views */
 .stream-history .eyebrow { margin: 0 40px 5px 0; font-size: 13px; }
 .stream-history .h2 { font-size: clamp(19px, 6vw, 40px); margin: 0 20px 18px 0; }
 .stream-controls { margin-bottom: 14px; font-size: 13px; gap: 10px; }
@@ -438,6 +438,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 .stream-history th { z-index: 1; }
 .stream-history td { white-space: nowrap; font-size: 15px; }
 .stream-history td small { color: var(--muted); margin-left: 8px; }
+.stream-history td small.provisional { display: block; margin: 2px 0 0; font-size: 11px; }
 .stream-history tbody tr:first-child { background: var(--red-soft); }
 .stream-history td:nth-child(2) { width: 30%; }
 .stream-bar { display: block; margin-top: 4px; height: 4px; border-radius: 4px; background: var(--line); }
@@ -457,7 +458,7 @@ textarea.input { min-height: 96px; resize: vertical; }
   .stream-controls label { flex: 1; font-size: 12px; }
   .stream-controls input { flex: 1; width: 112px; padding: 7px 4px; font-size: 13px; }
   .stream-history .table-wrap { max-height: 53dvh; }
-  .stream-history .h2 { margin-right: 0; }
+  .stream-history .h2 { margin: 12px 0 16px; }
   .stream-history th:first-child, .stream-history td:first-child { padding-left: 7px; }
   .stream-history th:last-child, .stream-history td:last-child { padding-right: 7px; }
 }

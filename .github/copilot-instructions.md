@@ -40,7 +40,7 @@ A Python stdlib backend runs one update on GitHub Actions and exports a static s
 | `web/index.html`, `web/js/app.js`, `web/css/app.css` | The whole SPA. Hash routes: `""` overview, `so-sanh`, `bai-hat`, `youtube`, `new-songs`, `social`, `doi-thu` (rivals), `top-vpop`, `ky-luc` (records), `viberate`, `thong-bao` (alerts), `cai-dat` (settings). Static mode reads `data/*.json`. `web/config.js` is the local-server placeholder; the deployed one is generated. `web/assets/`: photos, logos, icons. |
 | `scripts/` | `push-site.sh` (deploy to `gh-pages`), `ig-login.py` (renew the Instagram login), `make_woff.py` (fonts), `install-autostart.sh` (local app at Mac login). |
 | `server.py`, `start.command` | Local full app with editing at http://127.0.0.1:8686 — it starts real background tracking from the owner's IP. |
-| `tests/test_tracker.py` | 60 offline unit tests (network mocked). |
+| `tests/test_tracker.py` | 63 offline unit tests (network mocked). |
 
 ## Commands (repo root)
 - Tests: `python3 -m unittest discover -s tests -q` (~1 s).
@@ -63,6 +63,7 @@ A Python stdlib backend runs one update on GitHub Actions and exports a static s
 - Repair (the owner gives the key; never print it): wait until the running run has passed "Lưu dữ liệu" → `gh workflow disable update.yml` → `git fetch origin data && git show FETCH_HEAD:tracker.db.enc > /tmp/x.enc` → `PRIVATE_KEY=… python3 -m tracker.vault decrypt /tmp/x.enc /tmp/x.db` → fix with `sqlite3` → `encrypt` back → `git commit-tree` a single-file `tracker.db.enc` commit and `git push --force-with-lease=data:<fetched sha> origin <commit>:refs/heads/data` → `gh workflow enable update.yml && gh workflow run update.yml --ref main` → delete the decrypted copies.
 
 ## Domain facts
+- Both YouTube pages open Lượt xem theo ngày from Tổng lượt xem (không tính Shorts). Use `channel.daily_views` from the existing `yc:<channel>` views series. Take the last recorded total per Vietnam date, keep gaps as N/A and compare only consecutive complete days. Preserve the separate rolling 24-hour gain on the card.
 - Only the unlocked private page offers daily stream history for the top 10 rivals. Use the ranked rivals in `VAULT.data.state` and existing artist total series. Keep these controls out of the public view, even on devices with a saved key.
 - On both dashboards, click Tổng stream Spotify → Stream theo ngày (7/30/all, optional end date). The date filter is local and read-only. In `web/js/app.js`, `streamDays` uses the existing artist series on the dashboard's basis. Group actual changes by Vietnam date, ignore the flat last-check point, compare consecutive daily totals and gains, flag the partial first day and leave missing values N/A. Keep the card's latest single update and the song averages separate.
 - Main artist Sơn Tùng M-TP: Spotify `5dfZ5uSmzR7VQK0udbAVpf`, YouTube `UClyA28-01x4z60eWQ2kiNbA`. Goal: 1.000.000.000 total Spotify streams (the overview shows current/1B, %, ETA).

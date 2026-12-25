@@ -181,6 +181,18 @@ class PublicSiteTest(unittest.TestCase):
         self.app.db.conn.close()
         self.tmp.cleanup()
 
+    def test_youtube_history_uses_the_same_non_shorts_total_as_the_card(self):
+        db = self.app.db
+        entity = "yc:" + self.app.settings()["youtube"]["channel"]
+        t = 1798736399
+        db.set_setting("yt_state", {"checked_at": t + 86400, "channel": {"views": 5000}})
+        db.record(entity, "views", 3000, t)
+        db.record(entity, "views", 3200, t + 86400)
+        db.record("y:other", "views", 999, t)
+        ch = self.app.youtube({}, {})["channel"]
+        self.assertEqual((ch["total"], ch["total_gain_24h"], ch["views_all"]), (3200, 200, 5000))
+        self.assertEqual([r["total"] for r in ch["daily_views"]], [3000, 3200])
+
     def test_only_main_artist_alerts_are_public(self):
         from tracker.publish import public_alerts
         db, other = self.app.db, "5HZtdKfC4xU0wvhEyYDWiY"
@@ -315,6 +327,31 @@ class YouTubeTrackingTest(unittest.TestCase):
     def tearDown(self):
         self.db.conn.close()
         self.tmp.cleanup()
+
+    def test_daily_channel_views_use_vietnam_dates_and_actual_closing_totals(self):
+        # 31 December 2026 at 23:59:59 in Vietnam. No interpolated midnight estimates.
+        t = 1798736399
+        points = [(t - 3600, 100, "initial"), (t, 110, "change"), (t + 1, 117, "change"),
+                  (t + 86400, 130, "change"), (t + 2 * 86400, 145, "change"),
+                  (t + 3 * 86400, 168, "change"), (t + 3 * 86400 + 1, 171, "change")]
+        rows = analytics.daily_channel_views(points, points[-1][0])
+        self.assertEqual([r["date"] for r in rows], ["2026-12-31", "2027-01-01", "2027-01-02",
+                                                     "2027-01-03", "2027-01-04"])
+        self.assertEqual([r["gain"] for r in rows], [10, 20, 15, 23, 3])
+        self.assertEqual([r["diff"] for r in rows], [None, None, -5, 8, None])
+        self.assertEqual((rows[1]["at"], rows[1]["total"]), (t + 86400, 130))
+        self.assertTrue(rows[0]["partial"])
+        self.assertTrue(rows[-1]["provisional"])
+
+    def test_daily_channel_views_keep_gaps_and_corrections(self):
+        t = 1798736399
+        self.assertEqual(analytics.daily_channel_views([], None), [])
+        points = [(t, 100, "initial"), (t + 2 * 86400, 200, "change"),
+                  (t + 3 * 86400, 199, "change"), (t + 4 * 86400, 199, "change")]
+        rows = analytics.daily_channel_views(points, t + 5 * 86400)
+        self.assertEqual([r["total"] for r in rows], [100, None, 200, 199, 199, None])
+        self.assertEqual([r["gain"] for r in rows], [None, None, None, -1, 0, None])
+        self.assertEqual([r["diff"] for r in rows], [None, None, None, None, 1, None])
 
     def test_music_videos_totals_and_milestones(self):
         class Notes:
