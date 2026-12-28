@@ -249,8 +249,11 @@ class TikTokTest(unittest.TestCase):
     def test_tags_come_from_issues(self):
         key = vault.new_key()
         box = json.dumps(vault.seal([{"id": "77", "is": "negative", "at": self.ts}], key))
-        issues = [{"number": 3, "title": tags.TITLE, "body": "```\r\n%s\r\n```" % box},
-                  {"number": 2, "title": tags.TITLE, "body": '{"nonce": "x"}'}, {"number": 1, "title": "Hi", "body": box}]
+        own = {"title": tags.TITLE, "author_association": "OWNER"}
+        other = json.dumps(vault.seal([{"id": "78", "is": "negative", "at": self.ts}], key))
+        issues = [dict(own, number=4, body=other, author_association="NONE"),  # has the private link, not the repository
+                  dict(own, number=3, body="```\r\n%s\r\n```" % box),
+                  dict(own, number=2, body='{"nonce": "x"}'), dict(own, number=1, title="Hi", body=box)]
         with mock.patch.object(tags, "_github", return_value=issues) as gh, mock.patch("builtins.print"):
             self.assertEqual(tags.read(self.db, key, self.ts, "o/r", "t"), 1)
         self.assertEqual(self.db.get_setting("tt_tags"), {"77": {"is": "negative", "at": self.ts}})
