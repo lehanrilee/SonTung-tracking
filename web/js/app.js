@@ -2653,14 +2653,33 @@ function ttMusic(d) {
     ${nsSrc([["TikTok", ttTagUrl("sontungmtp"), "trang nhúng chính thức của từng hashtag"]])}
     ${methodNote("", ["Một video có thể gắn nhiều hashtag nên không cộng các dòng với nhau. #mtp và #mtpmusic có thể gồm chủ đề khác. Sound và hashtag cập nhật 6 giờ/lần."])}</div>`;
 }
+// TikTok's own list for Vietnam: only its first three hashtags are open to people without an account.
+function ttTrending(d) {
+  const t = d.trending;
+  if (!t?.lists?.length) return "";
+  const why = (a) => (a === "artist" ? "Sơn Tùng" : a === "event" ? "sự kiện của Sơn Tùng" : `bài ${a}`);
+  const now = t.lists.flatMap((l) => l.rows.filter((r) => r.about).map((r) => ({ ...r, days: l.days, from: t.seen.find((s) => s.days === l.days && s.name === r.name && s.to === l.at)?.from })));
+  const past = t.seen.filter((s) => !now.some((r) => r.days === s.days && r.name === s.name && r.from === s.from)).reverse();
+  return `<div class="section" id="ttTrend"><h3 class="h3">Hashtag thịnh hành ở Việt Nam</h3>
+    <p class="tt-verdict ${now.length ? "on" : ""}">${now.length ? now.map((r) => `<b>#${esc(r.name)}</b> (${esc(why(r.about))}) đang <b>hạng ${fmt(r.rank)}</b> trong ${r.days} ngày qua, app thấy từ ${fmtDT(r.from)}.`).join("<br>")
+    : "Hiện <b>chưa có</b> hashtag nào về Sơn Tùng, bài hát hay sự kiện của Sơn Tùng trong top 3."}</p>
+    <div class="tt-trends">${t.lists.map((l) => `<div><h4 class="tt-sub">${l.days} ngày qua</h4>
+      <div class="table-wrap"><table class="tt-table"><thead><tr><th>#</th><th>Hashtag</th><th class="r">Video mới</th><th class="r">Lượt xem</th></tr></thead>
+      <tbody>${l.rows.map((r) => `<tr class="${r.about ? "on" : ""}"><td><span class="rank top">${na(r.rank)}</span></td><td>${ttLink(ttTagUrl(r.name), `#${esc(r.name)} ↗`)}</td><td class="r num">${na(r.videos)}</td><td class="r num">${na(r.views)}</td></tr>`).join("")}</tbody></table></div>
+      <small class="faint">${l.to ? `TikTok tính đến ${new Date(l.to * 1000).toLocaleDateString("vi-VN", { timeZone: "UTC" })} · ` : ""}đọc lúc ${fmtDT(l.at)}</small></div>`).join("")}</div>
+    ${past.length ? `<h4 class="tt-sub">Những lần đã vào top 3</h4><ul class="tt-past">${past.slice(0, 10).map((s) => `<li><b>#${esc(s.name)}</b> (${esc(why(s.about))}): cao nhất hạng ${fmt(s.best)}, bảng ${s.days} ngày, từ ${fmtDT(s.from)} đến ${fmtDT(s.to)}</li>`).join("")}</ul>` : ""}
+    ${nsSrc([["TikTok Creative Center", "https://ads.tiktok.com/creative/creativeCenter/trends", "hashtag thịnh hành tại Việt Nam"]])}
+    ${methodNote("", ["TikTok chỉ công khai 3 hashtag đứng đầu mỗi bảng, và thường chậm khoảng 2 ngày. Không có trong top 3 không có nghĩa là không thịnh hành.",
+    `Đây là bảng hashtag, khác với các từ khoá thịnh hành ở ô tìm kiếm trong ứng dụng: phần đó app không đọc được. Đọc 6 giờ/lần, theo dõi từ ${fmtDT(t.since)}.`])}</div>`;
+}
 async function pageTikTok() {
   const [d, social] = await Promise.all([api("/api/tiktok"), api("/api/social").catch(() => ({}))]);
   const net = social.networks?.find((n) => n.key === "tiktok" && n.handle === TT_OWN) || {};
   ttApplyPending(d);
   return `<section class="page tt-page">
     ${pageHead("M-TP", "TIKTOK", `Video, sound, hashtag và những gì TikTok đang nói về Sơn Tùng.<br>Cập nhật gần nhất ${d.checked ? fmtDT(d.checked) : NA}`, "Tung3.webp", "Sơn Tùng M-TP", "cutout")}
-    <div class="tt-jump">${[["ttChannel", "Video của Tùng"], ["ttTalk", "Đang nói gì"], ["ttSounds", "Sound"], ["ttTags", "Hashtag"]].map(([id, label]) => `<button class="btn ghost sm" data-jump="${id}">${label}</button>`).join("")}</div>
-    ${ttChannel(d, net)}${ttListening(d)}${ttMusic(d)}</section>`;
+    <div class="tt-jump">${[["ttChannel", "Video của Tùng"], ["ttTalk", "Đang nói gì"], ...(d.trending?.lists?.length ? [["ttTrend", "Thịnh hành"]] : []), ["ttSounds", "Sound"], ["ttTags", "Hashtag"]].map(([id, label]) => `<button class="btn ghost sm" data-jump="${id}">${label}</button>`).join("")}</div>
+    ${ttChannel(d, net)}${ttListening(d)}${ttTrending(d)}${ttMusic(d)}</section>`;
 }
 function afterTikTok() {
   $$("[data-jump]").forEach((b) => b.onclick = () => $("#" + b.dataset.jump).scrollIntoView());

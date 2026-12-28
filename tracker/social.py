@@ -28,7 +28,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/131.0.0.0 Safari/537.36")
@@ -117,11 +117,11 @@ class Blocked(SocialError):
 
 # ------------------------------------------------------------------ fetching
 def http_get(url: str, headers: Optional[Dict] = None, timeout: float = 40,
-             data: Optional[Dict] = None) -> Tuple[int, str]:
-    """GET (or POST the form ``data``): (HTTP status, text)."""
+             data: Union[Dict, bytes, None] = None) -> Tuple[int, str]:
+    """GET (or POST ``data``: a form, or bytes as they are): (HTTP status, text)."""
     h = {"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9", "Accept-Encoding": "gzip"}
     h.update(headers or {})
-    body = urllib.parse.urlencode(data).encode() if data is not None else None
+    body = urllib.parse.urlencode(data).encode() if isinstance(data, dict) else data
     try:
         with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=h), timeout=timeout) as r:
             raw, status, enc = r.read(), r.status, r.headers.get("Content-Encoding")

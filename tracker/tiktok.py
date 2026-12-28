@@ -517,6 +517,7 @@ def warn(db, notifier, ts: int) -> None:
 
 def snapshot(db, artist: str, ts: int) -> Dict:
     """What the TikTok tab shows."""
+    from . import trending
     from .analytics import gain_24h
     d = db.get_setting("tt_listen", {}) or {}
     if d.get("version") != VERSION:
@@ -555,7 +556,7 @@ def snapshot(db, artist: str, ts: int) -> Dict:
         return {"id": sid, "title": title, "cover": cover, "count": r.get("count"), "at": r.get("at"),
                 "gain": gain("tt:sound:" + sid, "videos")}
 
-    return {"checked": d.get("checked"), "full_at": d.get("full_at"),
+    return {"trending": trending.snapshot(db), "checked": d.get("checked"), "full_at": d.get("full_at"),
             "tags": [tag(t, (d.get("tags") or {}).get(t) or {}) for t in TAGS],
             "topics": [tag(t, r) for t, r in (d.get("topics") or {}).items() if r.get("videos") is not None],
             "sounds": [sound(s, r) for s, r in (d.get("sounds") or {}).items()],
