@@ -216,6 +216,7 @@ class YouTubeClient:
         self._next_slot = 0.0
         self._min_interval = min_interval
         self.request_count = 0
+        self._told_to_stop = 0.0  # YouTube said "too many requests": nothing more is asked for 10 minutes
 
     def _pace(self) -> None:
         with self._pace_lock:
@@ -229,6 +230,8 @@ class YouTubeClient:
         payload = dict(body, context={"client": {"clientName": "WEB", "clientVersion": CLIENT_VERSION,
                                                  "hl": "de", "gl": "VN"}})
         with self._sem:
+            if time.time() - self._told_to_stop < 600:
+                raise YouTubeError("YouTube đang giới hạn số lần đọc, app tạm nghỉ")
             self._pace()
             try:
                 status, text = _request(INNERTUBE + endpoint + "?prettyPrint=false", json.dumps(payload).encode(), {
@@ -237,12 +240,14 @@ class YouTubeClient:
             except (urllib.error.URLError, OSError, http.client.HTTPException, EOFError) as e:
                 status, text = 0, str(e)  # also a response cut off half-way: retried like a network error
             self.request_count += 1
+            if status == 429:
+                self._told_to_stop = time.time()
         if status == 200:
             try:
                 return json.loads(text)
             except ValueError:
                 status = 0
-        if _attempt >= 3 or status in (400, 401, 403, 404):
+        if _attempt >= 3 or status in (400, 401, 403, 404, 429):
             raise YouTubeError("YouTube lỗi HTTP %s khi đọc %s" % (status, endpoint))
         time.sleep(2.0 * (2 ** _attempt) + random.random())
         return self.call(endpoint, body, _attempt + 1)

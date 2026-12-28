@@ -42,7 +42,7 @@ FB_PLUGIN = ("https://www.facebook.com/plugins/page.php?href=%s&tabs=timeline&wi
              "&small_header=true&hide_cover=true&show_facepile=false&locale=en_US")
 TT_PROFILE = "https://www.tiktok.com/@%s"
 TT_VIDEO = "https://www.tiktok.com/@%s/video/%s"
-TT_EMBED = "https://www.tiktok.com/embed/@%s"
+TT_FEED = "https://www.tiktok.com/api/creator/item_list/"
 X_API = "https://api.fxtwitter.com/%s"
 THREADS_PAGE = "https://www.threads.com/@%s"
 # X's website asks for a profile's posts with this query (as of 11/2026); the feature flags go with it.
@@ -111,6 +111,10 @@ class SocialError(Exception):
     pass
 
 
+class Blocked(SocialError):
+    """The site said "too many requests": it is left alone for a while (engine._check_social, tiktok.Refresh.ask)."""
+
+
 # ------------------------------------------------------------------ fetching
 def http_get(url: str, headers: Optional[Dict] = None, timeout: float = 40,
              data: Optional[Dict] = None) -> Tuple[int, str]:
@@ -125,12 +129,23 @@ def http_get(url: str, headers: Optional[Dict] = None, timeout: float = 40,
         raw, status, enc = e.read(), e.code, e.headers.get("Content-Encoding") if e.headers else None
     except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
         raise SocialError("không kết nối được (%s)" % type(e).__name__)
+    if status == 429:
+        raise Blocked("bị giới hạn số lần đọc (HTTP 429)")
     if (enc or "").lower() == "gzip":
         try:
             raw = gzip.decompress(raw)
         except (OSError, EOFError):
             pass
     return status, raw.decode("utf-8", "replace")
+
+
+def http_bytes(url: str, timeout: float = 20) -> bytes:
+    """A small public file (a video's picture)."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=timeout) as r:
+            return r.read(2_000_000)
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
+        raise SocialError("không tải được ảnh (%s)" % type(e).__name__)
 
 
 def chrome_bin() -> Optional[str]:
@@ -339,19 +354,21 @@ def parse_tt_profile(dom: str) -> Dict:
     ids = list(dict.fromkeys(re.findall(r'/video/(\d{18,20})', dom)))
     return {"followers": _int(st.get("followerCount")), "likes": _int(st.get("heartCount") or st.get("heart")),
             "posts": _int(st.get("videoCount")), "name": (info.get("user") or {}).get("nickname"),
+            "sec_uid": (info.get("user") or {}).get("secUid"),
             "video_ids": sorted(ids, key=lambda v: -int(v))}
 
 
-def parse_tt_video(dom: str) -> Optional[Dict]:
-    d = _rehydration(dom, "webapp.video-detail") or {}
-    it = (d.get("itemInfo") or {}).get("itemStruct") or {}
+def tiktok_post(it: Dict) -> Optional[Dict]:
+    """One video from TikTok's own record of it (its page or a creator's feed)."""
     st = it.get("statsV2") or it.get("stats") or {}
-    if not it.get("id") or not st:
+    if not it.get("id") or _int(st.get("playCount")) is None:
         return None
-    return {"id": it["id"], "at": _int(it.get("createTime")), "text": (it.get("desc") or "")[:280],
+    return {"id": str(it["id"]), "at": _int(it.get("createTime")) or tt_video_time(str(it["id"])),
+            "text": (it.get("desc") or "")[:2000],
             "likes": _int(st.get("diggCount")), "comments": _int(st.get("commentCount")),
             "shares": _int(st.get("shareCount")), "views": _int(st.get("playCount")),
-            "saves": _int(st.get("collectCount")), "rounded": True}
+            "saves": _int(st.get("collectCount")), "duration": _int((it.get("video") or {}).get("duration")),
+            "ad": bool(it.get("isAd")), "region": it.get("locationCreated"), "rounded": True}
 
 
 # A browser opening the page (TikTok's bot check lets these through, also from GitHub's servers).
@@ -361,11 +378,13 @@ NAVIGATE = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*
 
 def _tt_page(url: str) -> str:
     """A TikTok page with its data: a plain request first, headless Chrome if TikTok answers with its bot check
-    (Chrome itself gets a captcha on GitHub's servers)."""
+    (Chrome itself gets a captcha on GitHub's servers). Told "too many requests", it doesn't try again."""
     try:
         status, page = http_get(url, NAVIGATE)
         if status == 200 and "__UNIVERSAL_DATA_FOR_REHYDRATION__" in page:
             return page
+    except Blocked:
+        raise
     except SocialError:
         pass
     return render(url)
@@ -375,17 +394,27 @@ def fetch_tiktok(handle: str) -> Dict:
     return parse_tt_profile(_tt_page(TT_PROFILE % handle))
 
 
-def tiktok_video_ids(handle: str) -> List[str]:
-    """The account's latest videos, newest first, from TikTok's official creator embed."""
-    status, page = http_get(TT_EMBED % handle, NAVIGATE)
-    ids = set(re.findall(r'(?:/video/|"id":"|videoId=)(\d{18,20})', page)) if status == 200 else set()
-    if not ids:
+_TT_DEVICE = "7290000000000000001"  # the feed wants one; always the same
+
+
+def tiktok_feed(sec_uid: str, cursor: int) -> Tuple[List[Dict], bool]:
+    """A creator's public videos older than ``cursor`` (milliseconds), ~15 per page, with every count: the list
+    TikTok's website loads. Returns (TikTok's records, whether there are older ones)."""
+    q = {"aid": "1988", "app_language": "en", "app_name": "tiktok_web", "browser_language": "en-US",
+         "browser_name": "Mozilla", "browser_online": "true", "browser_platform": "MacIntel",
+         "browser_version": "5.0 (Macintosh)", "channel": "tiktok_web", "cookie_enabled": "true", "count": "15",
+         "cursor": str(cursor), "device_id": _TT_DEVICE, "device_platform": "web_pc", "focus_state": "true",
+         "from_page": "user", "history_len": "2", "is_fullscreen": "false", "is_page_visible": "true",
+         "language": "en", "os": "mac", "region": "US", "screen_height": "1080", "screen_width": "1920",
+         "secUid": sec_uid, "type": "1", "tz_name": "UTC", "webcast_language": "en"}
+    status, body = http_get(TT_FEED + "?" + urllib.parse.urlencode(q), {"Referer": "https://www.tiktok.com/"}, 20)
+    try:
+        d = json.loads(body) if status == 200 else None
+    except ValueError:
+        d = None
+    if not isinstance(d, dict) or d.get("statusCode") not in (0, None):
         raise SocialError("TikTok không trả về danh sách video (HTTP %s)" % status)
-    return sorted(ids, key=lambda v: -int(v))
-
-
-def fetch_tiktok_video(handle: str, video_id: str) -> Optional[Dict]:
-    return parse_tt_video(_tt_page(TT_VIDEO % (handle, video_id)))
+    return d.get("itemList") or [], bool(d.get("hasMorePrevious"))
 
 
 # ------------------------------------------------------------------ X

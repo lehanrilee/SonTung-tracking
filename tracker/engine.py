@@ -9,6 +9,7 @@ milestones / danger-zone changes.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -54,11 +55,11 @@ SOCIAL_NAMES = {"facebook": "Facebook", "instagram": "Instagram", "tiktok": "Tik
 SOCIAL_POSTS = 5                   # the latest posts shown per network
 FB_POSTS_SECONDS = 30 * 60         # Facebook's latest posts (its Page Plugin, headless Chrome): every 30 minutes,
 FB_NEW_POST_SECONDS = 10 * 60      # … and right away (10 minutes apart at most) when a new post shows on the page
-TT_POSTS_SECONDS = 2 * 3600        # TikTok's latest videos (one page each, headless Chrome): every 2 hours
 TT_STALE_SECONDS = 2 * 3600        # TikTok answers now and then with an older (lower) cached follower count
 X_POSTS_SECONDS = 30 * 60          # X's latest posts (signed in, one request): every 30 minutes
 IG_EMBED_SECONDS = 3600            # Instagram without a login: its public embed, hourly
 IG_RETRY_SECONDS = 3 * 3600        # Instagram refused the login: leave it alone for 3 hours
+REST_SECONDS, REST_MAX = 3600, 86400  # a network says "too many requests": an hour of rest, doubled each time
 APPLE_SECONDS = 3 * 3600           # Apple Music charts (via kworb) change about once a day
 APPLE_PAUSE = 0.5                  # seconds between two countries' charts (gentle with kworb)
 APPLE_COUNTRIES = ("vn", "kh", "la", "th", "my", "sg", "id", "ph", "tw", "hk", "jp", "kr", "au", "us", "uk", "ca",
@@ -229,7 +230,8 @@ class Engine:
             self._check_social(force)
             try:
                 from . import tiktok
-                tiktok.refresh(self.db, main_id, now())
+                if os.environ.get("GITHUB_ACTIONS"):  # never from the owner's own computer (their home IP)
+                    tiktok.refresh(self.db, main_id, now(), (s.get("tiktok") or {}).get("listen") or [], force)
             except Exception:
                 traceback.print_exc()  # Keep the last sample if TikTok changes its markup.
             self._check_mmv(s)
@@ -1046,15 +1048,22 @@ class Engine:
             old = state.get(key) or {}
             if old.get("handle") != handle:
                 old = {}
+            rest = old.get("rest") or {}
+            if now() < rest.get("until", 0):
+                continue
             self._status(message="Đang lấy số liệu %s…" % SOCIAL_NAMES[key])
             try:
                 new = getattr(self, "_social_" + key)(handle, dict(old, handle=handle), force)
+                new.pop("rest", None)
                 new["error"] = new.pop("_error", None)
                 if new["error"]:
                     new["error_at"] = now()
                 self._social_store(key, new)
             except Exception as e:  # optional source: never break tracking
                 new = dict(old, handle=handle, error=str(e)[:200], error_at=now())
+                if isinstance(e, social.Blocked):
+                    n = rest.get("n", 0)
+                    new["rest"] = {"n": n + 1, "until": now() + min(REST_SECONDS * 2 ** n, REST_MAX)}
             state[key] = new
         self._status(message="Đang lấy BXH Apple Music…")
         state["apple"] = self._apple_vn(state.get("apple") or {}, force)
@@ -1123,8 +1132,6 @@ class Engine:
     def _social_tiktok(self, handle: str, s: Dict, force: bool) -> Dict:
         ts = now()
         prof = social.fetch_tiktok(handle)
-        # A new video (the count went up) is read right away; otherwise the latest videos every 2 hours.
-        new_video = prof["posts"] is not None and s.get("posts") is not None and prof["posts"] > s["posts"]
         # TikTok's servers sometimes answer with an older cached count (a little lower): for 2 hours a lower
         # reading doesn't replace a higher one; a higher reading always does.
         followers, kept = prof["followers"], int(s.get("followers_at") or s.get("checked_at") or 0)
@@ -1134,23 +1141,7 @@ class Engine:
             s["followers_at"] = ts
         s.update(checked_at=ts, name=prof["name"], followers=followers, likes=prof["likes"],
                  posts=prof["posts"], exact=followers is not None)
-        if force or new_video or ts - int(s.get("posts_at") or 0) >= TT_POSTS_SECONDS:
-            s["posts_at"] = ts
-            try:
-                ids = (prof["video_ids"] or social.tiktok_video_ids(handle))[:SOCIAL_POSTS]
-            except social.SocialError as e:
-                s["posts_error"] = str(e)[:200]
-                return s
-            known = {p["id"]: p for p in s.get("latest") or []}
-            fresh = []
-            for vid in ids:
-                try:
-                    v = social.fetch_tiktok_video(handle, vid)
-                except Exception:
-                    v = None
-                fresh.append(v or known.get(vid) or {"id": vid, "at": social.tt_video_time(vid), "rounded": True})
-                time.sleep(1)
-            s.update(latest=fresh, posts_error=None)
+        s["sec_uid"] = prof.get("sec_uid") or s.get("sec_uid")  # tiktok.py reads the videos with it
         return s
 
     def _social_threads(self, handle: str, s: Dict, force: bool) -> Dict:
@@ -1173,7 +1164,7 @@ class Engine:
             s.update(checked_at=ts, name=d["name"], followers=d["followers"], posts=d["posts"], media=d["media"],
                      exact=d["followers"] is not None, user_id=d.get("user_id") or s.get("user_id"))
         except social.SocialError as e:
-            if not s.get("followers"):
+            if not s.get("followers") or isinstance(e, social.Blocked):
                 raise
             s["_error"] = str(e)[:200]  # keep the last count; the posts below can still be read
         due = force or (ts - int(s.get("posts_at") or 0) >= X_POSTS_SECONDS and ts >= int(s.get("retry_at") or 0))

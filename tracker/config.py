@@ -126,6 +126,12 @@ def apply(app, cfg: Dict) -> List[str]:
             db.set_setting("social", so)
             log.append("mạng xã hội: %s" % ", ".join("%s @%s" % (k, v) for k, v in so.items() if v))
 
+    if "tiktok" in cfg:
+        tt = {"listen": [str(t).strip().lstrip("#").lower() for t in (cfg["tiktok"] or {}).get("listen") or [] if str(t).strip()]}
+        if tt != app.settings().get("tiktok"):
+            db.set_setting("tiktok", tt)
+            log.append("TikTok: hashtag cần nghe %s" % (" ".join("#" + t for t in tt["listen"]) or "tự động"))
+
     # Additions run once per entry (they cost Spotify requests); failures are retried next run.
     applied = dict(db.get_setting("config_applied", {}) or {})
 

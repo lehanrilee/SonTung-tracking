@@ -263,6 +263,8 @@ class SpotifyClient:
             "extensions": {"persistedQuery": {"version": 1, "sha256Hash": h}},
         }).encode("utf-8")
         with self._sem:
+            if self._cooldown_until - time.time() > 120:  # told to wait longer than that: not asked before
+                raise SpotifyError("Spotify đang giới hạn số lần đọc, app tạm nghỉ")
             self._pace()
             try:
                 tok = self.token()
@@ -296,7 +298,7 @@ class SpotifyClient:
         elif status == 429:
             retry_after = hdrs.get("retry-after", "")
             delay = float(retry_after) if retry_after.isdigit() else 5.0 * (2 ** _attempt)
-            self._cooldown_until = time.time() + min(delay, 120.0)
+            self._cooldown_until = time.time() + delay
         elif status == 0 or status >= 500:
             time.sleep(1.5 * (2 ** _attempt) + random.random())
         else:

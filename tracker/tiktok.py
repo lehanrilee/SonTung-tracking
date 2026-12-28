@@ -1,60 +1,97 @@
-"""Bounded sampling of TikTok's public pages. No login or third-party counts."""
-import html
+"""The TikTok tab, read from TikTok's own public pages: no login, no browser, no typed-in numbers.
+
+- every video of the channel, with all its counts: the feed TikTok's website loads for a creator (social.tiktok_feed);
+- hashtags and sounds: TikTok's official embeds, which print the totals ("videoCount", "viewCount");
+- what is being said about Sơn Tùng M-TP: recent posts found under event hashtags and on accounts that already
+  mentioned him. Their hashtags and authors are where the next refresh looks, so new topics are picked up alone.
+
+Gentle on purpose: one request at a time, two seconds apart, and each part of the site is left alone for an hour,
+then two, four… up to a day when it answers "too many requests" or keeps refusing. The last numbers stay (with their
+time) meanwhile. Only the update machine on GitHub reads it, never the owner's own computer (engine.py).
+"""
+from __future__ import annotations
+
 import json
 import re
+import time
 import unicodedata
+from collections import Counter
+from typing import Callable, Dict, List, Optional
 from urllib.parse import quote
 
 from . import social
-from .tiktok_start import CHANNEL, OBSERVED, VIEWS_M, MENTIONS
-import time
 
 ROOT = "https://www.tiktok.com"
-TAGS = ("sontungmtp", "sơntùngmtp", "sơntùng", "mtp", "sontung", "skysontungmtp", "sontungmtpsky", "sontung_mtp", "son_tung_mtp", "sơn_tùng_mtp")
+VERSION = 3
 HOUR = 3600
+DAY = 24 * HOUR
+EVERY = 1800                 # the channel's newest videos (one request): every 30 minutes
+FEED_FULL = 3 * HOUR         # the whole channel (about 11 requests)
+LISTEN_EVERY = HOUR          # what is being said about him
+STALE = 6 * HOUR             # hashtags and sounds: each read again after 6 hours
+WINDOW, KEEP = 48 * HOUR, 96 * HOUR  # posts about him: the page compares 48 hours with the 48 before
+BUDGET, FIRST_BUDGET = 200, 400  # seconds for one refresh; the very first one reads everything once
+PAUSE = 2.0                  # between two requests
+REFUSALS = 2                 # refused twice in a row (or told "too many requests" once): leave it alone for a while
+TAGS_RUN, SOUNDS_RUN, TOPICS_RUN, ACCOUNTS_RUN, DETAILS_RUN = 4, 4, 5, 4, 8
+
+TAGS = ("sontungmtp", "sơntùngmtp", "sơntungmtp", "sontung_mtp", "son_tung_mtp", "sơn_tùng_mtp", "skysontungmtp",
+        "sontungmtpsky", "sontungm_tp", "sontungmtp_winmtp_skymtp", "sontungmtp💙", "sontungmtp☁", "sontungmtp🖤",
+        "sontungmtp💗", "mtp", "mtptalent", "mtpperformance", "mtpmusic", "mtpnguyễn")
+# TikTok's official sounds of his songs (only which ones; every count is read from TikTok). New ones are added
+# when a video uses them (official()).
+SOUNDS = {
+    "7706720078184876038": "SUPERCAR", "7376201443362342928": "Đừng Làm Trái Tim Anh Đau",
+    "7641539894133835792": "Come My Way", "7659523196060272641": "Come My Way (softer version)",
+    "6715281121359169538": "Hãy Trao Cho Anh", "7224128604890990593": "MAKING MY WAY",
+    "7341324147446974465": "Chúng Ta Của Tương Lai", "6711407890030135297": "Ấn Nút Nhớ... Thả Giấc Mơ",
+    "6711369208237656066": "Âm Thầm Bên Em", "6844457329514006530": "Có Chắc Yêu Là Đây",
+    "6711369177141086209": "Tiến Lên Việt Nam Ơi", "6956245494246950913": "Muộn Rồi Mà Sao Còn",
+    "6709400008216545281": "Nơi Này Có Anh", "7282013191339886593": "Em Của Ngày Hôm Qua",
+    "6907560318550067201": "Chúng Ta Của Hiện Tại", "6709402723298576386": "Chạy Ngay Đi",
+    "6711291952177874945": "Chạy Ngay Đi - Onionn Remix", "7088242813267085313": "THERE'S NO ONE AT ALL",
+    "7282013191339902977": "Buông Đôi Tay Nhau Ra", "7278374345549940738": "Nơi Này Có Anh - Remix",
+    "6835883718301714433": "Hãy Trao Cho Anh (Sky Tour 2019)",
+    "6835883717706156033": "Em Của Ngày Hôm Qua (Sky Tour 2019)",
+    "6835883717215389698": "Chắc Ai Đó Sẽ Về (Sky Tour 2019)",
+}
+# Videos TikTok only opens in Vietnam ("cross_border_violation"): the updater runs abroad. Tried again once
+# a day; until then the page lists them without numbers.
+VIETNAM_ONLY = ("7721727200453741845", "7716902960659172629", "7715310053145791745", "7715066185410383124",
+                "7714692296062553365", "7611427723935812885")
+GENERIC = re.compile(r"^(xuhuong|xh$|fyp|foryou|viral|trend|tiktok|video|capcut|music$|nhac|amnhac|vpop$|sky$|skymtp$|"
+                     r"mtp$|mtpentertainment$|idol|concert$|edit|giaitri|hot$|vietnam$|hanoi$)")
 
 
-def fold(s):
-    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", s.lower().replace("đ", "d")))
+class Refused(social.SocialError):
+    """TikTok did not answer with the page's data (bot check…)."""
 
 
-def number(value):
-    if re.fullmatch(r"[0-9]{1,16}", str(value)):
-        return int(value)
+class Resting(Exception):
+    """That part of TikTok refused lately: not asked now."""
 
 
-def objects(dom):
-    """TikTok's current and legacy page state, including embedded search results."""
-    for raw in re.findall(r'<script\b[^>]*\bid=["\'](?:__UNIVERSAL_DATA_FOR_REHYDRATION__|SIGI_STATE|__NEXT_DATA__)["\'][^>]*>(.*?)</script>', dom, re.S):
-        try:
-            todo = [json.loads(raw)]
-        except ValueError:
-            continue
-        while todo:
-            obj = todo.pop()
-            if isinstance(obj, dict):
-                yield obj
-                todo.extend(obj.values())
-            elif isinstance(obj, list):
-                todo.extend(obj)
+def fold(s: Optional[str]) -> str:
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", (s or "").lower().replace("đ", "d")))
 
 
-def hashtag(obj, tag, ts):
-    if isinstance(obj.get("ChallengePage"), dict):
-        page = obj["ChallengePage"]
-        obj = page.get("challengeInfo") or page
-    info = obj.get("challengeInfo") or obj
-    if not isinstance(info, dict) or not isinstance(info.get("challenge"), dict):
-        return {}
-    if str(info["challenge"].get("title")).lower() != tag:
-        return {}
-    stats = info.get("statsV2") or info.get("stats") or {}
-    return {k: {"value": number(stats[k]), "at": ts} for k in ("viewCount", "videoCount")
-            if number(stats.get(k)) is not None}
+def related(text: str) -> bool:
+    return "sontung" in fold(text) or "@capyboiii_7" in text.lower()
 
 
-def official(music, catalog):
-    # Require a licensed track, artist credit AND a title in the artist's catalog.
+def hashtags(text: str) -> List[str]:
+    return list(dict.fromkeys(re.findall(r"#(\w+)", text.lower())))
+
+
+def topic_tags(rows: List[Dict], extra=()) -> List[str]:
+    """Hashtags worth looking under: the owner's own (config), then those most used next to Sơn Tùng lately."""
+    n = Counter(t for r in rows for t in hashtags(r.get("text") or "")
+                if len(t) > 3 and not GENERIC.match(fold(t)) and t not in TAGS)
+    return list(dict.fromkeys(list(extra) + [t for t, _ in n.most_common(20)]))
+
+
+def official(music: Optional[Dict], songs: Dict[str, str]) -> Optional[str]:
+    """The song's name when ``music`` is an official sound credited to him whose title is in his catalogue."""
     if not isinstance(music, dict) or music.get("original") is not False:
         return None
     if not re.fullmatch(r"\d{15,21}", str(music.get("id"))):
@@ -62,225 +99,340 @@ def official(music, catalog):
     artists = re.split(r"[,;&、]|\s+(?:x|feat\.?)\s+", music.get("authorName") or "", flags=re.I)
     if not any(fold(a) == "sontungmtp" for a in artists):
         return None
-    return catalog.get(fold(music.get("title") or ""))
+    return songs.get(fold(music.get("title")))
 
 
-def clip(item, ts):
-    vid = str(item.get("id", ""))
-    author = item.get("author")
-    handle = author.get("uniqueId") if isinstance(author, dict) else author
-    at = number(item.get("createTime")) or social.tt_video_time(vid)
-    if not (re.fullmatch(r"\d{15,21}", vid) and isinstance(handle, str)
-            and re.fullmatch(r"[\w.]{1,40}", handle) and at and 0 <= ts-at <= 48*HOUR):
-        return None
-    text = item.get("desc") or ""
-    if "sontung" not in fold(text) and "@capyboiii_7" not in text.lower():
-        return None
-    stats = item.get("statsV2") or item.get("stats") or {}
-    values = [number(stats.get(k)) for k in ("diggCount", "commentCount", "shareCount", "playCount")]
-    if None in values[:3]:
-        return None
-    return dict(id=vid, handle=handle, at=at, text=text[:2000], checked=ts,
-                likes=values[0], comments=values[1], shares=values[2], views=values[3])
-
-
-def read(path, browser=False):
-    url = ROOT + path
+def parse_embed(page: str) -> Dict:
+    """TikTok's official embed of a hashtag or a sound: {"info": totals, "videos": [...]}."""
+    m = re.search(r'<script id="__FRONTITY_CONNECT_STATE__"[^>]*>(.*?)</script>', page, re.S)
     try:
-        if browser:
-            return social.render(url, budget_ms=8000, timeout=14)
-        status, dom = social.http_get(url, social.NAVIGATE, timeout=5)
-        if status == 200:
-            return dom
-    except (social.SocialError, OSError):
-        pass
-    return ""
+        data = json.loads(m.group(1))["source"]["data"] if m else {}
+    except (ValueError, KeyError, TypeError):
+        data = {}
+    d = next((v for k, v in data.items() if k.startswith("/embed/") and isinstance(v, dict)), {})
+    return {"info": d.get("embedInfo") or {}, "videos": d.get("videoList") or [], "found": bool(d)}
 
 
-def initial(ts):
-    rows = {}
-    if ts >= OBSERVED:
-        for line in VIEWS_M.strip().splitlines():
-            vid, views = line.split()
-            rows[vid] = dict(id=vid, handle=CHANNEL, at=social.tt_video_time(vid), checked=OBSERVED,
-                             views=round(float(views)*1e6), rounded=True, text="")
-        rows["7715806047822269748"].update(text="Tới đê … Tới đê … 💋❤️🔥", likes=672600,
-                                         comments=8813, saves=12700, shares=90100, duration=57)
-        for line in MENTIONS.strip().splitlines():
-            handle, vid, text = line.split(" ", 2)
-            at = social.tt_video_time(vid)
-            if 0 <= ts-at <= 96*HOUR:
-                rows[vid] = dict(id=vid, handle=handle, at=at, checked=OBSERVED, text=text)
-    return rows
+def fetch_embed(path: str) -> Dict:
+    status, page = social.http_get(ROOT + path, social.NAVIGATE, timeout=15)
+    if status in (400, 404):  # TikTok has no such hashtag / no longer shows this sound
+        return {"info": {}, "videos": [], "found": False}
+    d = parse_embed(page) if status == 200 else {}
+    if not d.get("found"):
+        raise Refused("HTTP %s" % status)
+    return d
 
 
-def merge(rows, v):
-    row = rows.setdefault(v["id"], {})
-    if row.get("checked", 0) > v.get("checked", 0):
-        # The profile grid only has views. An older detail page can fill the other metrics.
-        if row.get("likes") is not None or v.get("likes") is None:
-            return
-        row["views_at"] = row["checked"]
-        v = {k: x for k, x in v.items() if k != "views"}
-    elif v.get("views") is not None:
-        row["views_at"] = v["checked"]
-    for k, val in v.items():
-        if val is not None and val != "":
-            row[k] = val
+def fetch_video(handle: str, vid: str) -> Optional[Dict]:
+    """A video's own page: TikTok's full record, or None when it is deleted, private or closed to this country."""
+    status, page = social.http_get(social.TT_VIDEO % (handle, vid), social.NAVIGATE, timeout=15)
+    d = social._rehydration(page, "webapp.video-detail") if status == 200 else None
+    if not d:
+        raise Refused("HTTP %s" % status)
+    return (d.get("itemInfo") or {}).get("itemStruct") or None
 
 
-def cards(dom):
-    # Profile and hashtag grids populate after initial HTML. Caption is the cover alt text.
-    for a, body in re.findall(r'<a\b([^>]+)>(.*?)</a>', dom, re.S):
-        m = re.search(r'href="(?:https://www.tiktok.com)?/@([\w.]{1,40})/video/(\d{18,20})', a)
-        if not m:
-            continue
-        img = re.search(r'<img\b([^>]+)>', body)
-        attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', img[1])) if img else {}
-        caption = html.unescape(attrs.get("alt", "")).split(" created by ")[0]
-        views = re.search(r'data-e2e="video-views"[^>]*>([0-9.,KMB]+)<', body)
-        yield m[1], m[2], caption, html.unescape(attrs.get("src", "")), social.short_count(views[1]) if views else None
-
-
-def related(text):
-    return "sontung" in fold(text) or "@capyboiii_7" in text.lower()
-
-
-def refresh(db, artist, ts):
-    old = db.get_setting("tt_listen", {})
-    if old.get("version") == 2 and ts < old.get("next", 0):
+def store_cover(db, row: Dict, url: Optional[str]) -> None:
+    """Keep the video's picture (TikTok's links to it expire after two days); the website serves its own copy."""
+    if not url or row.get("cover") or not url.startswith("https://"):
         return
-    rows = initial(ts) if not old.get("version") else {}
-    rows.update({v["id"]: v for v in old.get("videos", []) if v["handle"] == CHANNEL or 0 <= ts-v["at"] <= 96*HOUR})
-    tags, sounds = old.get("tags", {}), old.get("sounds", {})
-    sounds.setdefault("7706720078184876038", {"title": "SUPERCAR", "slug": "SUPERCAR"})
-    turn = old.get("turn", 0) if old.get("version") else 0
-    catalog = {fold(s): s for s in ["SUPERCAR"] + [r["name"] for r in db.tracks_of(artist)] if s}
-    profile = db.get_setting("social_state", {}).get("tiktok") or {}
-    if profile.get("handle") == CHANNEL:
-        for v in profile.get("latest", []):
-            if v.get("at") and v.get("likes") is not None:
-                merge(rows, dict(v, handle=CHANNEL, checked=profile.get("posts_at") or 0))
-    deadline = time.monotonic() + 95
-    links = {}
-    stats = dict(cards=0, details=0, music=0)
-    def page(path, js=False):
-        if time.monotonic() >= deadline:
-            return ""
-        return read(path, js)
+    try:
+        data = social.http_bytes(url, 15)
+    except social.SocialError:
+        return
+    if data[:2] == b"\xff\xd8" and len(data) < 300_000:
+        db.save_picture("tt:" + row["id"], data)
+        row["cover"] = True
 
-    def scan(dom, tag=None, target=None):
-        for name, vid, caption, cover, views in cards(dom):
-            at = social.tt_video_time(vid)
-            if name != CHANNEL and (not related(caption) or not 0 <= ts-at <= 48*HOUR):
-                continue
-            stats["cards"] += 1
-            row = rows.setdefault(vid, dict(id=vid, handle=name, at=at, checked=ts, text=caption))
-            if cover.startswith("https://"):
-                row["cover"] = cover
-            if caption and not row.get("text"):
-                row["text"] = caption
-            if views is not None:
-                row.update(views=views, views_at=ts, rounded=True)
-        for obj in objects(dom):
-            if tag and ("challengeInfo" in obj or "challenge" in obj):
-                tags.setdefault(tag, {}).update(hashtag(obj, tag, ts))
-            if "desc" in obj and "author" in obj:
-                vid = str(obj.get("id"))
-                v = clip(obj, ts)
-                if target == vid and vid in rows:
-                    st = obj.get("statsV2") or obj.get("stats") or {}
-                    if number(st.get("diggCount")) is not None:
-                        v = dict(id=vid, at=number(obj.get("createTime")) or social.tt_video_time(vid),
-                                 handle=rows[vid]["handle"], checked=ts, text=(obj.get("desc") or "")[:2000],
-                                 likes=number(st.get("diggCount")), comments=number(st.get("commentCount")),
-                                 shares=number(st.get("shareCount")), views=number(st.get("playCount")))
-                if v:
-                    media = obj.get("video") or {}
-                    v.update(duration=number(media.get("duration")), cover=media.get("cover"),
-                             saves=number((obj.get("statsV2") or obj.get("stats") or {}).get("collectCount")),
-                             rounded=True, ad=obj.get("isAd"), region=obj.get("locationCreated"))
-                    merge(rows, v)
-                    stats["details"] += 1
-            info = obj.get("musicInfo") or obj
-            if not isinstance(info, dict):
-                continue
-            music = info.get("music")
-            title = official(music, catalog)
-            if title:
-                mid = str(music["id"])
-                row = sounds.setdefault(mid, {"title": title})
-                count = number((info.get("statsV2") or info.get("stats") or {}).get("videoCount"))
-                if "musicInfo" in obj and count is not None:
-                    row.update(count=count, at=ts, rounded=False)
-                    stats["music"] += 1
-        for slug, mid in re.findall(r'href="(?:https://www.tiktok.com)?/music/([^"/?]*)-(\d{15,21})', dom):
-            links[mid] = slug
 
-    scan(page("/tag/sontungmtp", True), "sontungmtp")
-    tag = TAGS[1+turn % (len(TAGS)-1)]
-    scan(page("/tag/" + quote(tag)), tag)
-    if turn % 2 == 0:
-        scan(page("/@" + CHANNEL, True))
-    else:
-        scan(page("/search/video?q=" + quote("Sơn Tùng M-TP") + "&publish_time=1", True))
-    due = sorted((mid for mid,r in sounds.items() if ts-r.get("at",0) >= 4*HOUR),
-                 key=lambda mid: sounds[mid].get("attempt",0))
-    for mid in list(dict.fromkeys(due[:2]+list(links)))[:3]:
-        row = sounds.get(mid, {})
-        row["attempt"] = ts
-        slug = links.get(mid, row.get("slug", ""))
-        path = "/music/" + slug + "-" + mid
-        dom = page(path)
-        scan(dom)
-        if sounds.get(mid, {}).get("at") != ts:
-            dom = page(path, True)
-            scan(dom)
-        if mid in sounds:
-            row = sounds[mid]
-            row["slug"] = slug
-            visible = " ".join(social._text_tokens(dom))[:1200]
-            m = re.search(r"([\d,.]+[KMB]?)\s+(?:videos|posts)\b", visible, re.I)
-            if m and row.get("at") != ts and fold(row["title"]) in fold(visible) and "sontungmtp" in fold(visible):
-                n = social.short_count(m[1].replace(",", ""))
-                if n is not None:
-                    row.update(count=n, at=ts, rounded=m[1][-1].isalpha())
-                    stats["music"] += 1
-    def priority(v):
-        return (v.get("attempt", 0), v.get("likes") is not None, -v["at"])
-    for own, limit in [(False, 10), (True, 5)]:
-        queue = sorted((v for v in rows.values() if (v["handle"] == CHANNEL) == own
-                        and (own or ts-v["at"] <= 48*HOUR)), key=priority)
-        for v in queue[:limit]:
-            if time.monotonic() >= deadline:
+class Refresh:
+    def __init__(self, db, artist: str, ts: int, listen=()):
+        self.db, self.ts = db, ts
+        d = db.get_setting("tt_listen", {}) or {}
+        self.end = time.monotonic() + (BUDGET if d.get("version") == VERSION else FIRST_BUDGET)
+        if d.get("version") != VERSION:  # older samples held numbers copied from screenshots: only real reads stay
+            d = {"version": VERSION, "mentions": {v["id"]: {k: x for k, x in v.items() if k not in ("cover", "attempt")}
+                                                  for v in d.get("videos") or []
+                                                  if v.get("likes") is not None and v.get("handle") != "capyboiii_7"}}
+        for k in ("channel", "mentions", "tags", "sounds", "topics", "accounts"):
+            d.setdefault(k, {})
+        for sid, title in SOUNDS.items():
+            d["sounds"].setdefault(sid, {"title": title})
+        self.d, self.listen = d, [t.lstrip("#").lower() for t in listen]
+        self.songs = {fold(r["name"]): r["name"] for r in db.tracks_of(artist) if r["name"]}
+        self.songs.update({fold(t): t for t in SOUNDS.values()})
+        self.profile = (db.get_setting("social_state", {}) or {}).get("tiktok") or {}
+        self.log: Dict[str, str] = {}
+        self.refused: Counter = Counter()
+        self.asked = 0
+
+    # ---------------------------------------------------------------- helpers
+    def ask(self, part: str, fetch: Callable, *args):
+        """One request to a part of TikTok ("feed", "embed" or "page"), a pause after the one before. A part that
+        refuses rests: an hour, then twice as long each time, a day at most."""
+        rests = self.d.setdefault("rests", {})
+        if self.ts < rests.get(part, {}).get("until", 0):
+            raise Resting("nghỉ tới %s" % time.strftime("%H:%M", time.gmtime(rests[part]["until"] + 7 * HOUR)))
+        if self.asked:
+            time.sleep(PAUSE)
+        self.asked += 1
+        try:
+            answer = fetch(*args)
+        except social.SocialError as e:
+            self.refused[part] += 1
+            if isinstance(e, social.Blocked) or self.refused[part] >= REFUSALS:
+                n = rests.get(part, {}).get("n", 0)
+                rests[part] = {"n": n + 1, "until": self.ts + min(HOUR * 2 ** n, DAY), "why": str(e)[:100]}
+            raise
+        self.refused[part] = 0
+        rests.pop(part, None)
+        return answer
+
+    def each(self, name: str, items: List, read: Callable) -> int:
+        """read(item) for each; stops when time is up or that part of TikTok has to rest."""
+        done, error = 0, None
+        for item in items:
+            if time.monotonic() > self.end:
                 break
-            v["attempt"] = ts
-            path = "/@" + v["handle"] + "/video/" + v["id"]
-            dom = page(path)
-            if not dom or "__UNIVERSAL_DATA_FOR_REHYDRATION__" not in dom:
-                dom = page(path, True)
-            scan(dom, target=v["id"])
-            # TikTok oEmbed exposes public poster URLs even when no stats are returned.
-            if not v.get("cover") and time.monotonic() < deadline:
-                try:
-                    meta = json.loads(page("/oembed?url=" + quote(ROOT + path, safe="")))
-                    if str(meta.get("thumbnail_url", "")).startswith("https://"):
-                        v["cover"] = meta["thumbnail_url"]
-                        if not v.get("text"):
-                            v["text"] = (meta.get("title") or "")[:2000]
-                except (ValueError, AttributeError):
-                    pass
-    db.set_setting("tt_listen", dict(version=2, checked=ts, turn=turn+1, next=ts+(1800 if any(stats.values()) else HOUR),
-                                     scan=stats, tags=tags, sounds=sounds, videos=list(rows.values())))
+            try:
+                read(item)
+                done += 1
+            except social.SocialError as e:
+                error = str(e)
+            except Resting as e:
+                error = "%s, %s" % (error, e) if error else str(e)
+                break
+        self.log[name] = "%d/%d%s" % (done, len(items), " (%s)" % error if error else "")
+        return done
+
+    def oldest(self, rows: Dict[str, Dict], names, most: int) -> List[str]:
+        """The ones to read now: never read first (all of them), then those last read over 6 hours ago."""
+        new = [n for n in names if not (rows.get(n) or {}).get("tried")]
+        due = sorted((n for n in names if n not in new and self.ts - rows[n]["tried"] >= STALE),
+                     key=lambda n: rows[n]["tried"])
+        return new + due[:max(0, most - len(new))]
+
+    def sound(self, music: Optional[Dict]) -> Optional[str]:
+        title = official(music, self.songs)
+        if title:
+            self.d["sounds"].setdefault(str(music["id"]), {"title": title})
+        return title
+
+    def item(self, it: Dict, rows: Dict[str, Dict], handle: Optional[str] = None) -> Optional[Dict]:
+        """TikTok's record of a video → the stored row."""
+        p = social.tiktok_post(it)
+        if not p:
+            return None
+        author = it.get("author") if isinstance(it.get("author"), dict) else {}
+        row = rows.setdefault(p["id"], {})
+        row.update({k: v for k, v in p.items() if v is not None}, handle=handle or author.get("uniqueId"),
+                   checked=self.ts, tried=self.ts, song=self.sound(it.get("music")))
+        video = it.get("video") or {}
+        store_cover(self.db, row, (video.get("zoomCover") or {}).get("480") or video.get("cover"))
+        return row
+
+    # ------------------------------------------------------------------ parts
+    def channel(self) -> None:
+        handle, sec = self.profile.get("handle"), self.profile.get("sec_uid")
+        if not sec:
+            self.log["channel"] = "chưa có hồ sơ"
+            return
+        full = self.ts - self.d.get("full_at", 0) >= FEED_FULL
+        cursor, seen = self.ts * 1000, set()
+        try:
+            for _ in range(40 if full else 1):
+                items, more = self.ask("feed", social.tiktok_feed, sec, cursor)
+                for it in items:
+                    row = self.item(it, self.d["channel"], handle)
+                    if row:
+                        seen.add(row["id"])
+                        row.pop("only_vn", None)
+                        for k in ("views", "likes", "comments"):
+                            self.db.record_bucketed("tt:v:" + row["id"], k, row.get(k), self.ts,
+                                                    3 * HOUR if self.ts - row["at"] < 30 * DAY else 12 * HOUR)
+                if not full or not more or time.monotonic() > self.end:
+                    break
+                older = min([int(it["createTime"]) * 1000 for it in items if it.get("createTime")] or [cursor])
+                cursor = older if older < cursor else cursor - 7 * 86400000
+            else:
+                more = False
+            if full and not more and seen:
+                self.d["full_at"] = self.ts
+                self.locked(handle)
+                # Not in a complete read any more: deleted or made private.
+                self.d["channel"] = {k: v for k, v in self.d["channel"].items() if k in seen or v.get("only_vn")
+                                     or self.ts - v.get("checked", 0) < 2 * FEED_FULL}
+            self.latest(seen)
+            self.log["channel"] = "%d video%s" % (len(seen), " (cả kênh)" if full else "")
+        except (social.SocialError, Resting) as e:
+            self.log["channel"] = "%d video (%s)" % (len(seen), e)
+
+    def latest(self, seen) -> None:
+        """The Social tab's latest videos come from the same reading: TikTok isn't asked twice."""
+        state = self.db.get_setting("social_state", {}) or {}
+        rows = sorted((self.d["channel"][v] for v in seen), key=lambda r: -r["at"])[:5]
+        if rows and state.get("tiktok"):
+            keep = ("id", "at", "text", "likes", "comments", "shares", "views", "saves", "rounded")
+            state["tiktok"].update(latest=[dict({k: r.get(k) for k in keep}, text=r["text"][:280]) for r in rows],
+                                   posts_at=self.ts, posts_error=None)
+            self.db.set_setting("social_state", state)
+        self.d["posts"] = self.profile.get("posts")
+
+    def locked(self, handle: str) -> None:
+        if self.ts - self.d.get("locked_at", 0) < DAY:
+            return
+        self.d["locked_at"] = self.ts
+
+        def read(vid):
+            it = self.ask("page", fetch_video, handle, vid)
+            if it:
+                self.d["channel"].pop(vid, None)
+                self.item(it, self.d["channel"], handle)
+            else:
+                self.d["channel"][vid] = {"id": vid, "handle": handle, "at": social.tt_video_time(vid), "only_vn": True}
+        self.each("locked", [v for v in VIETNAM_ONLY if self.d["channel"].get(v, {}).get("views") is None], read)
+
+    def tag(self, name: str, rows: Dict[str, Dict]) -> List[Dict]:
+        row = rows.setdefault(name, {})
+        try:
+            d = self.ask("embed", fetch_embed, "/embed/tag/" + quote(name))
+        finally:
+            row["last_try"] = self.ts
+        row["tried"] = self.ts
+        videos, views = social._int(d["info"].get("videoCount")), social._int(d["info"].get("viewCount"))
+        if videos is not None and views is not None:
+            row.update(videos=videos, views=views, at=self.ts)
+            self.db.record_bucketed("tt:tag:" + name, "videos", videos, self.ts, 3 * HOUR)
+            self.db.record_bucketed("tt:tag:" + name, "views", views, self.ts, 3 * HOUR)
+        return d["videos"]
+
+    def read_sound(self, sid: str) -> None:
+        row = self.d["sounds"][sid]
+        d = self.ask("embed", fetch_embed, "/embed/music/" + sid)
+        row["tried"] = self.ts
+        count = social._int(d["info"].get("videoCount"))
+        if count is not None:
+            row.update(count=count, at=self.ts)
+            self.db.record_bucketed("tt:sound:" + sid, "videos", count, self.ts, 3 * HOUR)
+
+    def found(self, videos: List[Dict]) -> None:
+        """Posts listed under a hashtag: keep the recent ones about him, their counts come from their own page."""
+        for v in videos:
+            vid, handle, text = str(v.get("id")), v.get("authorUniqueId"), v.get("desc") or ""
+            at = social.tt_video_time(vid)
+            if handle and handle != self.profile.get("handle") and at and 0 <= self.ts - at <= WINDOW and related(text):
+                self.d["mentions"].setdefault(vid, {"id": vid, "handle": handle, "at": at, "text": text[:2000]})
+
+    def mention(self, it: Optional[Dict]) -> None:
+        if not it or not related(it.get("desc") or ""):
+            return
+        at = social._int(it.get("createTime"))
+        if not at or not 0 <= self.ts - at <= KEEP:
+            return
+        row = self.item(it, self.d["mentions"])
+        author = it.get("author") if isinstance(it.get("author"), dict) else {}
+        if row and author.get("secUid") and author.get("uniqueId") != self.profile.get("handle"):
+            account = self.d["accounts"].setdefault(author["uniqueId"], {"sec": author["secUid"]})
+            account["at"] = max(at, account.get("at", 0))
+
+    def listening(self) -> None:
+        m, acc, topics = self.d["mentions"], self.d["accounts"], self.d["topics"]
+        recent = [r for r in m.values() if self.ts - r["at"] <= KEEP]
+        wanted = topic_tags(recent, self.listen)
+        for t in [t for t in topics if t not in wanted]:
+            del topics[t]
+        wanted.sort(key=lambda t: topics.get(t, {}).get("tried", 0))
+        if self.each("topics", wanted[:TOPICS_RUN], lambda t: self.found(self.tag(t, topics))):
+            self.d["listened"] = self.ts  # not when time was up: the next refresh does it
+
+        def account(name):
+            acc[name]["tried"] = self.ts
+            for it in self.ask("feed", social.tiktok_feed, acc[name]["sec"], self.ts * 1000)[0]:
+                self.mention(it)
+        self.each("accounts", sorted(acc, key=lambda a: acc[a].get("tried", 0))[:ACCOUNTS_RUN], account)
+
+        def detail(vid):
+            m[vid]["tried"] = self.ts
+            it = self.ask("page", fetch_video, m[vid]["handle"], vid)
+            if it:
+                self.mention(it)
+            elif m[vid].get("views") is None:
+                del m[vid]  # deleted, private or closed to this country before it was ever read
+        due = sorted((v for v, r in m.items() if r.get("checked") != self.ts and self.ts - r["at"] <= WINDOW),
+                     key=lambda v: (m[v].get("tried", 0), -m[v]["at"]))
+        self.each("details", due[:DETAILS_RUN], detail)
+
+    def run(self) -> None:
+        d = self.d
+        try:
+            self.channel()
+            self.each("tags", self.oldest(d["tags"], TAGS, TAGS_RUN), lambda t: self.found(self.tag(t, d["tags"])))
+            self.each("sounds", self.oldest(d["sounds"], list(d["sounds"]), SOUNDS_RUN), self.read_sound)
+            if self.ts - d.get("listened", 0) >= LISTEN_EVERY - 120:
+                self.listening()
+        finally:
+            gone = [v for v, r in d["mentions"].items() if self.ts - r["at"] > KEEP]
+            for v in gone:
+                del d["mentions"][v]
+            d["accounts"] = dict(sorted(d["accounts"].items(), key=lambda x: -x[1].get("at", 0))[:60])
+            self.db.keep_pictures("tt:", ["tt:" + v for v in list(d["mentions"]) + list(d["channel"])])
+            self.db.x("DELETE FROM series WHERE entity LIKE 'tt:v:%' AND ts<?", (self.ts - 60 * DAY,))
+            d.update(checked=self.ts, next=self.ts + EVERY - 120, log=self.log)
+            self.db.set_setting("tt_listen", d)
+            print("tiktok: %d lượt đọc · " % self.asked + " · ".join("%s %s" % x for x in self.log.items()), flush=True)
 
 
-def snapshot(db, artist, ts):
-    d = db.get_setting("tt_listen", {})
-    tracks = db.tracks_of(artist)
-    songs = list(dict.fromkeys(["SUPERCAR"] + [r["name"] for r in tracks if r["name"]]))
-    rows = initial(ts) if not d.get("version") else {}
-    rows.update({v["id"]: v for v in d.get("videos", [])})
-    return dict(checked=d.get("checked"), scan=d.get("scan"), tags={t: d.get("tags", {}).get(t, {}) for t in TAGS},
-                sounds=d.get("sounds", {}), songs=songs, covers={r["name"]:r.get("cover") for r in tracks},
-                channel=[v for v in rows.values() if v["handle"] == CHANNEL],
-                videos=[v for v in rows.values() if v["handle"] != CHANNEL and 0 <= ts-v["at"] <= 96*HOUR])
+def refresh(db, artist: str, ts: int, listen=(), force: bool = False) -> None:
+    old = db.get_setting("tt_listen", {}) or {}
+    profile = (db.get_setting("social_state", {}) or {}).get("tiktok") or {}
+    if ts < (profile.get("rest") or {}).get("until", 0):
+        return  # TikTok told the Social tab "too many requests": nothing is asked until that rest is over
+    new_video = (profile.get("posts") or 0) > (old.get("posts") or 0) > 0
+    if not force and not new_video and old.get("version") == VERSION and ts < old.get("next", 0):
+        return
+    Refresh(db, artist, ts, listen).run()
+
+
+def snapshot(db, artist: str, ts: int) -> Dict:
+    """What the TikTok tab shows."""
+    from .analytics import gain_24h
+    d = db.get_setting("tt_listen", {}) or {}
+    if d.get("version") != VERSION:
+        d = {}
+    covers = {fold(r["name"]): r.get("cover") for r in db.tracks_of(artist)}
+
+    def gain(entity, metric):
+        value, span = gain_24h(db.points(entity, metric))
+        return {"gain": value, "span": span} if value is not None else None
+
+    def tag(name, r):
+        return {"name": name, "videos": r.get("videos"), "views": r.get("views"), "at": r.get("at"),
+                "gain_videos": gain("tt:tag:" + name, "videos"), "gain_views": gain("tt:tag:" + name, "views")}
+
+    channel = d.get("channel") or {}
+    series = {k: db.points_many(["tt:v:" + v for v in channel], k) for k in ("views", "likes", "comments")}
+
+    def video(r):
+        out = {k: v for k, v in r.items() if k != "tried"}
+        for k, points in series.items():
+            value, span = gain_24h(points.get("tt:v:" + r["id"], []))
+            if value is not None:
+                out.setdefault("gain", {})[k] = value
+                out["span"] = span
+        if r.get("cover"):
+            out["cover"] = "data/tt/%s.jpg" % r["id"]
+        return out
+
+    def sound(sid, r):
+        title = r["title"]
+        cover = covers.get(fold(title)) or covers.get(fold(re.sub(r"\s*(\(.*| - .*)$", "", title)))
+        return {"id": sid, "title": title, "cover": cover, "count": r.get("count"), "at": r.get("at"),
+                "gain": gain("tt:sound:" + sid, "videos")}
+
+    return {"checked": d.get("checked"), "full_at": d.get("full_at"),
+            "tags": [tag(t, (d.get("tags") or {}).get(t) or {}) for t in TAGS],
+            "topics": [tag(t, r) for t, r in (d.get("topics") or {}).items() if r.get("videos") is not None],
+            "sounds": [sound(s, r) for s, r in (d.get("sounds") or {}).items()],
+            "songs": list(dict.fromkeys(r["name"] for r in db.tracks_of(artist) if r["name"])),
+            "channel": [video(v) for v in channel.values()],
+            "videos": [video(v) for v in (d.get("mentions") or {}).values() if 0 <= ts - v["at"] <= KEEP]}

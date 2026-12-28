@@ -35,6 +35,9 @@
     "x": "https://x.com/sontungmtp777",
     "threads": "https://www.threads.com/@sontungmtp"
   },
+  "tiktok": {
+    "listen": ["yfesthanoi", "viettelyfest2026", "yfest2026"]
+  },
   "songs": [],
   "unpin_songs": [],
   "rivals": [],

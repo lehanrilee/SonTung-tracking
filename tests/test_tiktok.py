@@ -1,67 +1,116 @@
 import json
+import os
+import tempfile
 import unittest
-from unittest.mock import Mock, patch
-from tracker import tiktok as tt
+from unittest import mock
+
+from tracker import social, tiktok as tt
+from tracker.db import DB
+
+ARTIST = "5dfZ5uSmzR7VQK0udbAVpf"
 
 
-class TikTok(unittest.TestCase):
+def video(vid, at, text="", handle="capyboiii_7", views=1000, **kw):
+    return dict({"id": str(vid), "createTime": at, "desc": text, "author": {"uniqueId": handle, "secUid": "S" + handle},
+                 "statsV2": {"diggCount": "50", "commentCount": "2", "shareCount": "3", "playCount": str(views),
+                             "collectCount": "4"},
+                 "video": {"duration": 15, "zoomCover": {"480": "https://img/%s" % vid}}}, **kw)
+
+
+def embed(info, videos=()):
+    return '<script id="__FRONTITY_CONNECT_STATE__" type="application/json">%s</script>' % json.dumps(
+        {"source": {"data": {"/embed/x": {"embedInfo": info, "videoList": list(videos)}}}})
+
+
+class TikTokTest(unittest.TestCase):
     def setUp(self):
-        self.ts = 1798000000
-        self.item = dict(id=str(self.ts << 32), author={"uniqueId": "sky"}, desc="#sơntùngmtp",
-                         statsV2=dict(diggCount="50", commentCount="2", shareCount="3", playCount="600"))
-        self.music = dict(id="7712345678901234567", authorName="Son Tung M-TP", original=False, title="Supercar")
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.db = DB(os.path.join(self.dir.name, "t.db"))
+        self.ts = 1_798_000_000
+        self.db.upsert_track("s1", name="SUPERCAR", cover="c.jpg", playcount=1)
+        self.db.link_track(ARTIST, "s1", "solo")
+        self.db.set_setting("social_state", {"tiktok": {"handle": "capyboiii_7", "sec_uid": "OWN", "posts": 3}})
+        self.own = [video(1, self.ts - 100, isAd=True), video(2, self.ts - 90 * tt.DAY)]
+        self.fan = video((self.ts - 3600) << 32, self.ts - 3600, "Sơn Tùng M-TP #yfesthanoi", "fan", 700)
+        self.asked = []
 
-    def test_filter(self):
-        self.assertEqual(tt.clip(self.item, self.ts+48*3600)["likes"], 50)
-        self.assertIsNone(tt.clip(self.item, self.ts+48*3600+1))
-        self.assertIsNone(tt.clip(dict(self.item, desc="#mtp"), self.ts))
-        self.assertIsNone(tt.clip(dict(self.item, statsV2={}), self.ts))
+    def run_once(self, ts, feed=None, get=None, pictures=b"\xff\xd8x"):
+        def tiktok_feed(sec, cursor):
+            self.asked.append("feed:" + sec)
+            return (self.own, False) if sec == "OWN" else ([self.fan], False)
 
-    def test_credit(self):
-        catalog = {"supercar": "SUPERCAR"}
-        self.assertEqual(tt.official(self.music, catalog), "SUPERCAR")
-        for m in [dict(original=True), dict(authorName="fan"), dict(title="Supercar remix")]:
-            self.assertIsNone(tt.official(dict(self.music, **m), catalog))
+        def http_get(url, headers=None, timeout=0):
+            self.asked.append(url)
+            if "/embed/music/" in url:
+                return 200, embed({"videoCount": 8512})
+            if "/embed/tag/" in url:
+                return 200, embed({"videoCount": 10, "viewCount": 99}, [
+                    {"id": self.fan["id"], "authorUniqueId": "fan", "desc": self.fan["desc"]}])
+            item = self.fan if "@fan" in url else None
+            return 200, '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">%s</script>' % json.dumps(
+                {"__DEFAULT_SCOPE__": {"webapp.video-detail": {"itemInfo": {"itemStruct": item}}}})
+        with mock.patch.object(social, "tiktok_feed", side_effect=feed or tiktok_feed), \
+                mock.patch.object(social, "http_get", side_effect=get or http_get), \
+                mock.patch.object(social, "http_bytes", return_value=pictures), \
+                mock.patch.object(tt.time, "sleep"), mock.patch("builtins.print"):
+            tt.refresh(self.db, ARTIST, ts, ["yfesthanoi"])
+        return tt.snapshot(self.db, ARTIST, ts)
 
-    @patch("tracker.tiktok.read")
-    def test_sample(self, read):
-        db = Mock()
-        db.get_setting.return_value = {}
-        db.tracks_of.return_value = []
-        data = [self.item, self.item, dict(challengeInfo=dict(challenge={"title":"sontungmtp"},
-                stats={"videoCount":32})), dict(musicInfo=dict(music=self.music, stats={"videoCount":8814}))]
-        read.return_value = '<script id="SIGI_STATE">' + json.dumps(data) + '</script>'
-        tt.refresh(db, "s", self.ts)
-        db.get_setting.return_value = db.set_setting.call_args.args[1]
-        read.return_value = ""
-        tt.refresh(db, "s", self.ts+97*3600)
-        snap = tt.snapshot(db, "s", self.ts)
-        self.assertEqual(len(snap["videos"]), 1)
-        self.assertNotIn("viewCount", snap["tags"]["sontungmtp"])
-        self.assertEqual(snap["sounds"][self.music["id"]]["count"], 8814)
-        self.assertEqual(tt.snapshot(db, "s", self.ts+97*3600)["videos"], [])
-        self.assertEqual(db.set_setting.call_args.args[1]["sounds"][self.music["id"]]["at"], self.ts)
+    def test_whole_refresh(self):
+        d = self.run_once(self.ts)
+        own = {v["id"]: v for v in d["channel"]}
+        self.assertEqual((own["1"]["views"], own["1"]["ad"], own["1"]["cover"]), (1000, True, "data/tt/1.jpg"))
+        self.assertEqual(sum(bool(v.get("only_vn")) for v in d["channel"]), len(tt.VIETNAM_ONLY))
+        self.assertEqual([(v["handle"], v["views"]) for v in d["videos"]], [("fan", 700)])
+        self.assertEqual({(t["videos"], t["views"]) for t in d["tags"]}, {(10, 99)})
+        supercar = next(s for s in d["sounds"] if s["title"] == "SUPERCAR")
+        self.assertEqual((supercar["count"], supercar["cover"]), (8512, "c.jpg"))
+        self.assertEqual(len(self.db.pictures("tt:")), 3)
+        latest = self.db.get_setting("social_state")["tiktok"]["latest"]  # the Social tab's list, same reading
+        self.assertEqual([p["id"] for p in latest], ["1", "2"])
 
-    def test_rendered_card_and_older_details(self):
-        dom = ('<a href="/@author/video/7724027631758249217"><img alt="#sontungmtp #yfest created by Sky" '
-               'src="https://example.org/"><strong data-e2e="video-views">12.4M</strong></a>')
-        name, vid, text, cover, views = next(tt.cards(dom))
-        self.assertEqual((name, text, views), ("author", "#sontungmtp #yfest", 12400000))
-        rows = {vid:dict(views=views,checked=110)}
-        tt.merge(rows, dict(id=vid,likes=200,views=300,checked=90))
-        self.assertEqual((rows[vid]["views"],rows[vid]["views_at"]), (views,110))
-        self.assertEqual((rows[vid]["likes"],rows[vid]["checked"]), (200,90))
+    def test_gains_and_deleted_videos(self):
+        self.run_once(self.ts)
+        self.own = [video(1, self.ts - 100, views=1500)]
+        d = self.run_once(self.ts + 7 * tt.HOUR)
+        own = {v["id"]: v for v in d["channel"] if not v.get("only_vn")}
+        self.assertEqual((own["1"]["gain"]["views"], own["1"]["span"]), (500, 7 * tt.HOUR))
+        self.assertEqual(list(own), ["1"])  # video 2 is gone from the channel
 
-    @patch("tracker.tiktok.read", return_value="")
-    def test_first_run_without_new_results(self, read):
-        db = Mock()
-        db.get_setting.return_value = {}
-        db.tracks_of.return_value = []
-        tt.refresh(db, "s", tt.OBSERVED+100)
-        db.get_setting.return_value = db.set_setting.call_args.args[1]
-        snap = tt.snapshot(db, "s", tt.OBSERVED+101)
-        self.assertTrue(snap["channel"])
-        self.assertTrue(all(v["handle"] == tt.CHANNEL for v in snap["channel"]))
-        self.assertTrue(all(v["handle"] != tt.CHANNEL for v in snap["videos"]))
-        self.assertTrue(all(v["checked"] == tt.OBSERVED for v in snap["channel"]))
-        self.assertFalse(tt.snapshot(db, "s", tt.OBSERVED+97*tt.HOUR)["videos"])
+    def test_gentle(self):
+        self.run_once(self.ts)
+        self.asked.clear()
+        self.run_once(self.ts + 900)
+        self.assertEqual(self.asked, [])  # not due yet
+        self.run_once(self.ts + 1800)
+        self.assertEqual(self.asked, ["feed:OWN"])  # only the newest page
+        self.asked.clear()
+
+        def stop(*a, **kw):
+            self.asked.append("x")
+            raise social.Blocked("429")
+        t = self.ts + 24 * tt.HOUR
+        d = self.run_once(t, stop, stop)
+        self.assertEqual(len(self.asked), 3)  # each part of the site asked once, then left alone
+        self.assertEqual(next(v for v in d["channel"] if v["id"] == "1")["views"], 1000)  # the last numbers stay
+        rests = self.db.get_setting("tt_listen")["rests"]
+        self.assertEqual({r["until"] for r in rests.values()}, {t + tt.HOUR})
+        self.run_once(t + 1800, stop, stop)
+        self.assertEqual(len(self.asked), 3)
+        self.run_once(t + 3700, stop, stop)
+        self.assertEqual(self.db.get_setting("tt_listen")["rests"]["feed"]["until"], t + 3700 + 2 * tt.HOUR)
+
+    def test_old_sample_with_copied_numbers_is_dropped(self):
+        self.db.set_setting("tt_listen", {"version": 2, "tags": {"mtp": {"videoCount": 5}},
+                                          "videos": [{"id": "9", "handle": "a", "likes": None, "at": self.ts}]})
+        d = self.run_once(self.ts, pictures=b"<html>")
+        self.assertEqual([v["handle"] for v in d["videos"]], ["fan"])
+        self.assertFalse(any(v.get("cover") for v in d["channel"]))  # not a picture: not stored
+
+    def test_official_sounds_only(self):
+        music = dict(id="7712345678901234567", authorName="Son Tung M-TP", original=False, title="Supercar")
+        songs = {"supercar": "SUPERCAR"}
+        self.assertEqual(tt.official(music, songs), "SUPERCAR")
+        for m in (dict(original=True), dict(authorName="fan"), dict(title="Supercar remix")):
+            self.assertIsNone(tt.official(dict(music, **m), songs))

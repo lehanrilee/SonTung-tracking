@@ -227,6 +227,11 @@ def export_site(app: App, out: str, private_key: Optional[str] = None, goatcount
     dump("youtube.json", youtube)
     dump("newsong.json", app.new_song({}, {}))
     dump("tiktok.json", app.tiktok({}, {}))
+    for p in app.db.pictures("tt:"):
+        path = os.path.join(out, "data", "tt", "%s.jpg" % p["id"][3:])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(p["data"])
     dump("social.json", app.social({}, {}))
     for v in youtube["videos"]:
         detail = app.youtube_video({}, {}, v["id"])

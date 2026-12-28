@@ -1967,7 +1967,7 @@ function soPosts(n) {
 function soNotes(n) {
   const notes = [];
   if (n.key === "facebook") notes.push("Facebook làm tròn số của các bài cũ hơn (VD 71,4K) — hiện kèm dấu ≈; bài mới nhất có số chính xác.", "Ngày đăng là gần đúng: Facebook chỉ hiện “2 ngày trước”.", "Danh sách bài cập nhật mỗi 30 phút; bài mới hiện ngay ở lần cập nhật kế tiếp (~15 phút).");
-  if (n.key === "tiktok") notes.push("Lượt xem, lượt thích, chia sẻ: TikTok làm tròn (VD 154,3K) — hiện kèm dấu ≈. Bình luận và lượt lưu là số chính xác.", "Danh sách video cập nhật mỗi 2 giờ; tổng tương tác = lượt thích + bình luận + chia sẻ.");
+  if (n.key === "tiktok") notes.push("Lượt xem, lượt thích, chia sẻ: TikTok làm tròn (VD 154,3K) — hiện kèm dấu ≈. Bình luận và lượt lưu là số chính xác.", "Danh sách video cập nhật mỗi 30 phút; tổng tương tác = lượt thích + bình luận + chia sẻ.");
   if (n.key === "instagram") notes.push(n.source === "embed" ? "Chưa đọc được bằng tài khoản đăng nhập: follower là số Instagram làm tròn." : "Số chính xác, cập nhật ~15 phút/lần; tổng tương tác = lượt thích + bình luận.", "Collab: bài đăng chung với tài khoản khác, có hiện trên trang của Sơn Tùng. Ghim: bài được ghim đầu trang.");
   if (n.key === "threads") notes.push(`Số chính xác, cập nhật ~15 phút/lần${n.latest.length && n.latest.length < 5 ? `; Threads chỉ hiện ${n.latest.length} bài gần nhất cho người xem chưa đăng nhập` : ""}.`, "Tổng tương tác = lượt thích + trả lời + đăng lại + trích dẫn + chia sẻ.");
   if (n.key === "x") notes.push("Số chính xác; danh sách bài cập nhật mỗi 30 phút (không tính bài đăng lại và bài trả lời).", "Tổng tương tác = lượt thích + đăng lại + trả lời + trích dẫn. Lượt lưu và lượt xem không tính vào ER.");
@@ -2058,7 +2058,7 @@ async function pageSocial() {
         "Ngưỡng dành cho tài khoản lớn, hàng trăm nghìn tới hàng triệu follower (tài khoản càng lớn, ER bình thường càng thấp)",
         ...Object.keys(ER_SCALE).map(erScale),
       ]],
-      "5 bài gần nhất: tính theo thời gian đăng (bài ghim cũ hơn không tính). Bài mới: Facebook, TikTok, Instagram, Threads hiện ở lần cập nhật kế tiếp (~15 phút); X mỗi 30 phút. Số của từng bài: Facebook, X mỗi 30 phút; TikTok mỗi 2 giờ; Instagram, Threads ~15 phút/lần.",
+      "5 bài gần nhất: tính theo thời gian đăng (bài ghim cũ hơn không tính). Bài mới: Facebook, TikTok, Instagram, Threads hiện ở lần cập nhật kế tiếp (~15 phút); X mỗi 30 phút. Số của từng bài: Facebook, X, TikTok mỗi 30 phút; Instagram, Threads ~15 phút/lần.",
       "<b>≈</b>: số đã được nền tảng làm tròn. <b>N/A</b>: chưa có số liệu.",
     ])}
   </section>`;
@@ -2293,232 +2293,167 @@ function afterRecords() {
 }
 
 /* ============================================================= TikTok */
-let ttHours = 24;
-const ttRoot = "https://www.tiktok.com";
-const ttSearch = q => ttRoot + "/search?q=" + encodeURIComponent(q);
-const ttLink = (url, label) => `<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${esc(label)} ↗</a>`;
-const ttScore = v => v.likes + v.comments + v.shares;
-function ttTone(text) {
-  const s = " " + text.toLowerCase().replace(/[^\p{L}\d]+/gu, " ") + " ";
-  if (/ (không|chẳng|chưa|đâu có|chả) /.test(s)) return ["Chưa rõ", "faint"];
-  const pos = / (yêu|đỉnh|đỉnh cao|hay quá|mê|tuyệt vời|xuất sắc|tự hào|quá hay|xịn|love) /.test(s);
-  const neg = / (ghét|tệ|thất vọng|dở|chán|đạo nhạc|phẫn nộ|tẩy chay|hate) /.test(s);
-  if (pos && neg) return ["Chưa rõ", "faint"];
-  if (pos) return ["Tích cực", "up"];
-  if (neg) return ["Tiêu cực", "down"];
-  return / (phát hành|ra mắt|lịch diễn|công bố|diễn ra|thông báo) /.test(s) ? ["Trung lập", ""] : ["Chưa rõ", "faint"];
-}
-function ttPhrases(videos) {
-  const counts = new Map();
-  for (const v of videos) {
-    const seen = new Set();
-    const text = v.text.toLowerCase().replace(/https?:\/\/\S+|@[\w.]+|s[oơ]n\s*t[uù]ng(?:\s*m[- ]?tp)?|\bm-?tp\b|#(?:fyp\w*|xuhuong\w*|viral|tiktok)\b/gu, "|");
-    for (const m of text.matchAll(/#[\p{L}\d_]+|[\p{L}\d]+(?: +[\p{L}\d]+)+/gu)) {
-      const words = m[0].split(/ +/);
-      if (m[0].startsWith("#")) seen.add(m[0]);
-      for (let i = 1; i < words.length; i++) {
-        if (![words[i-1], words[i]].some(w => /^(và|là|đã|của|có|cho|thì|mà|ở|các|với|một|này|được|những|cũng|trong)$/.test(w)))
-          seen.add(words[i-1] + " " + words[i]);
-      }
-    }
-    for (const p of seen) counts.set(p, (counts.get(p) || 0) + 1);
-  }
-  return [...counts].filter(([,n]) => n > 1).sort((a,b) => b[1]-a[1]).slice(0,10);
-}
-function ttTable(labels, rows) {
-  return `<div class="table-wrap"><table><thead><tr>${labels.map((l,i) => `<th class="${i ? "r" : ""}">${l}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map(row => `<tr>${row.map((c,i) => `<td class="${i ? "r num" : ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-}
-// Owner-provided reference captures. No capture timestamp, never treat as a fresh scan.
-const ttTagRef = {
-  "sontungmtp":[929200,23100000000],"sơntùngmtp":[134000,1300000000],"mtp":[313800,5900000000],
-  "sontùngmtp":[18400,113200000],"sontungmtp💙":[4400,42100000],"sontung_mtp":[5600,60500000],
-  "son_tung_mtp":[955,4000000],"skysontungmtp":[7300,165200000],"sontungm_tp":[107,694300],
-  "sontungmtp🖤":[145,493900],"sontungmtp💗":[363,310700],"sontungmtp_winmtp_skymtp":[269,5800000],
-  "sontungmtpsky":[22700,284200000],"mtpperformance":[404,4700000],"sơn_tùng_mtp":[3900,114100000],
-  "mtpmusic":[102,6100000],"mtptalent":[3700,272200000]
+const TT_ROOT = "https://www.tiktok.com", TT_OWN = "capyboiii_7";
+const TT_ICON = {
+  works: "M4 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm12 5 5-3v10l-5-3", accounts: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 8c0-4 4-6 8-6s8 2 8 6",
+  views: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", likes: "M12 20S3 14.5 3 8.8A4.8 4.8 0 0 1 12 6.500a4.8 4.8 0 0 1 9 2.300C21 14.5 12 20 12 20Z",
+  comments: "M12 4c5 0 9 3.2 9 7.500S17 19 12 19c-1 0-2-.1-3-.4L4 21l1-4c-1.3-1.4-2-3.3-2-5.500C3 7.2 7 4 12 4Z", shares: "M13 5l8 7-8 7v-4c-5 0-8 1.5-10 4 .5-5 4-9 10-10V5Z", saves: "M6 3h12v18l-6-5-6 5V3Z",
 };
-const ttUsers = {"Âm Thầm Bên Em":75000,"MAKING MY WAY":122000,"Đừng Làm Trái Tim Anh Đau":160100,
-  "Nắng Ấm Xa Dần":6400,"Hãy Trao Cho Anh":127200,"Nơi Này Có Anh":28900,"Chạy Ngay Đi":14000,
-  "Chúng Ta Của Tương Lai":113000,"Chạy Ngay Đi - Onionn Remix":8500,"Em Của Ngày Hôm Qua":28200,
-  "Chúng Ta Không Thuộc Về Nhau":13200};
-const ttFields = {views:"Lượt xem", likes:"Thích", comments:"Bình luận", shares:"Chia sẻ", saves:"Lưu"};
-const ttOwn = "capyboiii_7";
-let ttSort = "views", ttTopic = "", ttLimit = 15, ttExcludeAds = false;
-const ttValid = v => [v.likes,v.comments,v.shares].every(isNum);
-const ttUrl = v => ttRoot + "/@" + encodeURIComponent(v.handle) + "/video/" + encodeURIComponent(v.id);
-const ttTime = ts => ts ? fmtDT(ts) : "Chưa có giờ đọc";
-const ttFold = s => s.normalize("NFD").toLowerCase().replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/[^a-z0-9]/g,"");
-function ttTopics(v, songs) {
-  const text = (v.text || "").toLowerCase(), key = ttFold(text);
-  const out = new Set();
-  if (key.includes("yfest")) {
-    out.add("Y-Fest");
-    if (key.includes("hanoi")) out.add("Y-Fest Hà Nội");
-  }
-  for (const song of songs) {
-    const term = ttFold(song);
-    if (term.length >= 7 && key.includes(term)) out.add(song);
-  }
-  for (const tag of text.match(/#[\p{L}\d_]+/gu) || []) {
-    const token = ttFold(tag);
-    if (!token.includes("yfest") && !/^(sontung|mtp|xuhuong|fyp|viral|tiktok|xh$)/.test(token)
-        && ![...out].some(x => ttFold(x) === token)) out.add(tag);
+const ttIcon = (k) => `<svg class="tt-ico tt-${k}" viewBox="0 0 24 24" aria-hidden="true"><path d="${TT_ICON[k]}"/></svg>`;
+const TT_FIELDS = { views: "Lượt xem", likes: "Lượt thích", comments: "Bình luận", shares: "Chia sẻ", saves: "Lượt lưu" };
+const TT_SORT = { at: "Mới nhất", gain: "Tăng view 24 giờ", ...TT_FIELDS };
+const TT_PAGE = 24;
+let ttHours = 24, ttTopic = "", ttSort = "at", ttLimit = TT_PAGE, ttAds = false;
+const ttUrl = (v) => `${TT_ROOT}/@${encodeURIComponent(v.handle)}/video/${encodeURIComponent(v.id)}`;
+const ttTagUrl = (name) => `${TT_ROOT}/tag/${encodeURIComponent(name)}`;
+const ttLink = (url, label) => `<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${label}</a>`;
+const ttTime = (v) => (isNum(v.duration) ? `${pad(Math.floor(v.duration / 60))}:${pad(v.duration % 60)}` : "");
+const ttInter = (v) => (v.likes || 0) + (v.comments || 0) + (v.shares || 0);
+const ttFold = (s) => s.normalize("NFD").toLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/[^a-z0-9]/g, "");
+// TikTok rounds views, likes and shares; comments and saves are exact.
+const ttApprox = (v, k) => k !== "comments" && k !== "saves" && isApprox(v[k], v.rounded);
+const ttNum = (v, k) => (isNum(v[k]) ? `${ttApprox(v, k) ? "≈ " : ""}${fmt(v[k])}` : NA);
+const ttGain = (n, approx = false) => (isNum(n) && n !== 0 ? `<span class="${n > 0 ? "up" : "down"}">${approx ? "≈ " : ""}${signed(n)}</span>` : "");
+const ttSum = (rows, k) => rows.reduce((n, v) => n + (v[k] || 0), 0);
+
+function ttTotals(rows, extra = "") {
+  const cell = (k, label, value) => `<div>${ttIcon(k)}<span><small>${label}</small><b class="num">${value}</b></span></div>`;
+  return `<div class="tt-totals">${cell("works", "Số video", fmt(rows.length))}${extra}${Object.entries(TT_FIELDS).map(([k, label]) =>
+    cell(k, label, rows.length ? `${rows.some((v) => ttApprox(v, k)) ? "≈ " : ""}${fmt(ttSum(rows, k))}` : NA)).join("")}</div>`;
+}
+function ttPoster(v, inside) {
+  return `<span class="tt-poster">${v.cover ? `<img src="${esc(v.cover)}" alt="" loading="lazy">` : ""}${inside}</span>`;
+}
+function ttCard(v, { who = false, rank = 0 } = {}) {
+  const g = v.gain || {};
+  const gains = [["views", "view"], ["likes", "thích"], ["comments", "bình luận"]].filter(([k]) => g[k] > 0)
+    .map(([k, label]) => `${ttGain(g[k], ttApprox(v, k))} ${label}`);
+  return `<a class="tt-clip" href="${esc(ttUrl(v))}" target="_blank" rel="noopener noreferrer" title="${esc(v.text || "")}">
+    ${ttPoster(v, `${v.ad ? `<i class="tt-ad">AD</i>` : ""}${rank ? `<i class="tt-rank">#${rank}</i>` : ""}<i class="tt-pill l">${fmtDate(v.at)}</i>${ttTime(v) ? `<i class="tt-pill r">${ttTime(v)}</i>` : ""}`)}
+    <span class="tt-body">${who ? `<b class="tt-who">@${esc(v.handle)}</b>` : ""}<span class="tt-line">${esc(v.text || "Không có mô tả")}</span>
+      <span class="tt-stats">${Object.entries(TT_FIELDS).map(([k, label]) => `<span title="${label}">${ttIcon(k)}<span class="num">${ttNum(v, k)}</span></span>`).join("")}</span>
+      ${gains.length ? `<small class="tt-gain">${gains.join(" · ")} <em>${v.span >= 86000 ? "trong 24 giờ" : `sau ${spanVi(v.span)}`}</em></small>` : ""}
+      <small class="faint">${fmtDT(v.checked)}</small></span></a>`;
+}
+function ttBest(rows) {
+  const list = ttAds ? rows : rows.filter((v) => !v.ad);
+  const row = (ico, html) => `<span>${ico}<b class="num">${html}</b></span>`;
+  return `<div class="tt-bar"><h3 class="h3">Video nổi bật nhất</h3>
+      <label class="tt-switch"><input type="checkbox" id="ttAds" ${ttAds ? "checked" : ""}><i></i>Gồm video quảng cáo</label></div>
+    <div class="tt-best">${[["views", "Nhiều lượt xem nhất"], ["likes", "Nhiều lượt thích nhất"], ["comments", "Nhiều bình luận nhất"], ["shares", "Nhiều chia sẻ nhất"]].map(([k, label]) => {
+    const v = [...list].sort((a, b) => (b[k] || 0) - (a[k] || 0))[0];
+    if (!v) return "";
+    return `<div><h4>${label}</h4><a class="tt-clip" href="${esc(ttUrl(v))}" target="_blank" rel="noopener noreferrer">${ttPoster(v, `${v.ad ? `<i class="tt-ad">AD</i>` : ""}
+      <span class="tt-over">${row(ttIcon("views"), ttNum(v, "views"))}${row(ttIcon("likes"), ttNum(v, "likes"))}${k === "comments" || k === "shares" ? row(ttIcon(k), ttNum(v, k)) : ""}
+        ${row("<em>ER</em>", v.views ? pct(ttInter(v) / v.views, 1) : NA)}${ttTime(v) ? row("<em>◷</em>", ttTime(v)) : ""}${v.region ? row("<em>⚲</em>", esc(v.region)) : ""}</span>
+      <span class="tt-cap"><small>${fmtWD(v.at)}</small><span>${esc(v.text || "")}</span><b>@${esc(v.handle)}</b></span>`)}</a></div>`;
+  }).join("")}</div>`;
+}
+function ttChannel(d, net) {
+  const all = d.channel, own = all.filter((v) => isNum(v.views)), closed = all.filter((v) => v.only_vn).sort((a, b) => b.at - a.at);
+  const value = (v) => (ttSort === "gain" ? v.gain?.views ?? -1 : v[ttSort] ?? -1);
+  const rows = [...own].sort((a, b) => value(b) - value(a) || b.at - a.at);
+  const left = rows.length - ttLimit;
+  return `<div class="section tt-first" id="ttChannel">
+    <div class="tt-bar"><h3 class="h3">Kênh của Sơn Tùng M-TP</h3>
+      <span class="muted">${ttLink(`${TT_ROOT}/@${TT_OWN}`, `@${TT_OWN} ↗`)} · <b class="num">${na(net.followers)}</b> follower · <b class="num">${na(net.posts)}</b> video</span></div>
+    ${ttTotals(own)}
+    <p class="faint tt-when">Cả kênh đọc lúc ${d.full_at ? fmtDT(d.full_at) : NA} · video mới nhất đọc lúc ${d.checked ? fmtDT(d.checked) : NA}</p>
+    ${own.length ? `${ttBest(own)}
+    <div class="tt-bar"><h3 class="h3">Tất cả video</h3>
+      <select class="input" id="ttSort" aria-label="Sắp xếp video">${Object.entries(TT_SORT).map(([k, label]) => `<option value="${k}" ${k === ttSort ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+    <div class="tt-grid">${rows.slice(0, ttLimit).map((v) => ttCard(v)).join("")}</div>
+    ${left > 0 ? `<div class="tt-more"><button class="btn ghost" id="ttMore">Xem thêm (còn ${fmt(left)} video)</button></div>` : ""}` : `<div class="empty">Chưa đọc được video của kênh.</div>`}
+    ${nsSrc([["TikTok", `${TT_ROOT}/@${TT_OWN}`, "trang kênh công khai"]])}
+    ${methodNote("", [
+    "Bình luận và lượt lưu là số chính xác. Lượt xem, lượt thích, chia sẻ được TikTok làm tròn khi lớn: hiện kèm dấu ≈, nên phần tăng của các số này nhảy theo từng nấc.",
+    "Video mới nhất cập nhật 30 phút/lần, cả kênh 3 giờ/lần. ER = (lượt thích + bình luận + chia sẻ) / lượt xem.",
+    ...(closed.length ? [`${closed.length} video TikTok chỉ cho xem tại Việt Nam nên máy cập nhật (ở nước ngoài) không đọc được số, chưa tính vào tổng: ${closed.map((v) => ttLink(ttUrl(v), `${fmtDate(v.at)} ↗`)).join(", ")}.`] : [])])}</div>`;
+}
+
+// What each recent post is about: the event, his songs named in it, and its other hashtags.
+const TT_COMMON = /^(sontung|sontug|mtp|sky|skymtp|xuhuong|fyp|foryou|viral|trend|tiktok|video|capcut|music$|nhac|amnhac|vpop$|idol|concert$|edit|giaitri|hot$|vietnam$|hanoi$|xh$|yfest|viettelyfest)/;
+function ttTopicsOf(v, songs) {
+  const text = v.text || "", key = ttFold(text), out = new Map();
+  if (key.includes("yfest")) out.set("yfest", "Y-Fest");
+  if (key.includes("yfest") && key.includes("hanoi")) out.set("yfesthanoi", "Y-Fest Hà Nội");
+  for (const song of songs) { const k = ttFold(song); if (k.length >= 7 && key.includes(k)) out.set(k, song); }
+  for (const tag of text.toLowerCase().match(/#[\p{L}\d_]+/gu) || []) {
+    const k = ttFold(tag);
+    if (k.length > 3 && !TT_COMMON.test(k) && !out.has(k)) out.set(k, tag);
   }
   return out;
 }
-function ttTrends(rows, prev, songs) {
-  const topics = new Map();
-  for (const [list,current] of [[rows,true],[prev,false]]) {
-    for (const v of list) for (const name of ttTopics(v,songs)) {
-      if (!topics.has(name)) topics.set(name,{name,items:[],before:0});
-      const t = topics.get(name);
-      if (current) t.items.push(v); else t.before++;
-    }
+function ttTopicRows(rows, prior, d) {
+  const topics = new Map(), totals = new Map([...d.topics, ...d.tags].filter((t) => isNum(t.videos)).map((t) => [ttFold(t.name), t]));
+  for (const v of rows) for (const [k, name] of ttTopicsOf(v, d.songs)) {
+    if (!topics.has(k)) topics.set(k, { key: k, name, items: [], before: 0, tag: totals.get(k) });
+    topics.get(k).items.push(v);
   }
-  for (const [name] of ttPhrases(rows)) {
-    if ([...topics.keys()].some(x => ttFold(x).includes(ttFold(name))) || name.startsWith("#")) continue;
-    const matches = v => (v.text || "").toLowerCase().includes(name);
-    topics.set(name,{name,items:rows.filter(matches),before:prev.filter(matches).length});
-  }
-  return [...topics.values()].filter(t=>t.items.length >= 2).sort((a,b)=>b.items.length-a.items.length).slice(0,8);
+  for (const v of prior) for (const k of ttTopicsOf(v, d.songs).keys()) if (topics.has(k)) topics.get(k).before++;
+  return [...topics.values()].filter((t) => t.items.length > 1)
+    .sort((a, b) => b.items.length - a.items.length || ttSum(b.items, "views") - ttSum(a.items, "views")).slice(0, 10);
 }
-function ttTotals(rows) {
-  return `<div class="tt-totals"><div>Video<b>${fmt(rows.length)}</b></div>${Object.entries(ttFields).map(([k,label])=>{
-    const list=rows.filter(v=>isNum(v[k]));
-    return `<div>${label}<b>${list.length ? (list.some(v=>v.rounded) ? "≈ " : "")+fmt(list.reduce((n,v)=>n+v[k],0)) : "—"}</b><small>${list.length}/${rows.length} clip</small></div>`;
-  }).join("")}</div>`;
-}
-function ttCard(v, badge="", mention=false) {
-  const [tone,cls] = ttTone(v.text || "");
-  const er = ttValid(v) && v.views > 0 ? (100*ttScore(v)/v.views).toLocaleString("vi-VN",{maximumFractionDigits:2})+"%" : "";
-  const cover = /^https:\/\//.test(v.cover || "") ? v.cover : "";
-  const duration = v.duration ? Math.floor(v.duration/60)+":"+pad(v.duration%60) : "";
-  return `<a class="tt-clip" href="${esc(ttUrl(v))}" target="_blank" rel="noopener noreferrer">
-    <div class="tt-poster"><span class="tt-fallback">▶<br>@${esc(v.handle)}</span>
-    <img alt="" loading="lazy" referrerpolicy="no-referrer" ${cover ? 'src="'+esc(cover)+'"' : 'hidden'} data-tt-cover>
-    <b>${esc(badge || "@"+v.handle)}</b><span>${fmtDate(v.at)} <strong>${duration}</strong></span></div>
-    <div class="tt-body"><div class="tt-line">${mention ? "@"+esc(v.handle)+" · " : ""}${esc(v.text || "Xem video trên TikTok ↗")}</div>
-    ${mention ? `<small class="${cls}">${tone}</small> · ` : ""}<small>${er ? "ER ≈ "+er : "Chờ đủ chỉ số"} ${v.ad===true?" · AD":""} ${esc(v.region || "")}</small>
-    ${Object.entries(ttFields).map(([k,label])=>`<div class="tt-stat"><span>${label}</span><b>${isNum(v[k]) ? (v.rounded ? "≈ " : "")+fmt(v[k]) : "—"}</b></div>`).join("")}
-    ${ttValid(v) ? `<div class="tt-stat"><span>Tương tác</span><b>≈ ${fmt(ttScore(v))}</b></div>` : ""}
-    <small>${ttTime(v.checked)}${v.views_at>v.checked?"<br>View "+fmtDT(v.views_at):""}</small></div></a>`;
-}
-function ttChannel(d, net) {
-  const map = new Map((d.channel||[]).map(v=>[v.id,v]));
-  for (const p of net.latest || []) {
-    const v=map.get(p.id);
-    if (p.likes != null && (!v || !ttValid(v) || (net.posts_at||0)>v.checked)) {
-      const row={...v,...p,handle:ttOwn,checked:net.posts_at};
-      if (v?.views!=null && (v.views_at||v.checked)>net.posts_at) Object.assign(row,{views:v.views,views_at:v.views_at||v.checked});
-      map.set(p.id,row);
-    }
-  }
-  const own=[...map.values()].filter(v=>v.handle===ttOwn && (!ttExcludeAds || v.ad!==true));
-  const by = k => (a,b) => (b[k]??-1)-(a[k]??-1) || b.at-a.at;
-  const best = [["views","Xem nhiều nhất"],["likes","Thích nhiều nhất"],["comments","Bình luận nhiều nhất"],["shares","Chia sẻ nhiều nhất"]];
-  return `<div class="section" id="ttChannel"><h3 class="h3">Video của Sơn Tùng M-TP</h3>
-    <p>${ttLink(ttRoot+"/@"+ttOwn,"@"+ttOwn)} · ${na(net.followers)} follower · ${na(net.likes)} lượt thích · ${na(net.posts)} video trên kênh · ${ttTime(net.checked_at)}</p>
-    <label><input type="checkbox" id="ttExclude" ${ttExcludeAds?"checked":""}> Ẩn video có nhãn quảng cáo</label>
-    <p class="muted">Cộng theo số clip có dữ liệu bên dưới mỗi chỉ số. Clip chưa rõ quảng cáo vẫn được giữ. ER = (thích + bình luận + chia sẻ) / lượt xem.</p>
-    ${ttTotals(own)}
-    <h3 class="h3">Dẫn đầu trong mẫu</h3><div class="tt-grid tt-best">${best.map(([k,label])=>{
-      const list=own.filter(v=>isNum(v[k])).sort(by(k));
-      return list.length ? ttCard(list[0],label+" · "+list.length+" clip") : "";
-    }).join("")}</div>
-    <div class="tt-bar"><h3 class="h3">Kho video</h3><label>Xếp theo <select id="ttSort">${Object.entries({at:"Mới nhất",...ttFields}).map(([k,label])=>`<option value="${k}" ${k===ttSort?"selected":""}>${label}</option>`).join("")}</select></label></div>
-    <div class="tt-grid tt-archive">${own.sort(by(ttSort)).slice(0,ttLimit).map(v=>ttCard(v)).join("")}</div>
-    ${ttLimit<own.length ? `<button class="btn" id="ttMore">Xem thêm · còn ${own.length-ttLimit} video</button>` : ""}
-    ${nsSrc([["TikTok",ttRoot+"/@"+ttOwn,"video công khai trên kênh, gồm cả các lần ghi nhận trước"]])}</div>`;
+function ttListening(d) {
+  const now = d.checked || nowSec(), span = ttHours * 3600;
+  const posts = d.videos.filter((v) => isNum(v.views) && v.handle !== TT_OWN);
+  const rows = posts.filter((v) => now - v.at <= span), prior = posts.filter((v) => now - v.at > span && now - v.at <= 2 * span);
+  const topics = ttTopicRows(rows, prior, d);
+  const picked = topics.find((t) => t.key === ttTopic), list = picked ? picked.items : rows;
+  const top = [...list].sort((a, b) => ttInter(b) - ttInter(a)).slice(0, 12);
+  const users = (l) => new Set(l.map((v) => v.handle)).size;
+  const sum = (l, k) => `${l.some((v) => ttApprox(v, k)) ? "≈ " : ""}${fmt(ttSum(l, k))}`;
+  return `<div class="section" id="ttTalk">
+    <div class="tt-bar"><h3 class="h3">TikTok đang nói gì về Sơn Tùng</h3>
+      <div class="seg" id="ttHours">${[24, 48].map((h) => `<button data-hours="${h}" class="${ttHours === h ? "on" : ""}" aria-pressed="${ttHours === h}">${h} giờ qua</button>`).join("")}</div></div>
+    ${ttTotals(list, `<div>${ttIcon("accounts")}<span><small>Tài khoản</small><b class="num">${fmt(users(list))}</b></span></div>`)}
+    ${topics.length ? `<h4 class="tt-sub">Sơn Tùng đang được nhắc cùng</h4>
+    <div class="table-wrap"><table class="tt-table"><thead><tr><th>Chủ đề</th><th class="r">Video</th><th class="r">${ttHours} giờ trước đó</th><th class="r">Tài khoản</th><th class="r">Lượt xem</th><th class="r">Lượt thích</th><th class="r">Bình luận</th><th class="r">Chia sẻ</th><th class="r">Hashtag trên toàn TikTok</th></tr></thead>
+    <tbody>${topics.map((t) => `<tr class="${t === picked ? "on" : ""}"><td><button class="tt-topic" data-topic="${esc(t.key)}" aria-pressed="${t === picked}">${esc(t.name)}</button></td>
+      <td class="r num"><b>${fmt(t.items.length)}</b></td><td class="r num">${fmt(t.before)}</td><td class="r num">${fmt(users(t.items))}</td>${["views", "likes", "comments", "shares"].map((k) => `<td class="r num">${sum(t.items, k)}</td>`).join("")}
+      <td class="r num">${t.tag ? `${ttLink(ttTagUrl(t.tag.name), `#${esc(t.tag.name)} ↗`)}<br><small class="faint">${fmt(t.tag.videos)} video · ${fmt(t.tag.views)} lượt xem</small>` : NA}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    <div class="tt-bar"><h4 class="tt-sub">Video nhiều tương tác nhất${picked ? ` · ${esc(picked.name)}` : ""}</h4>${picked ? `<button class="btn ghost sm" data-topic="">Bỏ lọc</button>` : ""}</div>
+    ${top.length ? `<div class="tt-grid">${top.map((v, i) => ttCard(v, { who: true, rank: i + 1 })).join("")}</div>` : `<div class="empty">Chưa tìm thấy video nào trong ${ttHours} giờ qua.</div>`}
+    ${nsSrc([["TikTok", ttTagUrl("sontungmtp"), "video công khai nhắc tới Sơn Tùng"]])}
+    ${methodNote("", ["Đây là các video app tìm thấy qua hashtag và các tài khoản hay nhắc tới Sơn Tùng, không phải toàn bộ TikTok. Bấm vào chủ đề để lọc video bên dưới.",
+    "Chủ đề lấy từ tên sự kiện, tên bài hát và hashtag xuất hiện trong ít nhất 2 video. Một video có thể thuộc nhiều chủ đề. Tìm video mới 1 giờ/lần."])}</div>`;
 }
 function ttMusic(d) {
-  const songs = [...new Set([...d.songs,...Object.keys(ttUsers)])];
-  const sounds = Object.entries(d.sounds).map(([id,r])=>({...r,id}));
-  if(!sounds.some(r=>r.id==="7706720078184876038")) sounds.push({title:"SUPERCAR",slug:"SUPERCAR",id:"7706720078184876038"});
-  const rows = songs.flatMap(title=>{
-    const tracks=sounds.filter(s=>s.title===title);
-    return (tracks.length?tracks:[{}]).map((s,i)=>({...s,title,users:i?null:ttUsers[title]}));
-  }).sort((a,b)=>(b.count??-1)-(a.count??-1) || (b.users??-1)-(a.users??-1));
-  const soundRows = rows.map(r=>{
-    const cover=d.covers?.[r.title];
-    const ref = r.id==="7706720078184876038" && !isNum(r.count);
-    const url=r.id ? ttRoot+"/music/"+encodeURIComponent(r.slug||"")+"-"+r.id : ttSearch(r.title+" Sơn Tùng M-TP");
-    return [`<div class="song-cell">${cover ? `<img loading="lazy" alt="" src="${esc(cover)}">` : ""}${ttLink(url,r.title)}</div>`,
-      ref?"8.814 *":isNum(r.count)?(r.rounded?"≈ ":"")+fmt(r.count):"—",r.users?"≈ "+fmt(r.users)+" *":"—",r.at?fmtDT(r.at):ref||r.users?"Ảnh *":"—"];
-  });
-  const tags = [...new Set([...Object.keys(d.tags), ...Object.keys(ttTagRef)])].map(name=>{
-    const r=d.tags[name]||{};
-    return [ttLink(ttRoot+"/tag/"+encodeURIComponent(name),"#"+name), ...[r.videoCount,r.viewCount].map((v,i)=>v?
-      `<b>${v.rounded?"≈ ":""}${fmt(v.value)}</b><br><small>${fmtDT(v.at)}</small>`:ttTagRef[name]?"≈ "+fmt(ttTagRef[name][i])+" *":"—")];
-  });
-  return `<div class="section grid g2"><div><h3 class="h3">Sound theo bài</h3>
-    <p class="muted">Số video theo từng sound chính thức. Cột người dùng là số Users trong ảnh, không quy đổi thành video.</p>
-    ${ttTable(["Bài hát","Số video","Người dùng *","Ghi nhận"],soundRows)}
-    ${nsSrc([["TikTok",ttRoot+"/music/SUPERCAR-7706720078184876038","* số tham chiếu từ ảnh, chưa rõ thời điểm đo"]])}
-    </div><div><h3 class="h3">Hashtag</h3><p class="muted">Một clip có thể có nhiều hashtag. #mtp có thể bao gồm chủ đề khác.</p>
-    ${ttTable(["Hashtag","Video","Tổng lượt xem"],tags)}
-    ${nsSrc([["TikTok",ttRoot+"/tag/sontungmtp","* số tham chiếu từ ảnh, chưa rõ thời điểm đo"]])}</div></div>`;
+  const gain = (g, approx) => (g ? `${ttGain(g.gain, approx) || "0"}${g.span < 86000 ? `<br><small class="faint">sau ${spanVi(g.span)}</small>` : ""}` : `<span class="faint">${NA}</span>`);
+  const sounds = [...d.sounds].sort((a, b) => (b.count ?? -1) - (a.count ?? -1));
+  const tags = [...d.tags].sort((a, b) => (b.videos ?? -1) - (a.videos ?? -1));
+  const at = (r) => `<small class="faint">${r.at ? fmtDT(r.at) : NA}</small>`;
+  const note = (label) => `<div class="src">${label}</div>`;
+  return `<div class="section" id="ttSounds"><h3 class="h3">Sound của Sơn Tùng</h3>
+    <div class="table-wrap"><table class="tt-table"><thead><tr><th>#</th><th>Bài hát</th><th class="r">Số video</th><th class="r">Tăng 24 giờ</th><th class="r">Ghi nhận</th></tr></thead>
+    <tbody>${sounds.map((s, i) => `<tr><td><span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span></td>
+      <td><div class="song-cell">${s.cover ? `<img loading="lazy" alt="" src="${esc(s.cover)}">` : ""}${ttLink(`${TT_ROOT}/music/-${encodeURIComponent(s.id)}`, `${esc(s.title)} ↗`)}</div></td>
+      <td class="r num"><b>${s.count >= 10000 ? "≈ " : ""}${na(s.count)}</b></td><td class="r num">${gain(s.gain, s.count >= 10000)}</td><td class="r num">${at(s)}</td></tr>`).join("")}</tbody></table></div>
+    ${nsSrc([["TikTok", `${TT_ROOT}/@${TT_OWN}`, "trang nhúng chính thức của từng sound"]])}
+    ${methodNote("", ["Số video dùng sound chính thức của bài. Từ 10.0 video trở lên TikTok làm tròn nên có dấu ≈. Một bài có thể có thêm sound do người dùng tự đăng, không tính ở đây."])}</div>
+  <div class="section" id="ttTags"><h3 class="h3">Hashtag về Sơn Tùng</h3>
+    <div class="table-wrap"><table class="tt-table"><thead><tr><th>Hashtag</th><th class="r">Số video</th><th class="r">Tăng 24 giờ</th><th class="r">Lượt xem</th><th class="r">Tăng 24 giờ</th><th class="r">Ghi nhận</th></tr></thead>
+    <tbody>${tags.map((t) => `<tr><td>${ttLink(ttTagUrl(t.name), `#${esc(t.name)} ↗`)}</td><td class="r num"><b>${na(t.videos)}</b></td><td class="r num">${gain(t.gain_videos)}</td>
+      <td class="r num">${na(t.views)}</td><td class="r num">${gain(t.gain_views)}</td><td class="r num">${at(t)}</td></tr>`).join("")}</tbody></table></div>
+    ${nsSrc([["TikTok", ttTagUrl("sontungmtp"), "trang nhúng chính thức của từng hashtag"]])}
+    ${methodNote("", ["Một video có thể gắn nhiều hashtag nên không cộng các dòng với nhau. #mtp và #mtpmusic có thể gồm chủ đề khác. Sound và hashtag cập nhật 6 giờ/lần."])}</div>`;
 }
 async function pageTikTok() {
-  const [d, social] = await Promise.all([api("/api/tiktok"),api("/api/social").catch(()=>({}))]);
-  const net=social.networks?.find(n=>n.key==="tiktok" && n.handle===ttOwn)||{};
-  const now=nowSec(), span=ttHours*3600;
-  const recent=d.videos.filter(v=>v.handle!==ttOwn && v.at<=now && now-v.at<=span);
-  const prior=d.videos.filter(v=>v.handle!==ttOwn && now-v.at>span && now-v.at<=2*span);
-  const topics=ttTrends(recent,prior,d.songs);
-  const list=topics.find(t=>t.name===ttTopic)?.items||recent;
-  const ranked=list.filter(ttValid).sort((a,b)=>ttScore(b)-ttScore(a)).slice(0,10);
-  const other=list.filter(v=>!ttValid(v)).sort((a,b)=>b.at-a.at);
-  const last=Math.max(0,...recent.map(v=>v.checked));
+  const [d, social] = await Promise.all([api("/api/tiktok"), api("/api/social").catch(() => ({}))]);
+  const net = social.networks?.find((n) => n.key === "tiktok" && n.handle === TT_OWN) || {};
   return `<section class="page tt-page">
-    ${pageHead("M-TP","TIKTOK",`Quét gần nhất ${ttTime(d.checked)}<br>${last?"Mẫu thảo luận cập nhật "+fmtDT(last):"Chưa ghi nhận clip trong khoảng này"}`, "Tung3.webp","Sơn Tùng M-TP","cutout")}
-    <div class="tt-bar"><div class="seg" id="ttHours">${[24,48].map(h=>`<button data-hours="${h}" class="${ttHours===h?"on":""}">${h} giờ qua</button>`).join("")}</div>
-    <button class="btn" id="ttJump">Kênh của Tùng ↓</button><button class="btn" id="ttSongs">Sound & hashtag ↓</button></div>
-    <h3 class="h3">Chủ đề được nhắc cùng Sơn Tùng</h3>
-    <p class="muted">${recent.length} clip · ${new Set(recent.map(v=>v.handle)).size} tài khoản · Chọn chủ đề để lọc video. Một clip có thể thuộc nhiều chủ đề.</p>
-    <div class="tt-topics"><button data-topic="" class="${list===recent?"on":""}">Tất cả <b>${recent.length}</b></button>
-    ${topics.map(t=>`<button data-topic="${esc(t.name)}" class="${list===t.items?"on":""}">${esc(t.name)} <b>${t.items.length} clip</b>${prior.length?` · kỳ trước ${t.before}/${prior.length}`:""}</button>`).join("")}</div>
-    ${list.length?ttTotals(list):""}
-    <h3 class="h3">Top 10 tương tác · ${ttHours}h</h3>
-    ${ranked.length?`<div class="tt-grid">${ranked.map((v,i)=>ttCard(v,"#"+(i+1),true)).join("")}</div>`:
-    `<p class="muted">${other.length?"Chưa đủ lượt thích, bình luận và chia sẻ để xếp hạng.":"Chưa thu được clip phù hợp."} ${ttLink(ttRoot+"/tag/sontungmtp","Mở hashtag")}</p>`}
-    ${other.length?`<h3 class="card-title">Đã tìm thấy · Chờ số tương tác (${other.length})</h3><div class="tt-grid">${other.slice(0,20).map(v=>ttCard(v,"",true)).join("")}</div>`:""}
-    ${nsSrc([["TikTok",ttRoot+"/tag/sontungmtp","mẫu caption công khai, lọc theo giờ đăng"]])}
-    ${methodNote("Cách đọc",["Chủ đề từ hashtag, tên bài và cụm từ lặp lại trong ít nhất hai clip. Kỳ trước là mẫu thu được trong khoảng liền trước cùng độ dài. Đây là thống kê mẫu, không phải bảng Trending chính thức.",
-      "Xếp theo tổng thích, bình luận và chia sẻ. Sắc thái ước tính theo từ khóa caption. Dấu — nghĩa là chưa đọc được chỉ số. Số có * lấy từ ảnh tham chiếu, không phải lần quét mới."])}
-    ${ttChannel(d,net)}${ttMusic(d)}</section>`;
-}
-let ttObserver;
-const ttThumbs=new Map();
-async function ttPreview(img) {
-  img.hidden=true;
-  const url=img.closest("a").href;
-  if(!ttThumbs.has(url)) {
-    ttThumbs.set(url,fetch(ttRoot+"/oembed?url="+encodeURIComponent(url),{credentials:"omit",referrerPolicy:"no-referrer"})
-      .then(r=>r.ok?r.json():null).then(x=>x?.thumbnail_url).catch(()=>null));
-  }
-  const src=await ttThumbs.get(url);
-  if(!img.isConnected || !/^https:\/\//.test(src||"")) return;
-  img.onerror=()=>{img.hidden=true;};
-  img.onload=()=>{img.hidden=false;};
-  img.src=src;
+    ${pageHead("M-TP", "TIKTOK", `Video, sound, hashtag và những gì TikTok đang nói về Sơn Tùng.<br>Cập nhật gần nhất ${d.checked ? fmtDT(d.checked) : NA}`, "Tung3.webp", "Sơn Tùng M-TP", "cutout")}
+    <div class="tt-jump">${[["ttChannel", "Video của Tùng"], ["ttTalk", "Đang nói gì"], ["ttSounds", "Sound"], ["ttTags", "Hashtag"]].map(([id, label]) => `<button class="btn ghost sm" data-jump="${id}">${label}</button>`).join("")}</div>
+    ${ttChannel(d, net)}${ttListening(d)}${ttMusic(d)}</section>`;
 }
 function afterTikTok() {
-  $$("#ttHours button").forEach(b=>b.onclick=()=>{ttHours=+b.dataset.hours;ttTopic="";render(true);});
-  $$("[data-topic]").forEach(b=>b.onclick=()=>{ttTopic=b.dataset.topic;render(true);});
-  $("#ttSort").onchange=e=>{ttSort=e.target.value;render(true);};
-  $("#ttExclude").onchange=e=>{ttExcludeAds=e.target.checked;render(true);};
-  $("#ttJump").onclick=()=>$("#ttChannel").scrollIntoView();
-  $("#ttSongs").onclick=()=>$(".tt-page .g2").scrollIntoView();
-  if ($("#ttMore")) $("#ttMore").onclick=()=>{ttLimit+=15;render(true);};
-  ttObserver?.disconnect();
-  ttObserver=new IntersectionObserver(entries=>entries.forEach(({target:img,isIntersecting})=>{
-    if (!isIntersecting) return;
-    ttObserver.unobserve(img);
-    img.onerror=()=>ttPreview(img);
-    if (!img.src || (img.complete&&!img.naturalWidth)) ttPreview(img);
-  }));
-  $$("[data-tt-cover]").forEach(img=>ttObserver.observe(img));
+  $$("[data-jump]").forEach((b) => b.onclick = () => $("#" + b.dataset.jump).scrollIntoView());
+  $$("#ttHours button").forEach((b) => b.onclick = () => { ttHours = +b.dataset.hours; ttTopic = ""; render(true); });
+  $$("[data-topic]").forEach((b) => b.onclick = () => { ttTopic = b.dataset.topic === ttTopic ? "" : b.dataset.topic; render(true); });
+  if ($("#ttSort")) $("#ttSort").onchange = (e) => { ttSort = e.target.value; ttLimit = TT_PAGE; render(true); };
+  if ($("#ttAds")) $("#ttAds").onchange = (e) => { ttAds = e.target.checked; render(true); };
+  if ($("#ttMore")) $("#ttMore").onclick = () => { ttLimit += TT_PAGE; render(true); };
+  $$(".tt-poster img").forEach((img) => img.onerror = () => img.remove());
 }
 
 /* ============================================================= viberate */

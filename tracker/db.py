@@ -124,6 +124,9 @@ CREATE TABLE IF NOT EXISTS yt_videos (
     last_listed_at INTEGER, last_checked_at INTEGER, last_change_at INTEGER
 );
 
+-- Small pictures the website serves itself (TikTok's own links to them expire after two days).
+CREATE TABLE IF NOT EXISTS pictures (id TEXT PRIMARY KEY, data BLOB NOT NULL);
+
 CREATE INDEX IF NOT EXISTS idx_artist_tracks_track ON artist_tracks(track_id);
 CREATE INDEX IF NOT EXISTS idx_alerts_ts ON alerts(ts);
 """
@@ -432,6 +435,20 @@ class DB:
                 self.x("UPDATE yt_videos SET %s WHERE id=?" % ",".join("%s=?" % k for k in fields),
                        list(fields.values()) + [vid])
             return False
+
+    # --------------------------------------------------------------- pictures
+    def save_picture(self, pid: str, data: bytes) -> None:
+        self.x("INSERT OR REPLACE INTO pictures(id, data) VALUES(?,?)", (pid, data))
+
+    def pictures(self, prefix: str) -> List[Dict[str, Any]]:
+        return self.q("SELECT id, data FROM pictures WHERE substr(id, 1, ?)=?", (len(prefix), prefix))
+
+    def keep_pictures(self, prefix: str, ids: Iterable[str]) -> None:
+        """Drop the pictures under ``prefix`` that nothing uses any more."""
+        keep = set(ids)
+        for r in self.q("SELECT id FROM pictures WHERE substr(id, 1, ?)=?", (len(prefix), prefix)):
+            if r["id"] not in keep:
+                self.x("DELETE FROM pictures WHERE id=?", (r["id"],))
 
     def set_top_tracks(self, artist_id: str, tracks: List[Dict[str, Any]], ts: int) -> None:
         """Remember an artist's current top 10 (used for the Vpop records boards)."""

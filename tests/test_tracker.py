@@ -1341,10 +1341,29 @@ class SocialTest(unittest.TestCase):
                 mock.patch.object(social, "render", return_value=page) as chrome:
             self.assertEqual(social._tt_page("https://www.tiktok.com/@x"), page)
         chrome.assert_called_once()
-        embed = '<a href="/@x/video/7000000000000000001">pinned</a>{"id":"7711978536692632853"} videoId=7703419284508396820'
-        with mock.patch.object(social, "http_get", return_value=(200, embed)):
-            self.assertEqual(social.tiktok_video_ids("x"), ["7711978536692632853", "7703419284508396820",
-                                                            "7000000000000000001"])
+        with mock.patch.object(social, "http_get", side_effect=social.Blocked("429")), \
+                mock.patch.object(social, "render") as chrome, self.assertRaises(social.Blocked):
+            social._tt_page("https://www.tiktok.com/@x")
+        chrome.assert_not_called()  # told "too many requests": no second try
+
+    def test_social_network_rests_when_told_too_many_requests(self):
+        from unittest import mock
+        from tracker import engine as eng, social
+        engine = Engine(self.db, sp=None, notifier=None, settings=lambda: {"social": {"threads": "x"}})
+        engine._status = lambda **kw: None
+        engine._apple_vn = lambda s, force: {}
+        self.db.set_setting("social_state", {"threads": {"handle": "x", "followers": 5}})
+        t0 = t = eng.now()
+        with mock.patch.object(engine, "_social_threads", side_effect=social.Blocked("429")) as read, \
+                mock.patch.object(eng, "now", side_effect=lambda: t):
+            for after, calls, rest in ((0, 1, 3600), (3599, 1, None), (3601, 2, 7200), (3601 + 7199, 2, None)):
+                t = t0 + after
+                engine._check_social(False)
+                self.assertEqual(read.call_count, calls)
+                s = self.db.get_setting("social_state", {})["threads"]
+                self.assertEqual(s["followers"], 5)  # the last number stays
+                if rest:
+                    self.assertEqual(s["rest"]["until"], t + rest)
 
     def test_instagram_signed_in_queries(self):
         from tracker import social
