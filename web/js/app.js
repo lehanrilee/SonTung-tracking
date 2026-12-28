@@ -130,6 +130,7 @@ const STATIC_FILES = [
   [/^\/api\/youtube$/, () => "data/youtube.json"],
   [/^\/api\/youtube\/([A-Za-z0-9_-]{11})$/, (m) => `data/youtube/${m[1]}.json`],
   [/^\/api\/newsong$/, () => "data/newsong.json"],
+  [/^\/api\/tiktok$/, () => "data/tiktok.json"],
   [/^\/api\/social$/, () => "data/social.json"],
   [/^\/api\/artists\/([A-Za-z0-9]{22})$/, (m) => `data/artists/${m[1]}.json`],
   [/^\/api\/leaderboard$/, () => "data/leaderboard.json"],
@@ -260,7 +261,7 @@ const S = {
   bioOpen: false,
 };
 const ROUTES = {
-  "": "dashboard", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "new-songs": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
+  "": "dashboard", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "tiktok": "tiktok", "new-songs": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
   "ky-luc": "records", "viberate": "viberate", "thong-bao": "alerts", "cai-dat": "settings",
 };
 
@@ -2291,6 +2292,89 @@ function afterRecords() {
   $("#pkClear").onclick = () => send("");
 }
 
+/* ============================================================= TikTok */
+let ttHours = 24;
+const ttRoot = "https://www.tiktok.com";
+const ttSearch = q => ttRoot + "/search?q=" + encodeURIComponent(q);
+const ttLink = (url, label) => `<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${esc(label)} ↗</a>`;
+const ttScore = v => v.likes + v.comments + v.shares;
+function ttTone(text) {
+  const s = " " + text.toLowerCase().replace(/[^\p{L}\d]+/gu, " ") + " ";
+  if (/ (không|chẳng|chưa|đâu có|chả) /.test(s)) return ["Chưa rõ", "faint"];
+  const pos = / (yêu|đỉnh|đỉnh cao|hay quá|mê|tuyệt vời|xuất sắc|tự hào|quá hay|xịn|love) /.test(s);
+  const neg = / (ghét|tệ|thất vọng|dở|chán|đạo nhạc|phẫn nộ|tẩy chay|hate) /.test(s);
+  if (pos && neg) return ["Chưa rõ", "faint"];
+  if (pos) return ["Tích cực", "up"];
+  if (neg) return ["Tiêu cực", "down"];
+  return / (phát hành|ra mắt|lịch diễn|công bố|diễn ra|thông báo) /.test(s) ? ["Trung lập", ""] : ["Chưa rõ", "faint"];
+}
+function ttPhrases(videos) {
+  const counts = new Map();
+  for (const v of videos) {
+    const seen = new Set();
+    const text = v.text.toLowerCase().replace(/https?:\/\/\S+|@[\w.]+|s[oơ]n\s*t[uù]ng(?:\s*m[- ]?tp)?|\bm-?tp\b|#(?:fyp\w*|xuhuong\w*|viral|tiktok)\b/gu, "|");
+    for (const m of text.matchAll(/#[\p{L}\d_]+|[\p{L}\d]+(?: +[\p{L}\d]+)+/gu)) {
+      const words = m[0].split(/ +/);
+      if (m[0].startsWith("#")) seen.add(m[0]);
+      for (let i = 1; i < words.length; i++) {
+        if (![words[i-1], words[i]].some(w => /^(và|là|đã|của|có|cho|thì|mà|ở|các|với|một|này|được|những|cũng|trong)$/.test(w)))
+          seen.add(words[i-1] + " " + words[i]);
+      }
+    }
+    for (const p of seen) counts.set(p, (counts.get(p) || 0) + 1);
+  }
+  return [...counts].filter(([,n]) => n > 1).sort((a,b) => b[1]-a[1]).slice(0,10);
+}
+function ttTable(labels, rows) {
+  return `<div class="table-wrap"><table><thead><tr>${labels.map((l,i) => `<th class="${i ? "r" : ""}">${l}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(row => `<tr>${row.map((c,i) => `<td class="${i ? "r num" : ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+async function pageTikTok() {
+  const d = await api("/api/tiktok");
+  const now = nowSec();
+  const videos = d.videos.filter(v => v.at <= now && now-v.at <= ttHours*3600).sort((a,b) => ttScore(b)-ttScore(a) || b.at-a.at);
+  const phrases = ttPhrases(videos);
+  const tags = Object.entries(d.tags).map(([name, r]) => [
+    ttLink(ttRoot + "/tag/" + encodeURIComponent(name), "#" + name),
+    ...[r.viewCount, r.videoCount].map(x => x ? `<b>${fmt(x.value)}</b><br><small class="faint">${fmtDT(x.at)}</small>` : NA)
+  ]);
+  const tracks = Object.entries(d.sounds).sort((a,b) => (b[1].count ?? -1)-(a[1].count ?? -1));
+  const sounds = tracks.map(([id,r]) => [ttLink(ttRoot + "/music/-" + id, r.title), na(r.count), r.at ? fmtDT(r.at) : NA]);
+  const missing = d.songs.filter(s => !tracks.some(([,r]) => r.title === s));
+  return `<section class="page">
+    ${pageHead("TikTok", "Sơn Tùng.", `Mẫu video công khai · ${d.checked ? "Lần quét gần nhất " + fmtDT(d.checked) : "Chờ lần quét đầu tiên"}`, "tung-cutout-1.png", "Sơn Tùng M-TP", "cutout")}
+    <div class="seg" id="ttHours">${[24,48].map(h => `<button data-hours="${h}" class="${h === ttHours ? "on" : ""}" aria-pressed="${h === ttHours}">${h} giờ qua</button>`).join("")}</div>
+    <div class="section">
+      <h3 class="h3">Top 10 video nhắc đến Sơn Tùng</h3>
+      <p class="muted">${fmt(videos.length)} video đủ số liệu đăng trong ${ttHours} giờ qua · Xếp theo tổng lượt thích, bình luận và chia sẻ tính đến lúc đọc.</p>
+      ${videos.length ? ttTable(["Video", "Tương tác", "Lượt xem", "Thích", "Bình luận", "Chia sẻ", "Sắc thái", "Ghi nhận"], videos.slice(0,10).map((v,i) => {
+        const [label, cls] = ttTone(v.text);
+        return [`<div style="white-space:normal;width:clamp(210px,25vw,350px);overflow-wrap:anywhere"><b>#${i+1} · ${ttLink(ttRoot + "/@" + v.handle + "/video/" + v.id, "@" + v.handle)}</b><br><small class="faint">Đăng ${fmtDT(v.at)}</small><br>${esc(v.text.slice(0,115))}${v.text.length > 115 ? "…" : ""}</div>`,
+          "<b>≈ " + fmt(ttScore(v)) + "</b>", ...[v.views,v.likes,v.comments,v.shares].map(x => isNum(x) ? "≈ " + fmt(x) : NA), `<span class="${cls}">${label}</span>`, fmtDT(v.checked)];
+      })) : `<div class="card">Chưa đọc được video đủ số liệu trong khung giờ này. ${ttLink(ttSearch("Sơn Tùng M-TP"), "Xem trên TikTok")}</div>`}
+      ${nsSrc([["TikTok",ttSearch("Sơn Tùng M-TP"),"mẫu tìm kiếm và hashtag, số liệu có thể làm tròn"]])}
+      ${card("Cụm từ và hashtag được nhắc lại", phrases.length ? `<div style="display:flex;gap:10px;flex-wrap:wrap">${phrases.map(([p,n]) => `<span style="padding:8px 12px;border-radius:10px;background:var(--red-soft);overflow-wrap:anywhere">${esc(p)} · <b>${n} video</b></span>`).join("")}</div>` : '<p class="muted">Chưa có cụm từ xuất hiện trong ít nhất 2 video.</p>')}
+      ${methodNote("Cách đọc", ["Chỉ xét caption có Sơn Tùng, biến thể viết liền, không dấu hoặc @capyboiii_7. Một video chỉ tính một lần. Đây là mẫu tìm được, chưa bao quát toàn TikTok.",
+        "Đếm cặp từ và hashtag trên toàn mẫu đã lọc. Sắc thái ước tính theo từ khóa trong caption, có thể sai với câu mỉa mai. Không phân tích lời thoại hay bình luận."])}
+    </div>
+    <div class="section grid g2">
+      <div><h3 class="h3">Hashtag</h3>
+        ${ttTable(["Hashtag", "Tổng lượt xem", "Số video"], tags)}
+        ${nsSrc([["TikTok",ttRoot + "/tag/sontungmtp","trang từng hashtag"]])}
+        ${noteBox(["N/A khi chưa lấy được số liệu. Mỗi chỉ số giữ lần đọc thành công gần nhất.", "Không cộng các hashtag vì video có thể trùng nhau. #mtp còn có thể nói về chủ đề khác."])}
+      </div>
+      <div><h3 class="h3">Sound theo bài</h3>
+        ${sounds.length ? ttTable(["Sound", "Số video", "Ghi nhận"],sounds) : '<p class="muted">Chưa xác minh được sound có credit Sơn Tùng M-TP.</p>'}
+        ${missing.length ? `<details class="card" ${sounds.length ? "" : "open"}><summary>Chưa xác minh · ${missing.length} bài</summary><div style="max-height:230px;overflow:auto">${missing.map(s => `<p>${ttLink(ttSearch(s + " Sơn Tùng M-TP"),s)} · N/A</p>`).join("")}</div></details>` : ""}
+        ${nsSrc([["TikTok",ttSearch("Sơn Tùng M-TP"),"trang âm thanh và thông tin nhạc của video"]])}
+        ${noteBox(["Mỗi dòng là một sound có tên bài khớp danh mục, ghi credit Sơn Tùng M-TP và không phải âm thanh tự đăng. Đây là bộ lọc theo metadata, chưa xác minh bản quyền.", "Đếm video, không phải người dùng duy nhất. Bỏ qua bản đăng lại dưới tên khác."])}
+      </div>
+    </div></section>`;
+}
+function afterTikTok() {
+  $$("#ttHours button").forEach(b => b.onclick = () => { ttHours = Number(b.dataset.hours); render(true); });
+}
+
 /* ============================================================= viberate */
 let vbRegion = "vn";
 const VB_FLAGS = {"Việt Nam":"🇻🇳","Thái Lan":"🇹🇭","Indonesia":"🇮🇩","Philippines":"🇵🇭","Singapore":"🇸🇬","Malaysia":"🇲🇾","Myanmar":"🇲🇲","Campuchia":"🇰🇭","Brunei":"🇧🇳","Timor-Leste":"🇹🇱","Lào":"🇱🇦"};
@@ -2676,7 +2760,7 @@ function closeModal() {
 /* ======================================================= chrome & render */
 const PAGES = {
   dashboard: [pageDashboard, afterDashboard], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
-  youtube: [pageYoutube, afterYoutube], newsong: [pageNewSong, afterNewSong], social: [pageSocial, afterSocial],
+  tiktok: [pageTikTok, afterTikTok], youtube: [pageYoutube, afterYoutube], newsong: [pageNewSong, afterNewSong], social: [pageSocial, afterSocial],
   rivals: [pageRivals, afterRivals], top: [pageTop, afterTop], records: [pageRecords, afterRecords],
   viberate: [pageViberate, afterViberate], alerts: [pageAlerts, afterAlerts], settings: [pageSettings, afterSettings],
 };

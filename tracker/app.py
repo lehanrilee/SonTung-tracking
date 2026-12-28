@@ -308,6 +308,10 @@ class App:
         return out
 
     # ----------------------------------------------------------------- social
+    def tiktok(self, params: Dict, body: Dict) -> Dict:
+        from . import tiktok
+        return tiktok.snapshot(self.db, self.settings()["main_artist_id"], now())
+
     def social(self, params: Dict, body: Dict) -> Dict:
         """Social tab: followers on each network (and how they grow), the latest posts with their engagement
         rate, a side-by-side summary (with YouTube and Spotify) and Apple Music's Vietnam chart."""

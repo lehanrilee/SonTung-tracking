@@ -226,6 +226,7 @@ def export_site(app: App, out: str, private_key: Optional[str] = None, goatcount
     youtube = app.youtube({}, {})
     dump("youtube.json", youtube)
     dump("newsong.json", app.new_song({}, {}))
+    dump("tiktok.json", app.tiktok({}, {}))
     dump("social.json", app.social({}, {}))
     for v in youtube["videos"]:
         detail = app.youtube_video({}, {}, v["id"])

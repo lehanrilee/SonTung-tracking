@@ -227,6 +227,11 @@ class Engine:
             self._check_peaks(force)
             self._check_new_song(force)
             self._check_social(force)
+            try:
+                from . import tiktok
+                tiktok.refresh(self.db, main_id, now())
+            except Exception:
+                traceback.print_exc()  # Keep the last sample if TikTok changes its markup.
             self._check_mmv(s)
             self._check_pool(s, force)
             self.evaluate(s)
