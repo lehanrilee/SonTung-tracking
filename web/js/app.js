@@ -2472,6 +2472,69 @@ function ttStances(list) {
     "Unknown: giọng đùa, vừa khen vừa chê hoặc caption không đủ chữ, nên tự xem lại. Máy không nghe được lời nói và không đọc được chữ trên hình, nên clip chê mà caption không nói ra có thể nằm ở neutral hoặc unknown.",
     ...(ttCanTag() ? ["Đổi tag ngay dưới từng video. Tag bạn chọn được giữ nguyên ở các lần cập nhật sau và hiện cả trên bản public."] : [])])}`;
 }
+/* A one-sheet Excel file, without a library: an uncompressed zip of small XML parts.
+   A cell is a text, a number, null, or { v, s: style, href }. Styles: see XLSX_STYLES. */
+const XLSX_STYLES = { title: 1, head: 2, num: 3, approx: 4, wrap: 5, link: 6, negative: 7, positive: 8, neutral: 9, unknown: 10 };
+function xlsxBlob(sheet, rows, widths, headRow) {
+  const x = (s) => String(s).replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const col = (i) => String.fromCharCode(65 + i); // up to 26 columns
+  const links = [];
+  const body = rows.map((row, r) => `<row r="${r + 1}">${row.map((c, i) => {
+    if (c === null || c === undefined || c === "") return "";
+    const { v, s, href } = typeof c === "object" ? c : { v: c }, ref = col(i) + (r + 1), st = s ? ` s="${XLSX_STYLES[s]}"` : "";
+    if (href) links.push([ref, href]);
+    return isNum(v) ? `<c r="${ref}"${st}><v>${v}</v></c>` : `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+  }).join("")}</row>`).join("");
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main", O = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", P = "http://schemas.openxmlformats.org/package/2006";
+  const font = (color, extra = "") => `<font>${extra}<sz val="11"/><color rgb="FF${color}"/><name val="Calibri"/></font>`, fill = (c) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/></patternFill></fill>`;
+  const xf = (f, b, n = 0, more = "") => `<xf numFmtId="${n}" fontId="${f}" fillId="${b}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top"${more}/></xf>`;
+  const files = {
+    "[Content_Types].xml": `${X}<Types xmlns="${P}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    "_rels/.rels": `${X}<Relationships xmlns="${P}/relationships"><Relationship Id="rId1" Type="${O}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `${X}<workbook xmlns="${M}" xmlns:r="${O}"><sheets><sheet name="${x(sheet)}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `${X}<Relationships xmlns="${P}/relationships"><Relationship Id="rId1" Type="${O}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${O}/styles" Target="styles.xml"/></Relationships>`,
+    "xl/styles.xml": `${X}<styleSheet xmlns="${M}"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;≈ &quot;#,##0"/></numFmts><fonts count="7">${font("000000")}${font("000000", "<b/>").replace('"11"', '"15"')}${font("FFFFFF", "<b/>")}${font("0563C1", "<u/>")}${font("FFFFFF", "<b/>")}${font("111111", "<b/>")}${font("B30009", "<b/>")}</fonts><fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${["222222", "D90812", "117A3D", "FFFFFF", "FFD83D"].map(fill).join("")}</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="11">${[xf(0, 0), xf(1, 0), xf(2, 2), xf(0, 0, 3), xf(0, 0, 164), xf(0, 0, 0, ' wrapText="1"'), xf(3, 0), xf(4, 3), xf(4, 4), xf(5, 5), xf(6, 6)].join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    "xl/worksheets/sheet1.xml": `${X}<worksheet xmlns="${M}" xmlns:r="${O}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="${headRow}" topLeftCell="A${headRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${body}</sheetData>${links.length ? `<hyperlinks>${links.map(([ref], i) => `<hyperlink ref="${ref}" r:id="rId${i + 1}"/>`).join("")}</hyperlinks>` : ""}</worksheet>`,
+    "xl/worksheets/_rels/sheet1.xml.rels": `${X}<Relationships xmlns="${P}/relationships">${links.map(([, href], i) => `<Relationship Id="rId${i + 1}" Type="${O}/hyperlink" Target="${x(href)}" TargetMode="External"/>`).join("")}</Relationships>`,
+  };
+  const te = new TextEncoder(), parts = [], index = [];
+  const le = (...f) => { const b = new DataView(new ArrayBuffer(f.reduce((n, [, size]) => n + size, 0))); let o = 0; for (const [v, size] of f) { size === 2 ? b.setUint16(o, v, true) : b.setUint32(o, v, true); o += size; } return new Uint8Array(b.buffer); };
+  const crc = (d) => { let c = ~0; for (const y of d) { c ^= y; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xEDB88320 : 0); } return ~c >>> 0; };
+  let at = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const n = te.encode(name), d = te.encode(text), meta = [[20, 2], [0x800, 2], [0, 2], [0, 2], [33, 2], [crc(d), 4], [d.length, 4], [d.length, 4], [n.length, 2], [0, 2]];
+    index.push(le([0x02014b50, 4], [20, 2], ...meta, [0, 2], [0, 2], [0, 2], [0, 4], [at, 4]), n);
+    parts.push(le([0x04034b50, 4], ...meta), n, d);
+    at += 30 + n.length + d.length;
+  }
+  const size = index.reduce((n, p) => n + p.length, 0), count = index.length / 2;
+  return new Blob([...parts, ...index, le([0x06054b50, 4], [0, 2], [0, 2], [count, 2], [count, 2], [size, 4], [at, 4], [0, 2])], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+// The report: every post that matches what is on screen (24/48 hours, topic, tag), not only the ones shown.
+let ttExport = null;
+function ttDownload({ list, topic, mood, hours, checked }) {
+  const at = nowSec(), keys = Object.keys(TT_FIELDS);
+  const n = (v, k) => (isNum(v[k]) ? { v: v[k], s: ttApprox(v, k) ? "approx" : "num" } : "N/A");
+  const total = (k) => ({ v: ttSum(list, k), s: list.some((v) => ttApprox(v, k)) ? "approx" : "num" });
+  const top = [
+    [{ v: "Báo cáo TikTok: video nói về Sơn Tùng M-TP", s: "title" }],
+    ["Xuất lúc", null, fmtDT(at)], ["Số liệu lúc", null, fmtDT(checked)],
+    ["Bộ lọc", null, [`${hours} giờ qua`, topic && `chủ đề ${topic}`, mood ? `tag ${mood}` : "mọi tag"].filter(Boolean).join(" · ")],
+    ["Số video", null, `${list.length} (${TT_MOODS.map((k) => `${k} ${list.filter((v) => v.stance?.is === k).length}`).join(" · ")})`], [],
+    ["#", "Tag", "Gắn bởi", "Tài khoản", "Đăng lúc", "Caption", ...Object.values(TT_FIELDS), "Ghi nhận lúc", "Link"].map((v) => ({ v, s: "head" })),
+  ];
+  const rows = [...top, ...list.map((v, i) => [i + 1, v.stance ? { v: v.stance.is, s: v.stance.is } : "N/A", v.stance?.at ? "Người" : "Máy", { v: `@${v.handle}`, s: "link", href: `${TT_ROOT}/@${encodeURIComponent(v.handle)}` },
+    fmtDT(v.at), { v: v.text || "Không có mô tả", s: "wrap" }, ...keys.map((k) => n(v, k)), fmtDT(v.checked), { v: ttUrl(v), s: "link", href: ttUrl(v) }]),
+  [null, null, null, null, null, "Tổng", ...keys.map(total)], [],
+  ["Nguồn: TikTok, video công khai có tên Sơn Tùng trong caption hoặc hashtag mà app tìm thấy, không phải toàn bộ TikTok. ≈ là số TikTok đã làm tròn."],
+  ["Tag do máy gắn chỉ dựa vào caption và hashtag, không nghe lời nói và không đọc chữ trên hình."]];
+  const d = new Date(at * 1000), name = `TikTok-Son-Tung-${[mood, `${hours}h`].filter(Boolean).join("-")}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.xlsx`;
+  const url = URL.createObjectURL(xlsxBlob("TikTok", rows, [5, 11, 9, 22, 17, 60, 13, 13, 11, 11, 11, 17, 62], top.length));
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  toast({ title: `Đã xuất report ${fmt(list.length)} video`, body: name, level: "success" });
+}
 // The list as plain text, to report the posts or send them on.
 const ttReport = (rows) => rows.map((v, i) => `${i + 1}. @${v.handle} · đăng ${fmtDT(v.at)}\n${ttUrl(v)}\n${["views", "likes", "comments", "shares"].map((k) => `${TT_FIELDS[k]}: ${ttApprox(v, k) ? "≈ " : ""}${isNum(v[k]) ? fmt(v[k]) : "N/A"}`).join(" · ")} (lúc ${fmtDT(v.checked)})${v.stance.why && !v.stance.at ? `\nLý do gắn ${v.stance.is}: ${v.stance.why}` : ""}\nCaption: ${v.text || "N/A"}`).join("\n\n");
 function ttListening(d) {
@@ -2481,7 +2544,8 @@ function ttListening(d) {
   const topics = ttTopicRows(rows, prior, d);
   const picked = topics.find((t) => t.key === ttTopic), all = picked ? picked.items : rows;
   const mood = all.some((v) => v.stance) ? ttMood : "", list = mood ? all.filter((v) => v.stance?.is === mood) : all;
-  const top = [...list].sort((a, b) => ttInter(b) - ttInter(a)).slice(0, TT_TALK_MAX);
+  const sorted = [...list].sort((a, b) => ttInter(b) - ttInter(a)), top = sorted.slice(0, TT_TALK_MAX);
+  ttExport = ttCanTag() && list.length ? { list: sorted, topic: picked?.name, mood, hours: ttHours, checked: d.checked } : null;
   ttCopyText = mood && ttCanTag() ? ttReport(top) : "";
   const users = (l) => new Set(l.map((v) => v.handle)).size;
   const sum = (l, k) => `${l.some((v) => ttApprox(v, k)) ? "≈ " : ""}${fmt(ttSum(l, k))}`;
@@ -2495,7 +2559,7 @@ function ttListening(d) {
     <tbody>${topics.map((t) => `<tr class="${t === picked ? "on" : ""}"><td><button class="tt-topic" data-topic="${esc(t.key)}" aria-pressed="${t === picked}">${esc(t.name)}</button></td>
       <td class="r num"><b>${fmt(t.items.length)}</b></td><td class="r num">${fmt(t.before)}</td><td class="r num">${fmt(users(t.items))}</td>${["views", "likes", "comments", "shares"].map((k) => `<td class="r num">${sum(t.items, k)}</td>`).join("")}
       <td class="r num">${t.tag ? `${ttLink(ttTagUrl(t.tag.name), `#${esc(t.tag.name)} ↗`)}<br><small class="faint">${fmt(t.tag.videos)} video · ${fmt(t.tag.views)} lượt xem</small>` : NA}</td></tr>`).join("")}</tbody></table></div>` : ""}
-    <div class="tt-bar"><h4 class="tt-sub">Top ${TT_TALK_MAX} video nhiều tương tác nhất${picked ? ` · ${esc(picked.name)}` : ""}${mood ? ` · ${mood}` : ""}</h4>${picked || mood ? `<span class="tt-tools">${ttCopyText ? `<button class="btn ghost sm" id="ttCopy">Sao chép danh sách</button>` : ""}<button class="btn ghost sm" id="ttClear">Bỏ lọc</button></span>` : ""}</div>
+    <div class="tt-bar"><h4 class="tt-sub">Top ${TT_TALK_MAX} video nhiều tương tác nhất${picked ? ` · ${esc(picked.name)}` : ""}${mood ? ` · ${mood}` : ""}</h4>${picked || mood || ttExport ? `<span class="tt-tools">${ttExport ? `<button class="btn sm" id="ttExport">Xuất report (${fmt(list.length)} video)</button>` : ""}${ttCopyText ? `<button class="btn ghost sm" id="ttCopy">Sao chép danh sách</button>` : ""}${picked || mood ? `<button class="btn ghost sm" id="ttClear">Bỏ lọc</button>` : ""}</span>` : ""}</div>
     ${top.length ? `<div class="tt-grid">${top.slice(0, ttTalkAll ? TT_TALK_MAX : TT_TALK).map((v, i) => ttTagged(v, ttCard(v, { who: true, rank: i + 1 }))).join("")}</div>
     ${top.length > TT_TALK ? `<div class="tt-more"><button class="btn ghost" id="ttTalkMore" aria-expanded="${ttTalkAll}">${ttTalkAll ? "Thu gọn" : `Xem thêm (còn ${top.length - TT_TALK} video)`}</button></div>` : ""}` : `<div class="empty">Chưa tìm thấy video ${mood || "nào"} trong ${ttHours} giờ qua.</div>`}
     ${nsSrc([["TikTok", ttTagUrl("sontungmtp"), "video công khai nhắc tới Sơn Tùng"]])}
@@ -2538,6 +2602,7 @@ function afterTikTok() {
   $$("[data-tag]").forEach((s) => s.onchange = () => ttSetTag(s.dataset.tag, s.value));
   $$("[data-mood]").forEach((b) => b.onclick = () => { ttMood = b.dataset.mood === ttMood ? "" : b.dataset.mood; render(true); });
   if ($("#ttClear")) $("#ttClear").onclick = () => { ttTopic = ttMood = ""; render(true); };
+  if ($("#ttExport")) $("#ttExport").onclick = () => ttDownload(ttExport);
   if ($("#ttCopy")) $("#ttCopy").onclick = async () => {
     try { await navigator.clipboard.writeText(ttCopyText); toast({ title: "Đã sao chép danh sách", level: "success" }); }
     catch { toast({ title: "Trình duyệt không cho sao chép", level: "warning" }); }
