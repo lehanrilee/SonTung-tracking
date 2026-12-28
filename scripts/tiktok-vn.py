@@ -5,9 +5,10 @@
     python3 scripts/tiktok-vn.py               # one reading now (never two within 10 hours)
 
 The update machine on GitHub is abroad: TikTok gives it no numbers for these videos. This asks TikTok for the
-channel's newest page (one request, no login) and for the older videos of VIETNAM_ONLY (one each), and saves their
-counts as the repository variable TT_VN with `gh`; the next update run adds them (tracker/tiktok.py). Refused by
-TikTok, it leaves it alone for a day, then two, four… Needs the GitHub CLI signed in to the repository.
+channel's video list (about two requests, no login): its newest page, and the one with an older video of
+VIETNAM_ONLY. It saves the counts as the repository variable TT_VN with `gh`; the next update run adds them
+(tracker/tiktok.py). Refused by TikTok, it leaves it alone for a day, then two, four… Needs the GitHub CLI signed
+in to the repository.
 """
 from __future__ import annotations
 
@@ -47,27 +48,48 @@ def save(s: dict) -> None:
 
 
 def gh() -> str:
-    path = shutil.which("gh") or next((p for p in ("/opt/homebrew/bin/gh", "/usr/local/bin/gh") if os.path.exists(p)), "")
+    path = shutil.which("gh") or next((p for p in (os.path.expanduser("~/.local/bin/gh"), "/opt/homebrew/bin/gh",
+                                                      "/usr/local/bin/gh") if os.path.exists(p)), "")
     if not path:
         sys.exit("Chưa có GitHub CLI (gh). Cài bằng: brew install gh, rồi gh auth login")
     return path
 
 
-def read(ts: int, sec_uid: str) -> dict:
-    items = {str(it.get("id")): it for it in social.tiktok_feed(sec_uid, ts * 1000)[0]}
-    for vid in tiktok.VIETNAM_ONLY:
-        if vid not in items:
-            time.sleep(tiktok.PAUSE * 2)
-            items[vid] = tiktok.fetch_video(HANDLE, vid)
+def read(ts: int, sec_uid: str) -> tuple:
+    """(what was read, why it stopped early or None). Only the channel's video list: TikTok answers a video's own
+    page with a check here, so those are not asked."""
+    items, error = {}, None
+    cursors = [ts] + sorted((social.tt_video_time(v) + 1 for v in tiktok.VIETNAM_ONLY), reverse=True)
+    oldest = ts + 1
+    for cursor in cursors:
+        if cursor >= oldest:
+            continue  # inside a page already read
+        try:
+            if items:
+                time.sleep(tiktok.PAUSE * 2)
+            page = social.tiktok_feed(sec_uid, cursor * 1000)[0]
+        except social.SocialError as e:
+            if not items:
+                raise
+            error = str(e)
+            break
+        items.update((str(it.get("id")), it) for it in page)
+        oldest = min([int(it["createTime"]) for it in page if it.get("createTime")] + [cursor])
     rows = []
     for it in items.values():
-        row = social.tiktok_post(it) if it else None
+        row = social.tiktok_post(it)
         if row:
             row["text"] = row["text"][:300]
             rows.append(dict(row, cover_url=tiktok.cover_url(it)))
     if not rows:
-        raise social.SocialError("TikTok không trả về video nào")
-    return {"at": ts, "items": rows}
+        raise social.SocialError("TikTok trả về danh sách video trống")
+    return {"at": ts, "items": rows}, error
+
+
+def rest(s: dict, ts: int, error: str) -> None:
+    n = s.get("refused", 0)
+    save(dict(s, refused=n + 1, until=ts + DAY * min(2 ** n, 8)))
+    print("TikTok từ chối: %s. Nghỉ %d ngày rồi thử lại." % (error, min(2 ** n, 8)))
 
 
 def once() -> bool:
@@ -84,23 +106,27 @@ def once() -> bool:
         sec = s.get("sec_uid") or social.fetch_tiktok(HANDLE).get("sec_uid")
         if not sec:
             raise social.SocialError("TikTok không trả về hồ sơ kênh")
-        d = read(ts, sec)
+        s["sec_uid"] = sec
+        d, error = read(ts, sec)
     except social.SocialError as e:
         if "không kết nối được" in str(e):  # no internet here, not a refusal
             print("Chưa đọc được: %s." % e)
             return False
-        n = s.get("refused", 0)
-        save(dict(s, refused=n + 1, until=ts + DAY * min(2 ** n, 8)))
-        print("Chưa đọc được: %s. Nghỉ %d ngày rồi thử lại." % (e, min(2 ** n, 8)))
+        rest(s, ts, str(e))
         return False
-    save({"last": ts, "sec_uid": sec})
+    if error:
+        rest(dict(s, last=ts), ts, error)  # what was read before that is still sent
+    else:
+        save({"last": ts, "sec_uid": sec})
     done = subprocess.run([tool, "variable", "set", "TT_VN", "--repo", REPO], input=json.dumps(d).encode(),
                           capture_output=True)
     if done.returncode:
-        save({"sec_uid": sec, "until": ts + 3600})
         print("Đọc được nhưng chưa gửi được lên GitHub. Kiểm tra: gh auth status")
         return False
     found = {r["id"] for r in d["items"]}
+    missing = [v for v in tiktok.VIETNAM_ONLY if v not in found]
+    if missing:
+        print("Không có trong danh sách TikTok trả về: %s" % ", ".join(missing))
     print("Xong: %d video, trong đó %d/%d video chỉ mở ở Việt Nam. Website có số mới ở lần cập nhật kế tiếp."
           % (len(found), len(found & set(tiktok.VIETNAM_ONLY)), len(tiktok.VIETNAM_ONLY)))
     return True

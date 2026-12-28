@@ -134,22 +134,29 @@ class TikTokTest(unittest.TestCase):
         spec.loader.exec_module(vn)
         vn.HOME, vn.STATE = self.dir.name, os.path.join(self.dir.name, "state.json")
         vn.save({"sec_uid": "OWN"})
-        feed = [video(v, self.ts) for v in tt.VIETNAM_ONLY[:-1]]
+        rows = [video(v, social.tt_video_time(v)) for v in tt.VIETNAM_ONLY]
         with mock.patch.object(vn, "gh", return_value="gh"), mock.patch.object(vn.time, "sleep"), \
-                mock.patch("builtins.print"), mock.patch.object(social, "tiktok_feed", return_value=(feed, True)) as page, \
-                mock.patch.object(tt, "fetch_video", return_value=video(tt.VIETNAM_ONLY[-1], self.ts)) as one, \
+                mock.patch("builtins.print"), \
+                mock.patch.object(social, "tiktok_feed", side_effect=[(rows[:-1], True), (rows[-1:], True)]) as page, \
+                mock.patch.object(tt, "fetch_video") as one, \
                 mock.patch.object(vn.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
             self.assertTrue(vn.once())
-            self.assertEqual((page.call_count, one.call_count), (1, 1))
+            self.assertEqual((page.call_count, one.call_count), (2, 0))
             sent = json.loads(run.call_args.kwargs["input"])
             self.assertEqual({r["id"] for r in sent["items"]}, set(tt.VIETNAM_ONLY))
             vn.once()
-            self.assertEqual(page.call_count, 1)  # not twice within 10 hours
+            self.assertEqual(page.call_count, 2)  # not twice within 10 hours
             vn.save({"sec_uid": "OWN"})
             page.side_effect = social.Blocked("429")
             self.assertFalse(vn.once())
             self.assertFalse(vn.once())
-            self.assertEqual(page.call_count, 2)  # refused: left alone
+            self.assertEqual(page.call_count, 3)  # refused: left alone
+            self.assertEqual(vn.state()["sec_uid"], "OWN")
+            vn.save({"sec_uid": "OWN"})
+            page.side_effect = [(rows[:-1], True), social.Blocked("429")]
+            vn.once()  # refused half-way: what was read is sent, then it rests
+            self.assertEqual(len(json.loads(run.call_args.kwargs["input"])["items"]), len(rows) - 1)
+            self.assertGreater(vn.state()["until"], vn.state()["last"])
 
     def test_official_sounds_only(self):
         music = dict(id="7712345678901234567", authorName="Son Tung M-TP", original=False, title="Supercar")
