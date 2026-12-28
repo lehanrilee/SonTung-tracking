@@ -2501,7 +2501,7 @@ function ttGate(url, opened) {
       if (open()) { box.close(); return; }
       box.insertAdjacentHTML("beforeend", `<a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Mở GitHub ↗</a>`); // the browser stopped the new tab
       $("a", box).onclick = () => setTimeout(() => { opened(); box.close(); }, 300);
-    }, 1000);
+    }, 2000);
   };
   $("[data-leave]", box).onclick = () => box.close();
   $("form", box).onsubmit = async (e) => {
