@@ -117,7 +117,13 @@ def initial(ts):
 def merge(rows, v):
     row = rows.setdefault(v["id"], {})
     if row.get("checked", 0) > v.get("checked", 0):
-        return
+        # The profile grid only has views. An older detail page can fill the other metrics.
+        if row.get("likes") is not None or v.get("likes") is None:
+            return
+        row["views_at"] = row["checked"]
+        v = {k: x for k, x in v.items() if k != "views"}
+    elif v.get("views") is not None:
+        row["views_at"] = v["checked"]
     for k, val in v.items():
         if val is not None and val != "":
             row[k] = val
@@ -177,17 +183,18 @@ def refresh(db, artist, ts):
             if views is not None:
                 row.update(views=views, views_at=ts, rounded=True)
         for obj in objects(dom):
-            if tag and "challengeInfo" in obj:
+            if tag and ("challengeInfo" in obj or "challenge" in obj):
                 tags.setdefault(tag, {}).update(hashtag(obj, tag, ts))
             if "desc" in obj and "author" in obj:
                 vid = str(obj.get("id"))
                 v = clip(obj, ts)
                 if target == vid and vid in rows:
-                    v = social.parse_tt_video(dom)
-                    if v and str(v["id"]) == vid and v.get("likes") is not None:
-                        v.update(handle=rows[vid]["handle"], id=vid, checked=ts)
-                    else:
-                        v = None
+                    st = obj.get("statsV2") or obj.get("stats") or {}
+                    if number(st.get("diggCount")) is not None:
+                        v = dict(id=vid, at=number(obj.get("createTime")) or social.tt_video_time(vid),
+                                 handle=rows[vid]["handle"], checked=ts, text=(obj.get("desc") or "")[:2000],
+                                 likes=number(st.get("diggCount")), comments=number(st.get("commentCount")),
+                                 shares=number(st.get("shareCount")), views=number(st.get("playCount")))
                 if v:
                     media = obj.get("video") or {}
                     v.update(duration=number(media.get("duration")), cover=media.get("cover"),
@@ -217,20 +224,6 @@ def refresh(db, artist, ts):
         scan(page("/@" + CHANNEL, True))
     else:
         scan(page("/search/video?q=" + quote("Sơn Tùng M-TP") + "&publish_time=1", True))
-    def priority(v):
-        return (v.get("attempt", 0), v.get("likes") is not None, -v["at"])
-    for own, limit in [(False, 10), (True, 5)]:
-        queue = sorted((v for v in rows.values() if (v["handle"] == CHANNEL) == own
-                        and (own or ts-v["at"] <= 48*HOUR)), key=priority)
-        for v in queue[:limit]:
-            if time.monotonic() >= deadline:
-                break
-            v["attempt"] = ts
-            path = "/@" + v["handle"] + "/video/" + v["id"]
-            dom = page(path)
-            if not dom or "__UNIVERSAL_DATA_FOR_REHYDRATION__" not in dom:
-                dom = page(path, True)
-            scan(dom, target=v["id"])
     due = sorted((mid for mid,r in sounds.items() if ts-r.get("at",0) >= 4*HOUR),
                  key=lambda mid: sounds[mid].get("attempt",0))
     for mid in list(dict.fromkeys(due[:2]+list(links)))[:3]:
@@ -253,6 +246,30 @@ def refresh(db, artist, ts):
                 if n is not None:
                     row.update(count=n, at=ts, rounded=m[1][-1].isalpha())
                     stats["music"] += 1
+    def priority(v):
+        return (v.get("attempt", 0), v.get("likes") is not None, -v["at"])
+    for own, limit in [(False, 10), (True, 5)]:
+        queue = sorted((v for v in rows.values() if (v["handle"] == CHANNEL) == own
+                        and (own or ts-v["at"] <= 48*HOUR)), key=priority)
+        for v in queue[:limit]:
+            if time.monotonic() >= deadline:
+                break
+            v["attempt"] = ts
+            path = "/@" + v["handle"] + "/video/" + v["id"]
+            dom = page(path)
+            if not dom or "__UNIVERSAL_DATA_FOR_REHYDRATION__" not in dom:
+                dom = page(path, True)
+            scan(dom, target=v["id"])
+            # TikTok oEmbed exposes public poster URLs even when no stats are returned.
+            if not v.get("cover") and time.monotonic() < deadline:
+                try:
+                    meta = json.loads(page("/oembed?url=" + quote(ROOT + path, safe="")))
+                    if str(meta.get("thumbnail_url", "")).startswith("https://"):
+                        v["cover"] = meta["thumbnail_url"]
+                        if not v.get("text"):
+                            v["text"] = (meta.get("title") or "")[:2000]
+                except (ValueError, AttributeError):
+                    pass
     db.set_setting("tt_listen", dict(version=2, checked=ts, turn=turn+1, next=ts+(1800 if any(stats.values()) else HOUR),
                                      scan=stats, tags=tags, sounds=sounds, videos=list(rows.values())))
 

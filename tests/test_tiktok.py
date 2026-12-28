@@ -41,3 +41,27 @@ class TikTok(unittest.TestCase):
         self.assertEqual(snap["sounds"][self.music["id"]]["count"], 8814)
         self.assertEqual(tt.snapshot(db, "s", self.ts+97*3600)["videos"], [])
         self.assertEqual(db.set_setting.call_args.args[1]["sounds"][self.music["id"]]["at"], self.ts)
+
+    def test_rendered_card_and_older_details(self):
+        dom = ('<a href="/@author/video/7724027631758249217"><img alt="#sontungmtp #yfest created by Sky" '
+               'src="https://example.org/"><strong data-e2e="video-views">12.4M</strong></a>')
+        name, vid, text, cover, views = next(tt.cards(dom))
+        self.assertEqual((name, text, views), ("author", "#sontungmtp #yfest", 12400000))
+        rows = {vid:dict(views=views,checked=110)}
+        tt.merge(rows, dict(id=vid,likes=200,views=300,checked=90))
+        self.assertEqual((rows[vid]["views"],rows[vid]["views_at"]), (views,110))
+        self.assertEqual((rows[vid]["likes"],rows[vid]["checked"]), (200,90))
+
+    @patch("tracker.tiktok.read", return_value="")
+    def test_first_run_without_new_results(self, read):
+        db = Mock()
+        db.get_setting.return_value = {}
+        db.tracks_of.return_value = []
+        tt.refresh(db, "s", tt.OBSERVED+100)
+        db.get_setting.return_value = db.set_setting.call_args.args[1]
+        snap = tt.snapshot(db, "s", tt.OBSERVED+101)
+        self.assertTrue(snap["channel"])
+        self.assertTrue(all(v["handle"] == tt.CHANNEL for v in snap["channel"]))
+        self.assertTrue(all(v["handle"] != tt.CHANNEL for v in snap["videos"]))
+        self.assertTrue(all(v["checked"] == tt.OBSERVED for v in snap["channel"]))
+        self.assertFalse(tt.snapshot(db, "s", tt.OBSERVED+97*tt.HOUR)["videos"])
