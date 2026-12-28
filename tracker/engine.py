@@ -231,7 +231,8 @@ class Engine:
             try:
                 from . import tiktok
                 if os.environ.get("GITHUB_ACTIONS"):  # never from the owner's own computer (their home IP)
-                    tiktok.refresh(self.db, main_id, now(), (s.get("tiktok") or {}).get("listen") or [], force)
+                    tt = s.get("tiktok") or {}
+                    tiktok.refresh(self.db, main_id, now(), tt.get("listen") or [], tt.get("accounts") or [], force)
             except Exception:
                 traceback.print_exc()  # Keep the last sample if TikTok changes its markup.
             self._check_mmv(s)

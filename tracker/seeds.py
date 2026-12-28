@@ -31,7 +31,8 @@ DEFAULT_SETTINGS = {
         "x": "sontungmtp777",
         "threads": "sontungmtp",
     },
-    "tiktok": {"listen": []},       # hashtags the TikTok tab always looks under (events…); it finds others alone
+    # Hashtags (events…) the TikTok tab always looks under and channels it always follows; it finds others alone.
+    "tiktok": {"listen": [], "accounts": []},
     "yt_new_step": 1_000_000,       # new / pinned music videos under 10M views: every +1M
     "yt_subs_step": 1_000_000,      # subscribers: 12M, 13M…
     "yt_total_step": 100_000_000,   # total channel views without Shorts: every +100M

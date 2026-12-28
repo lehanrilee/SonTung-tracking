@@ -2,8 +2,9 @@
 
 - every video of the channel, with all its counts: the feed TikTok's website loads for a creator (social.tiktok_feed);
 - hashtags and sounds: TikTok's official embeds, which print the totals ("videoCount", "viewCount");
-- what is being said about Sơn Tùng M-TP: recent posts found under event hashtags and on accounts that already
-  mentioned him. Their hashtags and authors are where the next refresh looks, so new topics are picked up alone.
+- what is being said about Sơn Tùng M-TP: recent posts whose caption or hashtags name him, on the accounts that often
+  post about him (config "tiktok.accounts", plus every author met under the hashtags) and under event hashtags. New
+  accounts and topics are picked up alone. TikTok's own search answers with a captcha: it is not used.
 
 Gentle on purpose: one request at a time, two seconds apart, and each part of the site is left alone for an hour,
 then two, four… up to a day when it answers "too many requests" or keeps refusing. The last numbers stay (with their
@@ -34,7 +35,11 @@ WINDOW, KEEP = 48 * HOUR, 96 * HOUR  # posts about him: the page compares 48 hou
 BUDGET, FIRST_BUDGET = 200, 400  # seconds for one refresh; the very first one reads everything once
 PAUSE = 2.0                  # between two requests
 REFUSALS = 2                 # refused twice in a row (or told "too many requests" once): leave it alone for a while
-TAGS_RUN, SOUNDS_RUN, TOPICS_RUN, ACCOUNTS_RUN, DETAILS_RUN = 4, 4, 5, 4, 8
+TAGS_RUN, SOUNDS_RUN, TOPICS_RUN, ACCOUNTS_RUN, DETAILS_RUN = 4, 4, 5, 14, 6
+ACCOUNT_PAGES = 4            # an account's newest posts, back to its last reading (~15 per page)
+CANDIDATE = 45 * DAY         # who posted about him that recently is worth following …
+VIRAL = 1_000_000            # … or whoever had a post about him with that many views, however old
+FOLLOWED = 80                # accounts followed at most, besides those in the config
 
 TAGS = ("sontungmtp", "sơntùngmtp", "sơntungmtp", "sontung_mtp", "son_tung_mtp", "sơn_tùng_mtp", "skysontungmtp",
         "sontungmtpsky", "sontungm_tp", "sontungmtp_winmtp_skymtp", "sontungmtp💙", "sontungmtp☁", "sontungmtp🖤",
@@ -77,7 +82,9 @@ def fold(s: Optional[str]) -> str:
 
 
 def related(text: str) -> bool:
-    return "sontung" in fold(text) or "@capyboiii_7" in text.lower()
+    """The caption (words or hashtags) names him."""
+    low = unicodedata.normalize("NFC", text.lower())
+    return "sontung" in fold(text) or "@capyboiii_7" in low or bool(re.search(r"\bm-?tp\b|\bsếp tùng\b", low))
 
 
 def hashtags(text: str) -> List[str]:
@@ -148,6 +155,14 @@ def from_vietnam() -> Dict:
         return {"at": 0, "items": []}
 
 
+def fetch_sec_uid(handle: str) -> Optional[str]:
+    status, page = social.http_get(social.TT_PROFILE % handle, social.NAVIGATE, timeout=15)
+    try:
+        return social.parse_tt_profile(page)["sec_uid"] if status == 200 else None
+    except social.SocialError:
+        raise Refused("HTTP %s" % status) from None
+
+
 def store_cover(db, row: Dict, url: Optional[str]) -> None:
     """Keep the video's picture (TikTok's links to it expire after two days); the website serves its own copy."""
     if not url or row.get("cover") or not url.startswith("https://"):
@@ -162,7 +177,7 @@ def store_cover(db, row: Dict, url: Optional[str]) -> None:
 
 
 class Refresh:
-    def __init__(self, db, artist: str, ts: int, listen=()):
+    def __init__(self, db, artist: str, ts: int, listen=(), accounts=()):
         self.db, self.ts = db, ts
         d = db.get_setting("tt_listen", {}) or {}
         self.end = time.monotonic() + (BUDGET if d.get("version") == VERSION else FIRST_BUDGET)
@@ -175,6 +190,9 @@ class Refresh:
         for sid, title in SOUNDS.items():
             d["sounds"].setdefault(sid, {"title": title})
         self.d, self.listen = d, [t.lstrip("#").lower() for t in listen]
+        self.follow = [a.lstrip("@") for a in accounts]
+        for a in self.follow:
+            d["accounts"].setdefault(a, {})
         self.songs = {fold(r["name"]): r["name"] for r in db.tracks_of(artist) if r["name"]}
         self.songs.update({fold(t): t for t in SOUNDS.values()})
         self.profile = (db.get_setting("social_state", {}) or {}).get("tiktok") or {}
@@ -347,13 +365,22 @@ class Refresh:
         if count is not None:
             row.update(count=count, at=self.ts)
             self.db.record_bucketed("tt:sound:" + sid, "videos", count, self.ts, 3 * HOUR)
+        self.found(d["videos"])
 
     def found(self, videos: List[Dict]) -> None:
         """Posts listed under a hashtag: keep the recent ones about him, their counts come from their own page."""
         for v in videos:
             vid, handle, text = str(v.get("id")), v.get("authorUniqueId"), v.get("desc") or ""
             at = social.tt_video_time(vid)
-            if handle and handle != self.profile.get("handle") and at and 0 <= self.ts - at <= WINDOW and related(text):
+            if not handle or handle == self.profile.get("handle") or not at or not related(text):
+                continue
+            viral = (social._int(v.get("playCount")) or 0) >= VIRAL
+            if viral or 0 <= self.ts - at <= CANDIDATE:
+                account = self.d["accounts"].setdefault(handle, {})
+                if viral:
+                    account["viral"] = True
+                account["at"] = max(at, account.get("at", 0))
+            if 0 <= self.ts - at <= WINDOW:
                 self.d["mentions"].setdefault(vid, {"id": vid, "handle": handle, "at": at, "text": text[:2000]})
 
     def mention(self, it: Optional[Dict]) -> None:
@@ -365,7 +392,8 @@ class Refresh:
         row = self.item(it, self.d["mentions"])
         author = it.get("author") if isinstance(it.get("author"), dict) else {}
         if row and author.get("secUid") and author.get("uniqueId") != self.profile.get("handle"):
-            account = self.d["accounts"].setdefault(author["uniqueId"], {"sec": author["secUid"]})
+            account = self.d["accounts"].setdefault(author["uniqueId"], {})
+            account["sec"] = author["secUid"]
             account["at"] = max(at, account.get("at", 0))
 
     def listening(self) -> None:
@@ -379,10 +407,35 @@ class Refresh:
             self.d["listened"] = self.ts  # not when time was up: the next refresh does it
 
         def account(name):
-            acc[name]["tried"] = self.ts
-            for it in self.ask("feed", social.tiktok_feed, acc[name]["sec"], self.ts * 1000)[0]:
-                self.mention(it)
-        self.each("accounts", sorted(acc, key=lambda a: acc[a].get("tried", 0))[:ACCOUNTS_RUN], account)
+            a, cursor = acc[name], self.ts
+            since = max(a.get("read", 0), self.ts - WINDOW)
+            if not a.get("sec"):
+                try:
+                    a["sec"] = self.ask("page", fetch_sec_uid, name)
+                except social.SocialError:
+                    a["tried"] = self.ts
+                    raise
+                a["tried"] = self.ts
+            for _ in range(ACCOUNT_PAGES if a["sec"] else 0):
+                items, more = self.ask("feed", social.tiktok_feed, a["sec"], cursor * 1000)
+                a["tried"] = self.ts
+                for it in items:
+                    self.mention(it)
+                cursor = min([int(it["createTime"]) for it in items if it.get("createTime")] or [0])
+                if not more or cursor <= since:
+                    break
+            a["read"] = self.ts
+
+        def every(name):
+            """Hours between two readings: the more recently they posted about him, the sooner."""
+            age = self.ts - acc[name].get("at", 0)
+            hours = 3 if age < WINDOW else 12 if age < 14 * DAY else 24 if age < CANDIDATE else 72
+            return (min(hours, 6) if name in self.follow else hours) * HOUR
+        due = [a for a in acc if self.ts - acc[a].get("tried", 0) >= every(a) - 600]
+        due.sort(key=lambda a: acc[a].get("tried", 0))
+        self.each("accounts", due[:ACCOUNTS_RUN], account)
+        if any(not a.get("tried") for a in acc.values()):
+            self.d.pop("listened", None)  # accounts still waiting for their first reading: go on in 30 minutes
 
         def detail(vid):
             m[vid]["tried"] = self.ts
@@ -391,7 +444,8 @@ class Refresh:
                 self.mention(it)
             elif m[vid].get("views") is None:
                 del m[vid]  # deleted, private or closed to this country before it was ever read
-        due = sorted((v for v, r in m.items() if r.get("checked") != self.ts and self.ts - r["at"] <= WINDOW),
+        due = sorted((v for v, r in m.items() if self.ts - r["at"] <= WINDOW
+                      and (self.ts - r.get("checked", 0) >= 3 * HOUR or not r.get("cover") and r.get("tried") != self.ts)),
                      key=lambda v: (m[v].get("tried", 0), -m[v]["at"]))
         self.each("details", due[:DETAILS_RUN], detail)
 
@@ -407,7 +461,9 @@ class Refresh:
             gone = [v for v, r in d["mentions"].items() if self.ts - r["at"] > KEEP]
             for v in gone:
                 del d["mentions"][v]
-            d["accounts"] = dict(sorted(d["accounts"].items(), key=lambda x: -x[1].get("at", 0))[:60])
+            others = sorted((x for x in d["accounts"].items() if x[0] not in self.follow
+                             and (x[1].get("viral") or self.ts - x[1].get("at", 0) <= CANDIDATE)), key=lambda x: -x[1]["at"])
+            d["accounts"] = dict([(a, d["accounts"][a]) for a in self.follow] + others[:FOLLOWED])
             self.db.keep_pictures("tt:", ["tt:" + v for v in list(d["mentions"]) + list(d["channel"])])
             self.db.x("DELETE FROM series WHERE entity LIKE 'tt:v:%' AND ts<?", (self.ts - 60 * DAY,))
             d.update(checked=self.ts, next=self.ts + EVERY - 120, log=self.log)
@@ -415,7 +471,7 @@ class Refresh:
             print("tiktok: %d lượt đọc · " % self.asked + " · ".join("%s %s" % x for x in self.log.items()), flush=True)
 
 
-def refresh(db, artist: str, ts: int, listen=(), force: bool = False) -> None:
+def refresh(db, artist: str, ts: int, listen=(), accounts=(), force: bool = False) -> None:
     old = db.get_setting("tt_listen", {}) or {}
     profile = (db.get_setting("social_state", {}) or {}).get("tiktok") or {}
     if ts < (profile.get("rest") or {}).get("until", 0):
@@ -423,7 +479,7 @@ def refresh(db, artist: str, ts: int, listen=(), force: bool = False) -> None:
     new_video = (profile.get("posts") or 0) > (old.get("posts") or 0) > 0
     if not force and not new_video and old.get("version") == VERSION and ts < old.get("next", 0):
         return
-    Refresh(db, artist, ts, listen).run()
+    Refresh(db, artist, ts, listen, accounts).run()
 
 
 def snapshot(db, artist: str, ts: int) -> Dict:

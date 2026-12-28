@@ -61,7 +61,7 @@ Chỉ chủ repo thay đổi được, bằng cách sửa `config/tracking.json`
 | `pool` | thêm nghệ sĩ vào bảng Top Vpop |
 | `ml_peaks` | kỷ lục monthly listeners từ nguồn khác: `{"<link nghệ sĩ>": {"value": 2485000, "date": "2024-01-31", "source": "app.artist.tools", "url": "…"}}` |
 | `social` | tài khoản của nghệ sĩ cho tab Social: `facebook`, `instagram`, `tiktok`, `x`, `threads` (link trang hoặc tên tài khoản; để trống = không theo dõi) |
-| `tiktok` | `listen`: các hashtag sự kiện mà tab TikTok luôn tìm (VD `"yfesthanoi"`); các hashtag khác app tự tìm |
+| `tiktok` | `listen`: các hashtag sự kiện mà tab TikTok luôn tìm (VD `"yfesthanoi"`); `accounts`: các kênh hay đăng về Sơn Tùng mà app luôn theo dõi (VD `"showbeat_official"`). Hashtag và kênh khác app tự tìm thêm |
 | `goatcounter` | bộ đếm lượt truy cập [GoatCounter](https://www.goatcounter.com) (link `https://<mã>.goatcounter.com/count` hoặc chỉ `<mã>`): đếm lượt xem từng tab và số người xem của bản public, không dùng cookie; số liệu chỉ chủ tài khoản GoatCounter xem được. Không đếm bản riêng `rieng.html`. Muốn bỏ qua lượt xem của chính mình trên bản public: mở `…/SonTung-tracking/#toggle-goatcounter` một lần trên mỗi máy |
 
 ## Bản riêng của chủ web
@@ -137,7 +137,7 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 | Social: TikTok | trang TikTok công khai: follower, tổng lượt thích, số video (chính xác) | ~15 phút/lần |
 | TikTok: video của kênh | danh sách video công khai của kênh trên tiktok.com; TikTok làm tròn lượt xem, thích, chia sẻ khi lớn, bình luận và lượt lưu chính xác | video mới nhất 30 phút/lần hoặc ngay khi có video mới; cả kênh 3 giờ/lần |
 | TikTok: hashtag, sound | [khung nhúng chính thức](https://developers.tiktok.com/doc/embed-videos) của TikTok | 6 giờ/lần |
-| TikTok: đang nói gì về Sơn Tùng | video công khai tìm thấy qua hashtag và các tài khoản hay nhắc tới Sơn Tùng (một mẫu, không phải toàn bộ TikTok) | 1 giờ/lần |
+| TikTok: đang nói gì về Sơn Tùng | video công khai có tên Sơn Tùng trong caption hoặc hashtag, ở các kênh hay đăng về Sơn Tùng và dưới các hashtag (một mẫu, không phải toàn bộ TikTok; trang tìm kiếm của TikTok đòi captcha nên app không dùng) | 1 giờ/lần |
 | Social: X | [FxTwitter](https://github.com/FxEmbed/FxEmbed) (follower, số bài) + website X đọc bằng tài khoản đăng nhập (`X_SESSION`, 5 bài gần nhất) | ~15 phút/lần; bài đăng 30 phút/lần |
 | Social: Threads | trang Threads công khai, không cần đăng nhập (follower, số thread, các bài gần nhất Threads hiện cho người chưa đăng nhập — thường 4 bài; số chính xác) | ~15 phút/lần |
 | Apple Music: BXH Top Songs hằng ngày (Việt Nam; bài mới: 18 quốc gia) | [kworb.net](https://kworb.net/charts/apple_s/vn.html) (bản sao BXH Apple Music) — Apple không công khai số lượt nghe | 3 giờ/lần |

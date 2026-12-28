@@ -36,7 +36,8 @@
     "threads": "https://www.threads.com/@sontungmtp"
   },
   "tiktok": {
-    "listen": ["yfesthanoi", "viettelyfest2026", "yfest2026"]
+    "listen": ["yfesthanoi", "viettelyfest2026", "yfest2026", "sontung", "mtpentertainment"],
+    "accounts": ["showbeat_official", "theanh28entertainment", "bimatshow.biz", "duythanhsky", "q.baosky96", "amthanhshowbiz", "tiin.vn", "kenh14official", "mono.fanclup", "theanh28musicc", "vbizstories", "17.sunrise", "windmusic221", "hiphopnationalvn"]
   },
   "songs": [],
   "unpin_songs": [],

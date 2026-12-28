@@ -35,7 +35,7 @@ class TikTokTest(unittest.TestCase):
         self.fan = video((self.ts - 3600) << 32, self.ts - 3600, "Sơn Tùng M-TP #yfesthanoi", "fan", 700)
         self.asked = []
 
-    def run_once(self, ts, feed=None, get=None, pictures=b"\xff\xd8x"):
+    def run_once(self, ts, feed=None, get=None, pictures=b"\xff\xd8x", accounts=()):
         def tiktok_feed(sec, cursor):
             self.asked.append("feed:" + sec)
             return (self.own, False) if sec == "OWN" else ([self.fan], False)
@@ -47,6 +47,10 @@ class TikTokTest(unittest.TestCase):
             if "/embed/tag/" in url:
                 return 200, embed({"videoCount": 10, "viewCount": 99}, [
                     {"id": self.fan["id"], "authorUniqueId": "fan", "desc": self.fan["desc"]}])
+            if "/video/" not in url:
+                return 200, '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">%s</script>' % json.dumps(
+                    {"__DEFAULT_SCOPE__": {"webapp.user-detail": {"userInfo": {
+                        "user": {"secUid": "S" + url.split("@")[1]}, "statsV2": {"followerCount": "9"}}}}})
             item = self.fan if "@fan" in url else None
             return 200, '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">%s</script>' % json.dumps(
                 {"__DEFAULT_SCOPE__": {"webapp.video-detail": {"itemInfo": {"itemStruct": item}}}})
@@ -54,7 +58,7 @@ class TikTokTest(unittest.TestCase):
                 mock.patch.object(social, "http_get", side_effect=get or http_get), \
                 mock.patch.object(social, "http_bytes", return_value=pictures), \
                 mock.patch.object(tt.time, "sleep"), mock.patch("builtins.print"):
-            tt.refresh(self.db, ARTIST, ts, ["yfesthanoi"])
+            tt.refresh(self.db, ARTIST, ts, ["yfesthanoi"], accounts)
         return tt.snapshot(self.db, ARTIST, ts)
 
     def test_whole_refresh(self):
@@ -100,6 +104,29 @@ class TikTokTest(unittest.TestCase):
         self.assertEqual(len(self.asked), 3)
         self.run_once(t + 3700, stop, stop)
         self.assertEqual(self.db.get_setting("tt_listen")["rests"]["feed"]["until"], t + 3700 + 2 * tt.HOUR)
+
+    def test_followed_channel_and_caption_words(self):
+        pages = [[video(50 + i, self.ts - (i + 1) * 3600, t, "news", 900) for i, t in enumerate(
+                     ("Sếp Tùng hát live", "M-TP đáng yêu", "ca sĩ khác #vpop"))],
+                 [video(60, self.ts - 30 * tt.HOUR, "sơn tùng", "news", 900), video(61, self.ts - 5 * tt.DAY, "sơn tùng", "news")],
+                 [video(62, self.ts - 6 * tt.DAY, "sơn tùng", "news")]]
+
+        def feed(sec, cursor):
+            if sec == "Snews":
+                self.asked.append(cursor)
+                return pages[len([a for a in self.asked if isinstance(a, int)]) - 1], True
+            return (self.own, False) if sec == "OWN" else ([self.fan], False)
+        d = self.run_once(self.ts, feed, accounts=["news"])
+        self.assertEqual({v["id"] for v in d["videos"] if v["handle"] == "news"}, {"50", "51", "60"})
+        self.assertEqual(len([a for a in self.asked if isinstance(a, int)]), 2)  # back 48 hours, no further
+        acc = self.db.get_setting("tt_listen")["accounts"]
+        self.assertEqual(set(acc), {"news", "fan"})  # the author met under a hashtag is followed too
+        r = tt.Refresh(self.db, ARTIST, self.ts)
+        old = (self.ts - 400 * tt.DAY) << 32
+        r.found([{"id": old, "authorUniqueId": "big", "desc": "#sontungmtp", "playCount": 5_000_000},
+                 {"id": old, "authorUniqueId": "small", "desc": "#sontungmtp", "playCount": 5_000}])
+        self.assertIn("big", r.d["accounts"])  # had a viral post about him once
+        self.assertNotIn("small", r.d["accounts"])
 
     def test_old_sample_with_copied_numbers_is_dropped(self):
         self.db.set_setting("tt_listen", {"version": 2, "tags": {"mtp": {"videoCount": 5}},
