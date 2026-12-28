@@ -239,6 +239,9 @@ class TikTokTest(unittest.TestCase):
                   sent(at=self.ts + 99999)]
         self.assertEqual(tags.apply(self.db, key, forged, self.ts), 0)
         self.assertEqual(tags.apply(self.db, key, [sent(), sent(at=self.ts - 5, **{"is": "negative"})], self.ts), 1)
+        many = json.dumps(vault.seal([{"id": vid, "is": "neutral", "at": self.ts - 9},
+                                      {"id": "77", "is": "negative", "at": self.ts}], key))
+        self.assertEqual(tags.apply(self.db, key, [many], self.ts), 1)  # the page sends what is waiting together
         self.assertEqual(tags.apply(self.db, key, [sent()], self.ts), 0)  # the same message read again
         d = self.run_once(self.ts + 2 * tt.HOUR)  # a later reading of TikTok does not undo it
         self.assertEqual(d["videos"][0]["stance"], {"is": "positive", "at": self.ts})

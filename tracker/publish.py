@@ -498,8 +498,7 @@ def main(argv=None) -> int:
                     f.write("PREMIERE_RUN_AT=%d\n" % run_at)
         if key and not args.no_update:
             try:
-                n = tags.read(app.db, key, int(time.time()))
-                print("tags: %d tag TikTok chủ web vừa đổi" % n, flush=True)
+                tags.read(app.db, key, int(time.time()))
             except Exception as e:  # ntfy.sh away: the page sends the change again, the next update reads it
                 print("tags: chưa đọc được (%s)" % type(e).__name__, flush=True)
         print("site: %d file dữ liệu → %s%s" % (export_site(app, args.out, key, cfg.get("goatcounter"), live_cfg),

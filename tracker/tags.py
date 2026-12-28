@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import urllib.request
+from collections import Counter
 from typing import Dict, List
 
 from . import vault
@@ -33,18 +34,22 @@ def fetch(key: str) -> List[str]:
 
 
 def apply(db, key: str, messages: List[str], ts: int) -> int:
-    """Keep the owner's latest choice for each video; whatever is not theirs is ignored."""
+    """Keep the owner's latest choice for each video; whatever is not theirs is ignored. Only counts are logged."""
     tags: Dict[str, Dict] = {i: t for i, t in (db.get_setting("tt_tags", {}) or {}).items() if ts - t["at"] < KEEP}
-    changed = 0
+    changed, skipped = 0, Counter()
     for text in messages:
         try:
-            m = vault.unseal(json.loads(text), key)
-            vid, choice, at = str(m["id"]), m["is"], int(m["at"])
-        except (ValueError, KeyError, TypeError):
-            continue
-        if choice in CHOICES and vid.isdigit() and ts - KEEP < at <= ts + 3600 and at > tags.get(vid, {}).get("at", 0):
-            tags[vid] = {"is": choice, "at": at}
-            changed += 1
+            sent = vault.unseal(json.loads(text), key)
+            for m in sent if isinstance(sent, list) else [sent]:
+                vid, choice, at = str(m["id"]), m["is"], int(m["at"])
+                if choice not in CHOICES or not vid.isdigit() or not ts - KEEP < at <= ts + 3600:
+                    skipped["không hợp lệ"] += 1
+                elif at > tags.get(vid, {}).get("at", 0):
+                    tags[vid] = {"is": choice, "at": at}
+                    changed += 1
+        except (ValueError, KeyError, TypeError) as e:
+            skipped[type(e).__name__] += 1
+    print("tags: %d tin, %d tag đổi, đang giữ %d%s" % (len(messages), changed, len(tags), " · bỏ qua %s" % dict(skipped) if skipped else ""), flush=True)
     db.set_setting("tt_tags", tags)
     return changed
 

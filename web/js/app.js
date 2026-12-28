@@ -2425,39 +2425,50 @@ let ttMood = "", ttCopyText = "";
    the next update reads. This device shows it at once and keeps it until the published data has it. */
 const ttCanTag = () => PRIVATE_PAGE && !!VAULT.data;
 const ttPending = () => { try { return JSON.parse(localStorage.getItem("st_tt_tags")) || {}; } catch { return {}; } };
-async function ttSendTag(id, tag) {
-  const raw = b64bytes(VAULT.key.replace(/-/g, "+").replace(/_/g, "/") + "=");
-  const box = [...await hmacBytes(raw, new TextEncoder().encode("tags"))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 40);
-  const res = await fetch(`https://ntfy.sh/tt${box}`, { method: "POST", body: JSON.stringify(await sealVault({ id, is: tag.is, at: tag.at }, VAULT.key)) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const all = ttPending();
-  if (all[id]?.at === tag.at) localStorage.setItem("st_tt_tags", JSON.stringify({ ...all, [id]: { ...tag, sent: nowSec() } }));
+const ttSavePending = (all) => localStorage.setItem("st_tt_tags", JSON.stringify(all));
+let ttSending = false;
+// Everything still waiting goes in one message, so a change lost on the way is repaired by the next one.
+async function ttSendTags() {
+  if (ttSending) return;
+  ttSending = true;
+  try {
+    const raw = b64bytes(VAULT.key.replace(/-/g, "+").replace(/_/g, "/") + "=");
+    const box = [...await hmacBytes(raw, new TextEncoder().encode("tags"))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 40);
+    for (;;) {
+      const part = Object.entries(ttPending()).filter(([, t]) => !t.sent).slice(0, 30); // ntfy.sh: 4 KB a message
+      if (!part.length) break;
+      const body = JSON.stringify(await sealVault(part.map(([id, t]) => ({ id, is: t.is, at: t.at })), VAULT.key));
+      const res = await fetch(`https://ntfy.sh/tt${box}`, { method: "POST", body });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const all = ttPending();
+      for (const [id, t] of part) if (all[id]?.at === t.at) all[id].sent = nowSec();
+      ttSavePending(all);
+    }
+  } finally { ttSending = false; }
 }
 function ttApplyPending(d) {
   if (!ttCanTag()) return;
-  const all = ttPending(), byId = new Map(d.videos.map((v) => [v.id, v]));
-  for (const [id, tag] of Object.entries(all)) {
-    const v = byId.get(id);
-    if (!v || v.stance?.at >= tag.at) { delete all[id]; continue; }
+  const all = {}, saved = ttPending();
+  for (const v of d.videos) {
+    const tag = saved[v.id];
+    if (!tag || v.stance?.at >= tag.at) continue; // published: no longer waiting
     v.stance = { is: tag.is, at: tag.at };
-    if (nowSec() - (tag.sent || 0) > 3600) { // not sent, or lost on the way: once more
-      all[id] = { ...tag, sent: nowSec() };
-      ttSendTag(id, tag).catch(() => localStorage.setItem("st_tt_tags", JSON.stringify({ ...ttPending(), [id]: { ...tag, sent: 0 } })));
-    }
+    all[v.id] = nowSec() - tag.sent > 1500 ? { ...tag, sent: 0 } : tag; // two updates went by without it: once more
   }
-  localStorage.setItem("st_tt_tags", JSON.stringify(all));
+  ttSavePending(all);
+  if (Object.values(all).some((t) => !t.sent)) ttSendTags().then(ttTagState, ttTagState);
+}
+function ttTagState() {
+  const list = Object.values(ttPending()), failed = list.filter((t) => !t.sent).length, box = $("#ttTagState");
+  if (!box) return;
+  box.innerHTML = failed && !ttSending ? `⚠️ ${failed} tag bạn đổi chưa gửi đi được, mới lưu trên máy này. <button class="btn ghost sm" id="ttResend">Gửi lại</button>`
+    : list.length ? `⏳ ${list.length} tag bạn đổi đang chờ lên bản public ở lần cập nhật kế tiếp (15 đến 20 phút).` : "";
+  if ($("#ttResend")) $("#ttResend").onclick = () => ttSendTags().then(ttTagState, ttTagState);
 }
 async function ttSetTag(id, is) {
-  const tag = { is, at: nowSec() };
-  localStorage.setItem("st_tt_tags", JSON.stringify({ ...ttPending(), [id]: { ...tag, sent: nowSec() } }));
-  render(true);
-  try {
-    await ttSendTag(id, tag);
-    toast({ title: `Đã đổi tag thành ${is}`, body: "Bản public đổi theo ở lần cập nhật kế tiếp, khoảng 15 đến 20 phút.", level: "success" });
-  } catch {
-    localStorage.setItem("st_tt_tags", JSON.stringify({ ...ttPending(), [id]: { ...tag, sent: 0 } }));
-    toast({ title: "Chưa gửi được", body: "Tag đã lưu trên máy này, trang sẽ tự gửi lại.", level: "warning" });
-  }
+  ttSavePending({ ...ttPending(), [id]: { is, at: nowSec(), sent: 0 } });
+  await render(true); // sends it
+  toast({ title: `Đã đổi tag thành ${is}`, level: "success" });
 }
 const ttTagged = (v, card) => (ttCanTag() && v.stance ? `<div class="tt-cell">${card}<label class="tt-edit">Đổi tag
   <select class="input" data-tag="${esc(v.id)}">${TT_MOODS.map((k) => `<option ${v.stance.is === k ? "selected" : ""}>${k}</option>`).join("")}</select></label></div>` : card);
@@ -2470,7 +2481,7 @@ function ttStances(list) {
   }).join("")}</div>
     ${methodNote("", ["Chấm theo lời khen, chê dành cho Sơn Tùng trong caption và hashtag, không tính theo tim hay lượt xem. Chỉ đưa tin, không khen không chê là neutral.",
     "Unknown: giọng đùa, vừa khen vừa chê hoặc caption không đủ chữ, nên tự xem lại. Máy không nghe được lời nói và không đọc được chữ trên hình, nên clip chê mà caption không nói ra có thể nằm ở neutral hoặc unknown.",
-    ...(ttCanTag() ? ["Đổi tag ngay dưới từng video. Tag bạn chọn được giữ nguyên ở các lần cập nhật sau và hiện cả trên bản public."] : [])])}`;
+    ...(ttCanTag() ? ["Đổi tag ngay dưới từng video. Tag bạn chọn được giữ nguyên ở các lần cập nhật sau và hiện cả trên bản public."] : [])])}${ttCanTag() ? `<p class="tt-state" id="ttTagState" role="status"></p>` : ""}`;
 }
 /* A one-sheet Excel file, without a library: an uncompressed zip of small XML parts.
    A cell is a text, a number, null, or { v, s: style, href }. Styles: see XLSX_STYLES. */
@@ -2599,6 +2610,7 @@ function afterTikTok() {
   $$("[data-jump]").forEach((b) => b.onclick = () => $("#" + b.dataset.jump).scrollIntoView());
   $$("#ttHours button").forEach((b) => b.onclick = () => { ttHours = +b.dataset.hours; ttTopic = ""; render(true); });
   $$("[data-topic]").forEach((b) => b.onclick = () => { ttTopic = b.dataset.topic === ttTopic ? "" : b.dataset.topic; render(true); });
+  ttTagState();
   $$("[data-tag]").forEach((s) => s.onchange = () => ttSetTag(s.dataset.tag, s.value));
   $$("[data-mood]").forEach((b) => b.onclick = () => { ttMood = b.dataset.mood === ttMood ? "" : b.dataset.mood; render(true); });
   if ($("#ttClear")) $("#ttClear").onclick = () => { ttTopic = ttMood = ""; render(true); };
