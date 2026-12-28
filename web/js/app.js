@@ -670,8 +670,8 @@ function pageDashboard() {
         <div class="card card-red kpi"><small>Tổng stream Spotify</small><div class="v num">${fmt(m.value)}</div><div class="d">${deltaHtml(m.last_delta, m.last_delta_at)}</div>
           <button type="button" id="streamHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button>
         </div>
-        <div class="card kpi"><small>Người nghe hàng tháng</small><div class="v num">${fmt(m.monthly_listeners)}</div><div class="d">${deltaHtml(m.ml_delta, m.ml_delta_at)}</div></div>
-        <div class="card kpi"><small>Người theo dõi</small><div class="v num">${fmt(m.followers)}</div><div class="d">${isNum(m.followers_delta) ? `<span class="${m.followers_delta >= 0 ? "up" : "down"}">${signed(m.followers_delta)}</span>` : `<span class="faint">—</span>`}</div></div>
+        <div class="card kpi"><small>Người nghe hàng tháng</small><div class="v num">${fmt(m.monthly_listeners)}</div><div class="d">${deltaHtml(m.ml_delta, m.ml_delta_at)}</div><button type="button" id="mlHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button></div>
+        <div class="card kpi"><small>Người theo dõi</small><div class="v num">${fmt(m.followers)}</div><div class="d">${isNum(m.followers_delta) ? `<span class="${m.followers_delta >= 0 ? "up" : "down"}">${signed(m.followers_delta)}</span>` : `<span class="faint">—</span>`}</div><button type="button" id="followersHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button></div>
         <div class="card kpi"><small>Tăng mỗi ngày</small><div class="v num">${isNum(m.rate) ? fmt(m.rate) : "—"}</div><div class="d faint">${isNum(m.rate) ? "stream/ngày, tính từ các lần Spotify cập nhật" : "Có sau lần Spotify cập nhật lượt nghe kế tiếp"}</div></div>
         <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(m.next_milestone)}</div>
           <div class="bar bar-sm"><div class="bar-fill" style="width:${(stepDone * 100).toFixed(2)}%"></div></div>
@@ -771,6 +771,8 @@ function afterDashboard() {
   const m = st.main;
   if (!m) return;
   $("#streamHistory").onclick = () => openStreamHistory(m);
+  $("#mlHistory").onclick = () => openAudienceHistory(m, "ml", $("#mlHistory"));
+  $("#followersHistory").onclick = () => openAudienceHistory(m, "followers", $("#followersHistory"));
   const rows = [{ name: m.name, value: m.value, main: true }].concat(st.rivals.filter((r) => isNum(r.value)).map((r) => ({ name: r.name, value: r.value, color: r.color })));
   rows.sort((a, b) => b.value - a.value);
   if ($("#cmpBar")) barChart($("#cmpBar"), rows.filter((r) => isNum(r.value)));
@@ -2478,6 +2480,33 @@ function openViewHistory(ch, trigger) {
       "“So với hôm trước” so sánh mức tăng của hai ngày trọn vẹn liên tiếp.",
       rows.some((r) => r.partial && isNum(r.gain)) && "* Ngày đầu chỉ tính từ lúc bắt đầu theo dõi.",
       rows.some((r) => !isNum(r.diff)) && "N/A khi chưa đủ dữ liệu.",
+    ],
+  });
+}
+
+async function openAudienceHistory(m, metric, trigger) {
+  const unit = metric === "ml" ? "người nghe hàng tháng" : "người theo dõi";
+  const box = openHistoryDialog(trigger, "Spotify · " + m.name, (metric === "ml" ? "Người nghe hàng tháng" : "Người theo dõi") + " theo ngày");
+  let points;
+  try {
+    const data = await api(`/api/series?metric=${metric}&entities=a:${m.id}`);
+    points = data.series[0]?.points || [];
+  } catch {
+    if (!box.isConnected) return;
+    box.innerHTML = 'Chưa tải được lịch sử. <button class="btn ghost sm">Thử lại</button>';
+    $("button", box).onclick = () => openAudienceHistory(m, metric, trigger);
+    return;
+  }
+  if (!box.isConnected || $("#modal").hidden) return;
+  const days = streamDays(points, S.state.generated_at || m.last_checked_at);
+  renderDailyHistory(box, days, {
+    unit, source: src([["Spotify · " + m.name, spotifyArtist(m.id)]]),
+    notes: (rows) => [
+      "Chênh lệch số liệu ghi nhận theo ngày, giờ Việt Nam; có thể tăng hoặc giảm.",
+      metric === "ml" && "Monthly listeners là số người nghe trong 28 ngày gần nhất, không phải số người nghe riêng trong ngày.",
+      "So với hôm trước là chênh lệch giữa hai mức tăng/giảm.",
+      rows.some((r) => r.partial) && "* Ngày đầu chỉ tính từ lúc bắt đầu theo dõi.",
+      rows.some((r) => !isNum(r.diff)) && "N/A khi chưa có cập nhật hoặc thiếu dữ liệu đối chiếu.",
     ],
   });
 }
