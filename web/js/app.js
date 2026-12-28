@@ -2491,11 +2491,11 @@ function ttGate(url, opened) {
   const refuse = () => {
     const w = ttWrong(), locked = w.n > 1;
     const until = new Date((w.at + TT_LOCK) * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
-    $(".tt-gate-no", box).innerHTML = w.n ? `BẠN KHÔNG CÓ QUYỀN CHỈNH SỬA CÁC THÔNG SỐ NÀY${locked ? `<small>Đã khoá, mở lại lúc ${until}.</small>` : ""}` : "";
+    $(".tt-gate-no", box).innerHTML = w.n ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 1.8 20.5h20.4z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M12 9.5v5M12 17.6v.1" fill="none" stroke="#d90812" stroke-width="2.4" stroke-linecap="round"/></svg><span>BẠN KHÔNG CÓ QUYỀN CHỈNH SỬA</span> <span>CÁC THÔNG SỐ NÀY!</span>${locked ? `<small>Đã khoá, mở lại lúc ${until}.</small>` : ""}` : "";
     input.disabled = go.disabled = locked;
   };
   const pass = () => {
-    box.innerHTML = '<p class="tt-gate-ok" role="status">RILEE ĐÂY RỒI! VÀO THÔI!</p>';
+    box.innerHTML = '<p class="tt-gate-ok" role="status"><span>RILEE ĐÂY RỒI!</span> <span>VÀO THÔI!</span></p>';
     setTimeout(() => {
       if (!box.isConnected) return; // closed meanwhile
       if (open()) { box.close(); return; }
