@@ -740,7 +740,17 @@ class Engine:
         previous = self.db.get_setting("viberate_sea", {})
         ts = now()
         interval = int(s.get("viberate_refresh_hours") or 6) * 3600
+        def enrich(rows):
+            for row in rows:
+                time.sleep(1)
+                row.update(viberate.sea_spotify_stats(row))
+
         if not force and ts - previous.get("checked_at", 0) < interval:
+            # One-time enrichment of the already-published regional snapshot.
+            if previous.get("rows") and not previous.get("spotify_metrics_ready"):
+                enrich(previous["rows"])
+                previous["spotify_metrics_ready"] = True
+                self.db.set_setting("viberate_sea", previous)
             return
         vn_ts, vn_rows = self.db.latest_viberate()
         charts = {}
@@ -757,7 +767,8 @@ class Engine:
         result = viberate.sea_chart(charts, previous)
         # Do not replace a better snapshot if some sources temporarily fail.
         if len(result["rows"]) == 10 and len(charts) >= max(2, len(previous.get("sources", []))):
-            previous = dict(result, fetched_at=now())
+            enrich(result["rows"])
+            previous = dict(result, fetched_at=now(), spotify_metrics_ready=True)
         previous.update(checked_at=ts, unavailable=result["missing"])
         self.db.set_setting("viberate_sea", previous)
 

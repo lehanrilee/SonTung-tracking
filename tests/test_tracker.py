@@ -121,6 +121,14 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(chart["rows"][0]["popularity"], 2336160)
         self.assertEqual(viberate.guess_spotify_id("SON TUNG M-TP", {"Sơn Tùng M-TP": "id1"}), "id1")
 
+    def test_sea_public_metrics(self):
+        profile = '<p class="artist-summary">LISA is a Pop artist with 18.8M Spotify monthly listeners and 17.4M Spotify followers as of <time datetime="2026-12-27">December 27, 2026</time>.</p>'
+        self.assertEqual(viberate.parse_profile_followers(profile), {"followers": "17.4M", "followers_date": "2026-12-27"})
+        self.assertEqual(viberate.parse_profile_followers("<p>30M TikTok followers</p>"), {})
+        kworb = 'Last updated: 2026/12/27<table><tr><td>Streams</td><td>5,975,340,939</td><td>5,197,841,358</td></tr></table>'
+        self.assertEqual(viberate.parse_kworb_streams(kworb), {"streams": 5975340939, "streams_date": "2026-12-27"})
+        self.assertEqual(viberate.parse_kworb_streams("<tr><td>Daily</td><td>999</td></tr>"), {})
+
     def test_mmv_history(self):
         raw = r"[{\u0022date\u0022:\u00222026-10-31\u0022,\u0022listeners\u0022:1877934}]"
         html = "x-effect=\"if (showListenersModal) initChart(JSON.parse('" + raw + "'))\""
@@ -195,14 +203,17 @@ class PublicSiteTest(unittest.TestCase):
 
         check = self.app.engine._check_viberate_sea
         with patch("tracker.engine.time.sleep"), patch("tracker.engine.now", return_value=200001), \
+                patch.object(viberate, "sea_spotify_stats", return_value={"followers": "1M"}) as stats, \
                 patch.object(viberate, "country_chart", side_effect=chart) as fetch:
             check({}, False)
             check({}, False)
             self.assertEqual(fetch.call_count, 10)  # Vietnam reused, second check cached
+            self.assertEqual(stats.call_count, 10)
             data = self.app.viberate({}, {})
             sea = data["sea"]
             self.assertEqual((len(sea["rows"]), len(sea["sources"]), sea["missing"]), (10, 11, []))
             self.assertEqual(sea["rows"][0]["country"], "Thái Lan")
+            self.assertEqual(sea["rows"][0]["followers"], "1M")
             self.assertTrue(sea["rows"][1]["is_main"])
             self.assertEqual(data["rows"][0]["rank"], 1)
             fetch.side_effect = viberate.ViberateError("offline")

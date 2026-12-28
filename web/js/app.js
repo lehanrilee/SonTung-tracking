@@ -2291,6 +2291,7 @@ function afterRecords() {
 
 /* ============================================================= viberate */
 let vbRegion = "vn";
+const VB_FLAGS = {"Việt Nam":"🇻🇳","Thái Lan":"🇹🇭","Indonesia":"🇮🇩","Philippines":"🇵🇭","Singapore":"🇸🇬","Malaysia":"🇲🇾","Myanmar":"🇲🇲","Campuchia":"🇰🇭","Brunei":"🇧🇳","Timor-Leste":"🇹🇱","Lào":"🇱🇦"};
 async function pageViberate() {
   const data = await api("/api/viberate");
   const sea = vbRegion === "sea";
@@ -2305,17 +2306,18 @@ async function pageViberate() {
     </div>
     ${sea ? `<p class="muted">Tổng hợp từ ${sources.length}/11 bảng quốc gia theo Viberate Popularity.${v.missing?.length ? " Bảng tạm tính, thiếu " + esc(v.missing.join(", ")) + "." : ""}</p>
       ${v.unavailable?.length > (v.missing?.length || 0) ? `<p class="faint">Giữ số cũ vì chưa tải được dữ liệu từ ${esc(v.unavailable.join(", "))} lúc ${fmtDT(v.checked_at)}.</p>` : ""}` : ""}
-    <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th><th>${sea ? "Quốc gia" : "Thể loại"}</th><th class="r">Viberate Popularity</th><th class="r">Thay đổi</th><th class="r">Cách #1</th></tr></thead>
+    <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th>${sea ? '<th class="r">Spotify Followers</th><th class="r">Spotify Streams</th>' : '<th>Thể loại</th>'}<th class="r">Viberate Popularity</th><th class="r">Thay đổi</th><th class="r">Cách #1</th></tr></thead>
     <tbody>${v.rows.map((r) => `<tr ${r.is_main ? 'style="background:var(--red-soft)"' : ""}>
       <td><span class="rank ${r.rank <= 3 ? "top" : ""}">${r.rank}</span></td>
-      <td><div class="song-cell">${r.image ? `<img class="avatar" src="${esc(r.image)}" alt="" loading="lazy" style="width:48px;height:48px">` : ""}<b>${esc(r.name)}</b>${r.is_main ? ` <span class="tag overtaken">GOAT</span>` : ""}</div></td>
-      <td>${esc(sea ? r.country : r.genre || "")}</td>
+      <td><div class="song-cell">${r.image ? `<img class="avatar" src="${esc(r.image)}" alt="" loading="lazy" style="width:48px;height:48px">` : ""}${sea ? `<div><b>${esc(r.name)} <span title="${esc(r.country)}" aria-label="${esc(r.country)}">${VB_FLAGS[r.country] || ""}</span></b><small>${esc(r.genre || NA)}</small></div>` : `<b>${esc(r.name)}</b>${r.is_main ? ` <span class="tag overtaken">GOAT</span>` : ""}`}</div></td>
+      ${sea ? `<td class="r num">${r.followers ? `<span title="Viberate · ${esc(r.followers_date || "chưa rõ ngày")}">${esc(r.followers)}</span>` : r.is_main && isNum(S.state.main?.followers) ? `<span title="Spotify · Tracker">${fmt(S.state.main.followers)}</span>` : `<span class="faint">${NA}</span>`}</td>
+      <td class="r num">${r.is_main && isNum(S.state.main?.total) ? `<span title="Spotify · Tracker">${fmt(S.state.main.total)}</span>` : isNum(r.streams) ? `<span title="Kworb · ${esc(r.streams_date || "chưa rõ ngày")}">${fmt(r.streams)}</span>` : `<span class="faint">${NA}</span>`}</td>` : `<td>${esc(r.genre || "")}</td>`}
       <td class="r num"><b>${fmt(r.popularity)}</b></td>
       <td class="r num">${isNum(r.delta) ? `<span class="${r.delta >= 0 ? "up" : "down"}">${signed(r.delta)}</span>` : `<span class="faint">${sea ? NA : "—"}</span>`}</td>
-      <td class="r num">${r.rank === 1 ? "—" : fmt(v.rows[0].popularity - r.popularity)}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty">${sea ? "N/A · Chưa đủ dữ liệu xếp hạng." : "Đang lấy bảng xếp hạng Viberate…"}</div></td></tr>`}</tbody></table></div>
+      <td class="r num">${r.rank === 1 ? "—" : fmt(v.rows[0].popularity - r.popularity)}</td></tr>`).join("") || `<tr><td colspan="${sea ? 7 : 6}"><div class="empty">${sea ? "N/A · Chưa đủ dữ liệu xếp hạng." : "Đang lấy bảng xếp hạng Viberate…"}</div></td></tr>`}</tbody></table></div>
     <div class="card" style="margin-top:18px"><h3 class="card-title">Biểu đồ Viberate Popularity <span class="faint">cột cao hơn = phổ biến hơn</span></h3><div class="chart-box tall" id="vbBox"><canvas id="vbBar"></canvas></div></div>
     ${sources.length ? src(sources.map(([name, url]) => [sea ? "Viberate · " + name : name, url])) : ""}
-    ${sea ? methodNote("", ["Viberate cập nhật theo ngày. Thứ hạng tổng hợp có thể khác bảng Score trong ứng dụng.", "Thay đổi là chênh lệch điểm so với lần lấy bảng trước. N/A nếu chưa có điểm đối chiếu."]) : ""}
+    ${sea ? methodNote("", ["Viberate cập nhật theo ngày. Thứ hạng tổng hợp có thể khác bảng Score trong ứng dụng.", "Thay đổi là chênh lệch điểm so với lần lấy bảng trước. N/A nếu chưa có điểm đối chiếu.", "Followers: Viberate (số làm tròn; Sơn Tùng dùng tracker nếu thiếu). Streams: tổng Spotify do Kworb ghi nhận, riêng Sơn Tùng từ tracker. Nguồn có thể khác phạm vi thống kê trong ứng dụng Viberate; N/A nếu chưa có dữ liệu."]) : ""}
     <p class="faint" style="font-size:12.5px">App chỉ tải bảng xếp hạng ${S.state.settings.viberate_refresh_hours} giờ/lần để không bị chặn.</p>
   </section>`;
 }

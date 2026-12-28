@@ -6,6 +6,7 @@ enough; the data comes from the page's embedded ``__NEXT_DATA__`` JSON.
 from __future__ import annotations
 
 import json
+import html as htmllib
 import re
 from typing import Dict, List, Optional
 
@@ -105,3 +106,61 @@ def sea_chart(charts: Dict, previous: Dict) -> Dict:
         row["rank"] = i
     return {"rows": rows, "sources": [[SEA[k], c["url"]] for k, c in charts.items()],
             "missing": [name for k, name in SEA.items() if k not in charts]}
+
+# Public Kworb artist pages, confirmed by artist and country. Unknown artists stay N/A.
+SEA_KWORB = {
+    ("Thái Lan", "LISA (리사)"): "5L1lO4eRHmJ7a0Q6csE5cT",
+    ("Indonesia", "Raim LaOde"): "5LcNPa8f8bRmZqELgoRFkN",
+    ("Indonesia", "Tulus"): "2iDVt6mFbtbDEZG5ax0dTi",
+    ("Indonesia", "Denny Caknan"): "3Gr3opnAGpJiTowsTyJFWG",
+    ("Indonesia", "Hindia"): "51kyrUsAVqUBcoDEMFkX12",
+    ("Philippines", "Skusta Clee"): "117XFtbZPnCI1EYKjYZWJc",
+}
+
+
+def parse_profile_followers(page: str) -> Dict:
+    """Only use the explicitly labelled public Spotify number (often rounded)."""
+    summary = re.search(r'<p[^>]*class="[^"]*\bartist-summary\b[^"]*"[^>]*>(.*?)</p>', page, re.S)
+    if not summary:
+        return {}
+    raw = summary.group(1)
+    plain = htmllib.unescape(re.sub(r"<[^>]+>", "", raw))
+    value = re.search(r"([\d,.]+[KMBT]?)\s+Spotify followers\b", plain, re.I)
+    date = re.search(r'<time[^>]*datetime="(\d{4}-\d{2}-\d{2})"', raw)
+    return {"followers": value.group(1), "followers_date": date.group(1) if date else None} if value else {}
+
+
+def parse_kworb_streams(page: str) -> Dict:
+    """Kworb artist catalogue total, including features, not monthly streams."""
+    date = re.search(r"Last updated:\s*(\d{4}/\d{2}/\d{2})", page)
+    for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>", page, re.S | re.I):
+        cells = [htmllib.unescape(re.sub(r"<[^>]+>", "", cell)).strip()
+                 for cell in re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", tr, re.S | re.I)]
+        if len(cells) >= 2 and cells[0] == "Streams" and re.fullmatch(r"[\d,]+", cells[1]):
+            return {"streams": int(cells[1].replace(",", "")),
+                    "streams_date": date.group(1).replace("/", "-") if date else None}
+    return {}
+
+
+def sea_spotify_stats(row: Dict) -> Dict:
+    """Read the public follower/stream sources independently; missing data remains missing."""
+    stats = {}
+    slug = row.get("slug") or ""
+    if re.fullmatch(r"[\w-]+", slug):
+        try:
+            status, page, _ = _http("https://www.viberate.com/artist/%s/" % slug,
+                                    {"Accept": "text/html"}, timeout=8)
+            if status == 200:
+                stats.update(parse_profile_followers(page))
+        except Exception:
+            pass
+    aid = SEA_KWORB.get((row.get("country"), row.get("name")))
+    if aid:
+        try:
+            status, page, _ = _http("https://kworb.net/spotify/artist/%s_songs.html" % aid,
+                                    {"Accept": "text/html"}, timeout=8)
+            if status == 200:
+                stats.update(parse_kworb_streams(page))
+        except Exception:
+            pass
+    return stats
