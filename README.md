@@ -172,7 +172,8 @@ Spotify liệt kê danh sách phát hành hơi khác nhau theo quốc gia (máy 
 **Social**:
 - **ER** (engagement rate) mỗi bài = tổng tương tác ÷ số follower hiện tại; ER của nền tảng = trung bình 5 bài gần nhất (theo thời gian đăng, bài ghim cũ hơn không tính). Tương tác: Facebook = cảm xúc + bình luận + chia sẻ; Instagram = lượt thích + bình luận; TikTok = lượt thích + bình luận + chia sẻ; X = lượt thích + đăng lại + trả lời + trích dẫn; Threads = lượt thích + trả lời + đăng lại + trích dẫn + chia sẻ (Threads chỉ hiện ~4 bài gần nhất cho người chưa đăng nhập, nên ER Threads tính trên số bài đó).
 - Xếp loại ER 5 mức, ngưỡng riêng từng nền tảng (dành cho tài khoản lớn; `ER_SCALE` trong `web/js/app.js`): Facebook *Excellent* từ 1%, Instagram từ 3,5%, TikTok từ 6%, X từ 0,6%, Threads từ 5%.
-- **Tránh bị chặn**: nguồn nào báo "quá nhiều yêu cầu" (HTTP 429) thì app không cố nữa mà nghỉ 1 giờ, rồi 2, 4… tối đa 24 giờ (Facebook, X, Threads, TikTok); số cũ giữ nguyên kèm giờ đọc. Tab TikTok chỉ đọc từ máy cập nhật của GitHub, mỗi lượt cách nhau 2 giây, không bao giờ đọc từ máy của bạn.
+- **Tránh bị chặn**: nguồn nào báo "quá nhiều yêu cầu" (HTTP 429) thì app không cố nữa mà nghỉ 1 giờ, rồi 2, 4… tối đa 24 giờ (Facebook, X, Threads, TikTok); số cũ giữ nguyên kèm giờ đọc. Tab TikTok đọc từ máy cập nhật của GitHub, mỗi lượt cách nhau 2 giây.
+- **Video TikTok chỉ mở ở Việt Nam**: máy của GitHub ở nước ngoài không đọc được. Chạy `python3 scripts/tiktok-vn.py --install` trên một máy Mac ở Việt Nam (cần `gh` đã đăng nhập GitHub): máy đọc 2 lần/ngày (9:00, 21:00), mỗi lần khoảng 2 lượt, rồi lưu số vào biến `TT_VN` của repo; bị từ chối thì nghỉ 1 ngày, rồi 2, 4… Tắt bằng `--uninstall`. Không bật thì các video này hiện "N/A".
 - **≈**: số đã được nền tảng làm tròn (Facebook bài cũ hơn, TikTok từng video).
 
 Website chỉ gửi rất ít yêu cầu và giãn cách đều.

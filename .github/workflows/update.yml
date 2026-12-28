@@ -78,6 +78,8 @@ jobs:
           # Instagram and X: the owner's logins (cookies), so the Social tab gets exact numbers and the latest posts.
           IG_SESSION: ${{ secrets.IG_SESSION }}
           X_SESSION: ${{ secrets.X_SESSION }}
+          # TikTok videos that only open in Vietnam, read there by scripts/tiktok-vn.py (public numbers).
+          TT_VN: ${{ vars.TT_VN }}
           # While a run follows a YouTube premiere, it also publishes the website every few minutes.
           LIVE_SITE: "1"
           # … and sends each count at once to the pages open on the website (ntfy.sh), signed with this key.

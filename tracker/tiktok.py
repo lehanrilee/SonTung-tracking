@@ -12,6 +12,7 @@ time) meanwhile. Only the update machine on GitHub reads it, never the owner's o
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import unicodedata
@@ -56,7 +57,7 @@ SOUNDS = {
     "6835883717215389698": "Chắc Ai Đó Sẽ Về (Sky Tour 2019)",
 }
 # Videos TikTok only opens in Vietnam ("cross_border_violation"): the updater runs abroad. Tried again once
-# a day; until then the page lists them without numbers.
+# a day; their numbers come from the owner's computer in Vietnam (scripts/tiktok-vn.py), or the page shows none.
 VIETNAM_ONLY = ("7721727200453741845", "7716902960659172629", "7715310053145791745", "7715066185410383124",
                 "7714692296062553365", "7611427723935812885")
 GENERIC = re.compile(r"^(xuhuong|xh$|fyp|foryou|viral|trend|tiktok|video|capcut|music$|nhac|amnhac|vpop$|sky$|skymtp$|"
@@ -130,6 +131,21 @@ def fetch_video(handle: str, vid: str) -> Optional[Dict]:
     if not d:
         raise Refused("HTTP %s" % status)
     return (d.get("itemInfo") or {}).get("itemStruct") or None
+
+
+def cover_url(it: Dict) -> Optional[str]:
+    video = it.get("video") or {}
+    return (video.get("zoomCover") or {}).get("480") or video.get("cover")
+
+
+def from_vietnam() -> Dict:
+    """What scripts/tiktok-vn.py read last: {"at": when, "items": [rows with "cover_url"]}."""
+    try:
+        d = json.loads(os.environ.get("TT_VN") or "{}")
+        return {"at": int(d["at"]), "items": [r for r in d["items"] if re.fullmatch(r"\d{15,21}", str(r["id"]))
+                                              and isinstance(r["views"], int) and isinstance(r["at"], int)]}
+    except (ValueError, KeyError, TypeError):
+        return {"at": 0, "items": []}
 
 
 def store_cover(db, row: Dict, url: Optional[str]) -> None:
@@ -227,8 +243,9 @@ class Refresh:
         row = rows.setdefault(p["id"], {})
         row.update({k: v for k, v in p.items() if v is not None}, handle=handle or author.get("uniqueId"),
                    checked=self.ts, tried=self.ts, song=self.sound(it.get("music")))
-        video = it.get("video") or {}
-        store_cover(self.db, row, (video.get("zoomCover") or {}).get("480") or video.get("cover"))
+        for k in ("only_vn", "vn"):
+            row.pop(k, None)
+        store_cover(self.db, row, cover_url(it))
         return row
 
     # ------------------------------------------------------------------ parts
@@ -246,10 +263,7 @@ class Refresh:
                     row = self.item(it, self.d["channel"], handle)
                     if row:
                         seen.add(row["id"])
-                        row.pop("only_vn", None)
-                        for k in ("views", "likes", "comments"):
-                            self.db.record_bucketed("tt:v:" + row["id"], k, row.get(k), self.ts,
-                                                    3 * HOUR if self.ts - row["at"] < 30 * DAY else 12 * HOUR)
+                        self.record(row)
                 if not full or not more or time.monotonic() > self.end:
                     break
                 older = min([int(it["createTime"]) * 1000 for it in items if it.get("createTime")] or [cursor])
@@ -260,17 +274,36 @@ class Refresh:
                 self.d["full_at"] = self.ts
                 self.locked(handle)
                 # Not in a complete read any more: deleted or made private.
-                self.d["channel"] = {k: v for k, v in self.d["channel"].items() if k in seen or v.get("only_vn")
+                self.d["channel"] = {k: v for k, v in self.d["channel"].items() if k in seen or v.get("only_vn") or v.get("vn")
                                      or self.ts - v.get("checked", 0) < 2 * FEED_FULL}
-            self.latest(seen)
+            self.vietnam(handle)
+            self.latest()
             self.log["channel"] = "%d video%s" % (len(seen), " (cả kênh)" if full else "")
         except (social.SocialError, Resting) as e:
             self.log["channel"] = "%d video (%s)" % (len(seen), e)
 
-    def latest(self, seen) -> None:
+    def record(self, row: Dict) -> None:
+        for k in ("views", "likes", "comments"):
+            self.db.record_bucketed("tt:v:" + row["id"], k, row.get(k), row["checked"],
+                                    3 * HOUR if self.ts - row["at"] < 30 * DAY else 12 * HOUR)
+
+    def vietnam(self, handle: str) -> None:
+        """Videos closed to this machine, as last read in Vietnam (its own readings are newer: they stay)."""
+        d = from_vietnam()
+        for r in d["items"]:
+            row = self.d["channel"].get(r["id"], {})
+            if row and not row.get("only_vn") and not row.get("vn") or row.get("checked", 0) >= d["at"]:
+                continue
+            row = self.d["channel"].setdefault(r["id"], row)
+            row.update({k: v for k, v in r.items() if k != "cover_url"}, handle=handle, checked=d["at"], vn=True)
+            row.pop("only_vn", None)
+            store_cover(self.db, row, r.get("cover_url"))
+            self.record(row)
+
+    def latest(self) -> None:
         """The Social tab's latest videos come from the same reading: TikTok isn't asked twice."""
         state = self.db.get_setting("social_state", {}) or {}
-        rows = sorted((self.d["channel"][v] for v in seen), key=lambda r: -r["at"])[:5]
+        rows = sorted((r for r in self.d["channel"].values() if r.get("views") is not None), key=lambda r: -r["at"])[:5]
         if rows and state.get("tiktok"):
             keep = ("id", "at", "text", "likes", "comments", "shares", "views", "saves", "rounded")
             state["tiktok"].update(latest=[dict({k: r.get(k) for k in keep}, text=r["text"][:280]) for r in rows],

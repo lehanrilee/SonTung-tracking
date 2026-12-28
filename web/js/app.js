@@ -2357,7 +2357,7 @@ function ttBest(rows) {
   }).join("")}</div>`;
 }
 function ttChannel(d, net) {
-  const all = d.channel, own = all.filter((v) => isNum(v.views)), closed = all.filter((v) => v.only_vn).sort((a, b) => b.at - a.at);
+  const all = d.channel, own = all.filter((v) => isNum(v.views)), closed = all.filter((v) => v.only_vn), vn = own.filter((v) => v.vn);
   const value = (v) => (ttSort === "gain" ? v.gain?.views ?? -1 : v[ttSort] ?? -1);
   const rows = [...own, ...closed].sort((a, b) => value(b) - value(a) || b.at - a.at);
   const left = rows.length - ttLimit;
@@ -2375,6 +2375,7 @@ function ttChannel(d, net) {
     ${methodNote("", [
     "Bình luận và lượt lưu là số chính xác. Lượt xem, lượt thích, chia sẻ được TikTok làm tròn khi lớn: hiện kèm dấu ≈, nên phần tăng của các số này nhảy theo từng nấc.",
     "Video mới nhất cập nhật 30 phút/lần, cả kênh 3 giờ/lần. ER = (lượt thích + bình luận + chia sẻ) / lượt xem.",
+    ...(vn.length ? [`${vn.length} video TikTok chỉ cho xem tại Việt Nam được đọc riêng, tối đa 2 lần/ngày: giờ đọc ghi ở từng video.`] : []),
     ...(closed.length ? [`${closed.length} video TikTok chỉ cho xem tại Việt Nam nên máy cập nhật (ở nước ngoài) không đọc được số, chưa tính vào tổng và "Video nổi bật nhất".`] : [])])}</div>`;
 }
 

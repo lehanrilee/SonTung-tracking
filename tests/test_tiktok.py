@@ -108,6 +108,49 @@ class TikTokTest(unittest.TestCase):
         self.assertEqual([v["handle"] for v in d["videos"]], ["fan"])
         self.assertFalse(any(v.get("cover") for v in d["channel"]))  # not a picture: not stored
 
+    def test_videos_read_in_vietnam(self):
+        vid = tt.VIETNAM_ONLY[0]
+        row = dict(id=vid, at=self.ts - 50, text="vn", views=10_300_000, likes=5, comments=6, shares=7, saves=8,
+                   duration=9, ad=False, rounded=True, cover_url="https://img/vn")
+        sent = json.dumps({"at": self.ts - 600, "items": [row, dict(row, id="1", views=1), dict(row, id="../x")]})
+        with mock.patch.dict(os.environ, {"TT_VN": sent}):
+            own = {v["id"]: v for v in self.run_once(self.ts)["channel"]}
+            self.assertEqual((own[vid]["views"], own[vid]["checked"], own[vid]["cover"]),
+                             (10_300_000, self.ts - 600, "data/tt/%s.jpg" % vid))
+            self.assertFalse(own[vid].get("only_vn"))
+            self.assertEqual(own["1"]["views"], 1000)  # this machine's own reading stays
+            self.assertNotIn("../x", own)
+            self.assertEqual(self.db.get_setting("social_state")["tiktok"]["latest"][0]["id"], vid)
+            own = {v["id"]: v for v in self.run_once(self.ts + 7 * tt.HOUR)["channel"]}
+            self.assertEqual(own[vid]["views"], 10_300_000)
+        with mock.patch.dict(os.environ, {"TT_VN": "{broken"}):
+            self.assertEqual(tt.from_vietnam()["items"], [])
+
+    def test_script_in_vietnam_reads_little_and_rests(self):
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "tiktok-vn.py")
+        spec = importlib.util.spec_from_file_location("tiktok_vn", path)
+        vn = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(vn)
+        vn.HOME, vn.STATE = self.dir.name, os.path.join(self.dir.name, "state.json")
+        vn.save({"sec_uid": "OWN"})
+        feed = [video(v, self.ts) for v in tt.VIETNAM_ONLY[:-1]]
+        with mock.patch.object(vn, "gh", return_value="gh"), mock.patch.object(vn.time, "sleep"), \
+                mock.patch("builtins.print"), mock.patch.object(social, "tiktok_feed", return_value=(feed, True)) as page, \
+                mock.patch.object(tt, "fetch_video", return_value=video(tt.VIETNAM_ONLY[-1], self.ts)) as one, \
+                mock.patch.object(vn.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            self.assertTrue(vn.once())
+            self.assertEqual((page.call_count, one.call_count), (1, 1))
+            sent = json.loads(run.call_args.kwargs["input"])
+            self.assertEqual({r["id"] for r in sent["items"]}, set(tt.VIETNAM_ONLY))
+            vn.once()
+            self.assertEqual(page.call_count, 1)  # not twice within 10 hours
+            vn.save({"sec_uid": "OWN"})
+            page.side_effect = social.Blocked("429")
+            self.assertFalse(vn.once())
+            self.assertFalse(vn.once())
+            self.assertEqual(page.call_count, 2)  # refused: left alone
+
     def test_official_sounds_only(self):
         music = dict(id="7712345678901234567", authorName="Son Tung M-TP", original=False, title="Supercar")
         songs = {"supercar": "SUPERCAR"}
