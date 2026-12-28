@@ -4,8 +4,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from tracker import social, tiktok as tt
+from tracker import social, tags, tiktok as tt, vault
 from tracker.db import DB
+from tracker.publish import PUBLIC_ALERT_KINDS
+from tracker.stance import judge
 
 ARTIST = "5dfZ5uSmzR7VQK0udbAVpf"
 
@@ -193,3 +195,46 @@ class TikTokTest(unittest.TestCase):
         self.assertEqual(tt.official(music, songs), "SUPERCAR")
         for m in (dict(original=True), dict(authorName="fan"), dict(title="Supercar remix")):
             self.assertIsNone(tt.official(dict(music, **m), songs))
+
+    def test_stance_towards_him(self):
+        for text, want in (
+                ("Sơn Tùng M-TP biểu diễn tại Y-Fest Hà Nội", "neutral"),
+                ("Anh diễn cháy, đẹp trai, đỉnh quáaaa", "positive"),
+                ("Sơn Tùng diễn lố lăng, chỉ biết hú hét", "negative"),
+                ("CĐM tranh cãi về màn trình diễn của Sơn Tùng", "negative"),
+                ("#sontungmtp #taychaysontung", "negative"),
+                ("Sơn Tùng hát live không hề dở", "positive"),
+                ("chưa bao giờ thất vọng về Sơn Tùng", "positive"),
+                ("Tại vì anh thôi yêu say mê nên đôi khi..", "neutral"),  # one of his lines, not praise
+                ("đẹp trai mà diễn lố lăng", "unknown"),
+                ("FLOP QUÁ THÌ COME MY WAY", "unknown"),
+                ("Ảnh méc =)))) #sontungmtp", "unknown"),
+                ("#sontungmtp #yfest", "unknown")):
+            self.assertEqual(judge(text)["is"], want, text)
+
+    def test_negative_posts_are_told_to_the_owner_only(self):
+        self.fan["desc"] = "Sơn Tùng diễn lố lăng #sontungmtp"
+        d = self.run_once(self.ts)
+        self.assertEqual(d["videos"][0]["stance"], {"is": "negative"})  # the words behind it are not in the public file
+        self.assertEqual(tt.stances(self.db, self.ts), {self.fan["id"]: {"is": "negative", "why": "lố lăng"}})
+        told = mock.Mock()
+        tt.warn(self.db, told, self.ts)
+        (kind, _, title, body), kw = told.alert.call_args
+        self.assertNotIn(kind, PUBLIC_ALERT_KINDS)
+        self.assertIn("@fan", title)
+        self.assertIn("https://www.tiktok.com/@fan/video/" + self.fan["id"], body)
+        self.assertEqual(kw, {"dedupe": "tt_negative:" + self.fan["id"], "external": True})
+
+    def test_owner_tags(self):
+        self.run_once(self.ts)
+        key, vid = vault.new_key(), self.fan["id"]
+
+        def sent(k=key, **m):
+            return json.dumps(vault.seal(dict({"id": vid, "is": "positive", "at": self.ts}, **m), k))
+        forged = [sent(vault.new_key(), at=self.ts + 9), sent(**{"is": "x", "at": self.ts + 9}), "{}", "hello",
+                  sent(at=self.ts + 99999)]
+        self.assertEqual(tags.apply(self.db, key, forged, self.ts), 0)
+        self.assertEqual(tags.apply(self.db, key, [sent(), sent(at=self.ts - 5, **{"is": "negative"})], self.ts), 1)
+        self.assertEqual(tags.apply(self.db, key, [sent()], self.ts), 0)  # the same message read again
+        d = self.run_once(self.ts + 2 * tt.HOUR)  # a later reading of TikTok does not undo it
+        self.assertEqual(d["videos"][0]["stance"], {"is": "positive", "at": self.ts})

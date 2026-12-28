@@ -158,6 +158,7 @@ async function staticApi(path, opts) {
     const m = p.match(re);
     if (!m) continue;
     const data = await getJSON(file(m));
+    if (v?.stances && p === "/api/tiktok") for (const x of data.videos) if (x.stance) x.stance.why = v.stances[x.id];
     if (v && data.artist && v.artists[data.artist.id]) Object.assign(data.artist, v.artists[data.artist.id]);
     return data;
   }
@@ -190,6 +191,19 @@ async function unsealVault(box, key) {
     for (let j = 0; j < CHUNK && i + j < data.length; j++) out[i + j] = data[i + j] ^ stream[j];
   }
   return JSON.parse(new TextDecoder().decode(out));
+}
+async function sealVault(obj, key) {
+  const raw = b64bytes(key.replace(/-/g, "+").replace(/_/g, "/") + "="), te = new TextEncoder();
+  const plain = te.encode(JSON.stringify(obj)); // one chunk: short messages only
+  const salt = new Uint8Array(20); // nonce + chunk number 0
+  const nonce = crypto.getRandomValues(salt.subarray(0, 16));
+  const pk = await crypto.subtle.importKey("raw", await hmacBytes(raw, te.encode("enc")), "PBKDF2", false, ["deriveBits"]);
+  const stream = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 1, hash: "SHA-256" }, pk, plain.length * 8));
+  const signed = new Uint8Array(16 + plain.length);
+  signed.set(nonce);
+  plain.forEach((x, i) => { signed[16 + i] = x ^ stream[i]; });
+  const b64 = (a) => btoa(String.fromCharCode(...a));
+  return { v: 1, nonce: b64(nonce), data: b64(signed.subarray(16)), tag: b64(await hmacBytes(await hmacBytes(raw, te.encode("mac")), signed)) };
 }
 async function loadVault() {
   if (!VAULT.key) return;
@@ -763,7 +777,7 @@ function alertList(alerts) {
   if (!alerts || !alerts.length) return `<div class="empty">Chưa có thông báo nào.</div>`;
   return `<div class="list">${alerts.map((a) => `
     <div class="list-item"><span class="alert-dot ${esc(a.level)}"></span>
-      <div><div class="t">${esc(a.title)}</div><div class="s">${esc(a.body || "")}</div></div>
+      <div><div class="t">${esc(a.title)}</div><div class="s">${esc(a.body || "").replace(/https:\/\/www\.tiktok\.com\/@[\w.]+\/video\/\d+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">Mở trên TikTok ↗</a>`)}</div></div>
       <span class="faint" style="font-size:12px;text-align:right">${fmtDT(a.ts, true)}</span></div>`).join("")}</div>`;
 }
 
@@ -2332,6 +2346,7 @@ function ttCard(v, { who = false, rank = 0 } = {}) {
   return `<a class="tt-clip" href="${esc(ttUrl(v))}" target="_blank" rel="noopener noreferrer" title="${esc(v.text || "")}">
     ${ttPoster(v, `${v.ad ? `<i class="tt-ad">AD</i>` : ""}${rank ? `<i class="tt-rank">#${rank}</i>` : ""}<i class="tt-pill l">${fmtDate(v.at)}</i>${ttTime(v) ? `<i class="tt-pill r">${ttTime(v)}</i>` : ""}`)}
     <span class="tt-body">${who ? `<b class="tt-who">@${esc(v.handle)}</b>` : ""}<span class="tt-line">${esc(v.text || "Không có mô tả")}</span>
+      ${v.stance ? `<span class="tt-why"><i class="tt-mood ${v.stance.is}">${v.stance.is}</i>${v.stance.at && VAULT.data ? `<small class="faint">bạn đã chỉnh</small>` : v.stance.why ? `<small class="faint">${esc(v.stance.why)}</small>` : ""}</span>` : ""}
       <span class="tt-stats">${Object.entries(TT_FIELDS).map(([k, label]) => `<span title="${label}">${ttIcon(k)}<span class="num">${ttNum(v, k)}</span></span>`).join("")}</span>
       ${gains.length ? `<small class="tt-gain">${gains.join(" · ")} <em>${v.span >= 86000 ? "trong 24 giờ" : `sau ${spanVi(v.span)}`}</em></small>` : ""}
       <small class="faint">${fmtDT(v.checked)}</small></span></a>`;
@@ -2403,27 +2418,86 @@ function ttTopicRows(rows, prior, d) {
   return [...topics.values()].filter((t) => t.items.length > 1 && new Set(t.items.map((v) => v.handle)).size > 1) // not a channel's own hashtag
     .sort((a, b) => b.items.length - a.items.length || ttSum(b.items, "views") - ttSum(a.items, "views")).slice(0, 10);
 }
+// How posts talk about him. Both pages show the tags; only the private one can change them.
+const TT_MOODS = ["negative", "unknown", "neutral", "positive"];
+let ttMood = "", ttCopyText = "";
+/* The site is static: a change is left, encrypted with the private key, in a mailbox on ntfy.sh (tracker/tags.py) that
+   the next update reads. This device shows it at once and keeps it until the published data has it. */
+const ttCanTag = () => PRIVATE_PAGE && !!VAULT.data;
+const ttPending = () => { try { return JSON.parse(localStorage.getItem("st_tt_tags")) || {}; } catch { return {}; } };
+async function ttSendTag(id, tag) {
+  const raw = b64bytes(VAULT.key.replace(/-/g, "+").replace(/_/g, "/") + "=");
+  const box = [...await hmacBytes(raw, new TextEncoder().encode("tags"))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 40);
+  const res = await fetch(`https://ntfy.sh/tt${box}`, { method: "POST", body: JSON.stringify(await sealVault({ id, is: tag.is, at: tag.at }, VAULT.key)) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const all = ttPending();
+  if (all[id]?.at === tag.at) localStorage.setItem("st_tt_tags", JSON.stringify({ ...all, [id]: { ...tag, sent: nowSec() } }));
+}
+function ttApplyPending(d) {
+  if (!ttCanTag()) return;
+  const all = ttPending(), byId = new Map(d.videos.map((v) => [v.id, v]));
+  for (const [id, tag] of Object.entries(all)) {
+    const v = byId.get(id);
+    if (!v || v.stance?.at >= tag.at) { delete all[id]; continue; }
+    v.stance = { is: tag.is, at: tag.at };
+    if (nowSec() - (tag.sent || 0) > 3600) { // not sent, or lost on the way: once more
+      all[id] = { ...tag, sent: nowSec() };
+      ttSendTag(id, tag).catch(() => localStorage.setItem("st_tt_tags", JSON.stringify({ ...ttPending(), [id]: { ...tag, sent: 0 } })));
+    }
+  }
+  localStorage.setItem("st_tt_tags", JSON.stringify(all));
+}
+async function ttSetTag(id, is) {
+  const tag = { is, at: nowSec() };
+  localStorage.setItem("st_tt_tags", JSON.stringify({ ...ttPending(), [id]: { ...tag, sent: nowSec() } }));
+  render(true);
+  try {
+    await ttSendTag(id, tag);
+    toast({ title: `Đã đổi tag thành ${is}`, body: "Bản public đổi theo ở lần cập nhật kế tiếp, khoảng 15 đến 20 phút.", level: "success" });
+  } catch {
+    localStorage.setItem("st_tt_tags", JSON.stringify({ ...ttPending(), [id]: { ...tag, sent: 0 } }));
+    toast({ title: "Chưa gửi được", body: "Tag đã lưu trên máy này, trang sẽ tự gửi lại.", level: "warning" });
+  }
+}
+const ttTagged = (v, card) => (ttCanTag() && v.stance ? `<div class="tt-cell">${card}<label class="tt-edit">Đổi tag
+  <select class="input" data-tag="${esc(v.id)}">${TT_MOODS.map((k) => `<option ${v.stance.is === k ? "selected" : ""}>${k}</option>`).join("")}</select></label></div>` : card);
+function ttStances(list) {
+  if (!list.some((v) => v.stance)) return "";
+  return `<h4 class="tt-sub">Thái độ với Sơn Tùng</h4>
+    <div class="tt-moods">${TT_MOODS.map((k) => {
+    const rows = list.filter((v) => v.stance?.is === k);
+    return `<button data-mood="${k}" class="${ttMood === k ? "on" : ""}" aria-pressed="${ttMood === k}"><i class="tt-mood ${k}">${k}</i><b class="num">${fmt(rows.length)} video</b><small class="num">${rows.some((v) => ttApprox(v, "views")) ? "≈ " : ""}${fmt(ttSum(rows, "views"))} lượt xem</small></button>`;
+  }).join("")}</div>
+    ${methodNote("", ["Chấm theo lời khen, chê dành cho Sơn Tùng trong caption và hashtag, không tính theo tim hay lượt xem. Chỉ đưa tin, không khen không chê là neutral.",
+    "Unknown: giọng đùa, vừa khen vừa chê hoặc caption không đủ chữ, nên tự xem lại. Máy không nghe được lời nói và không đọc được chữ trên hình, nên clip chê mà caption không nói ra có thể nằm ở neutral hoặc unknown.",
+    ...(ttCanTag() ? ["Đổi tag ngay dưới từng video. Tag bạn chọn được giữ nguyên ở các lần cập nhật sau và hiện cả trên bản public."] : [])])}`;
+}
+// The list as plain text, to report the posts or send them on.
+const ttReport = (rows) => rows.map((v, i) => `${i + 1}. @${v.handle} · đăng ${fmtDT(v.at)}\n${ttUrl(v)}\n${["views", "likes", "comments", "shares"].map((k) => `${TT_FIELDS[k]}: ${ttApprox(v, k) ? "≈ " : ""}${isNum(v[k]) ? fmt(v[k]) : "N/A"}`).join(" · ")} (lúc ${fmtDT(v.checked)})${v.stance.why && !v.stance.at ? `\nLý do gắn ${v.stance.is}: ${v.stance.why}` : ""}\nCaption: ${v.text || "N/A"}`).join("\n\n");
 function ttListening(d) {
   const now = d.checked || nowSec(), span = ttHours * 3600;
   const posts = d.videos.filter((v) => isNum(v.views) && v.handle !== TT_OWN);
   const rows = posts.filter((v) => now - v.at <= span), prior = posts.filter((v) => now - v.at > span && now - v.at <= 2 * span);
   const topics = ttTopicRows(rows, prior, d);
-  const picked = topics.find((t) => t.key === ttTopic), list = picked ? picked.items : rows;
+  const picked = topics.find((t) => t.key === ttTopic), all = picked ? picked.items : rows;
+  const mood = all.some((v) => v.stance) ? ttMood : "", list = mood ? all.filter((v) => v.stance?.is === mood) : all;
   const top = [...list].sort((a, b) => ttInter(b) - ttInter(a)).slice(0, TT_TALK_MAX);
+  ttCopyText = mood && ttCanTag() ? ttReport(top) : "";
   const users = (l) => new Set(l.map((v) => v.handle)).size;
   const sum = (l, k) => `${l.some((v) => ttApprox(v, k)) ? "≈ " : ""}${fmt(ttSum(l, k))}`;
   return `<div class="section" id="ttTalk">
     <div class="tt-bar"><h3 class="h3">TikTok đang nói gì về Sơn Tùng</h3>
       <div class="seg" id="ttHours">${[24, 48].map((h) => `<button data-hours="${h}" class="${ttHours === h ? "on" : ""}" aria-pressed="${ttHours === h}">${h} giờ qua</button>`).join("")}</div></div>
     ${ttTotals(list, `<div>${ttIcon("accounts")}<span><small>Tài khoản</small><b class="num">${fmt(users(list))}</b></span></div>`)}
+    ${ttStances(all)}
     ${topics.length ? `<h4 class="tt-sub">Sơn Tùng đang được nhắc cùng</h4>
     <div class="table-wrap"><table class="tt-table"><thead><tr><th>Chủ đề</th><th class="r">Video</th><th class="r">${ttHours} giờ trước đó</th><th class="r">Tài khoản</th><th class="r">Lượt xem</th><th class="r">Lượt thích</th><th class="r">Bình luận</th><th class="r">Chia sẻ</th><th class="r">Hashtag trên toàn TikTok</th></tr></thead>
     <tbody>${topics.map((t) => `<tr class="${t === picked ? "on" : ""}"><td><button class="tt-topic" data-topic="${esc(t.key)}" aria-pressed="${t === picked}">${esc(t.name)}</button></td>
       <td class="r num"><b>${fmt(t.items.length)}</b></td><td class="r num">${fmt(t.before)}</td><td class="r num">${fmt(users(t.items))}</td>${["views", "likes", "comments", "shares"].map((k) => `<td class="r num">${sum(t.items, k)}</td>`).join("")}
       <td class="r num">${t.tag ? `${ttLink(ttTagUrl(t.tag.name), `#${esc(t.tag.name)} ↗`)}<br><small class="faint">${fmt(t.tag.videos)} video · ${fmt(t.tag.views)} lượt xem</small>` : NA}</td></tr>`).join("")}</tbody></table></div>` : ""}
-    <div class="tt-bar"><h4 class="tt-sub">Top ${TT_TALK_MAX} video nhiều tương tác nhất${picked ? ` · ${esc(picked.name)}` : ""}</h4>${picked ? `<button class="btn ghost sm" data-topic="">Bỏ lọc</button>` : ""}</div>
-    ${top.length ? `<div class="tt-grid">${top.slice(0, ttTalkAll ? TT_TALK_MAX : TT_TALK).map((v, i) => ttCard(v, { who: true, rank: i + 1 })).join("")}</div>
-    ${top.length > TT_TALK ? `<div class="tt-more"><button class="btn ghost" id="ttTalkMore" aria-expanded="${ttTalkAll}">${ttTalkAll ? "Thu gọn" : `Xem thêm (còn ${top.length - TT_TALK} video)`}</button></div>` : ""}` : `<div class="empty">Chưa tìm thấy video nào trong ${ttHours} giờ qua.</div>`}
+    <div class="tt-bar"><h4 class="tt-sub">Top ${TT_TALK_MAX} video nhiều tương tác nhất${picked ? ` · ${esc(picked.name)}` : ""}${mood ? ` · ${mood}` : ""}</h4>${picked || mood ? `<span class="tt-tools">${ttCopyText ? `<button class="btn ghost sm" id="ttCopy">Sao chép danh sách</button>` : ""}<button class="btn ghost sm" id="ttClear">Bỏ lọc</button></span>` : ""}</div>
+    ${top.length ? `<div class="tt-grid">${top.slice(0, ttTalkAll ? TT_TALK_MAX : TT_TALK).map((v, i) => ttTagged(v, ttCard(v, { who: true, rank: i + 1 }))).join("")}</div>
+    ${top.length > TT_TALK ? `<div class="tt-more"><button class="btn ghost" id="ttTalkMore" aria-expanded="${ttTalkAll}">${ttTalkAll ? "Thu gọn" : `Xem thêm (còn ${top.length - TT_TALK} video)`}</button></div>` : ""}` : `<div class="empty">Chưa tìm thấy video ${mood || "nào"} trong ${ttHours} giờ qua.</div>`}
     ${nsSrc([["TikTok", ttTagUrl("sontungmtp"), "video công khai nhắc tới Sơn Tùng"]])}
     ${methodNote("", ["Video có tên Sơn Tùng trong caption hoặc hashtag, tìm thấy ở các kênh hay đăng về Sơn Tùng và qua hashtag, không phải toàn bộ TikTok. Bấm vào chủ đề để lọc video bên dưới.",
     "Chủ đề lấy từ tên sự kiện, tên bài hát và hashtag xuất hiện ở ít nhất 2 tài khoản. Một video có thể thuộc nhiều chủ đề. Tìm video mới 1 giờ/lần."])}</div>`;
@@ -2451,6 +2525,7 @@ function ttMusic(d) {
 async function pageTikTok() {
   const [d, social] = await Promise.all([api("/api/tiktok"), api("/api/social").catch(() => ({}))]);
   const net = social.networks?.find((n) => n.key === "tiktok" && n.handle === TT_OWN) || {};
+  ttApplyPending(d);
   return `<section class="page tt-page">
     ${pageHead("M-TP", "TIKTOK", `Video, sound, hashtag và những gì TikTok đang nói về Sơn Tùng.<br>Cập nhật gần nhất ${d.checked ? fmtDT(d.checked) : NA}`, "Tung3.webp", "Sơn Tùng M-TP", "cutout")}
     <div class="tt-jump">${[["ttChannel", "Video của Tùng"], ["ttTalk", "Đang nói gì"], ["ttSounds", "Sound"], ["ttTags", "Hashtag"]].map(([id, label]) => `<button class="btn ghost sm" data-jump="${id}">${label}</button>`).join("")}</div>
@@ -2460,6 +2535,13 @@ function afterTikTok() {
   $$("[data-jump]").forEach((b) => b.onclick = () => $("#" + b.dataset.jump).scrollIntoView());
   $$("#ttHours button").forEach((b) => b.onclick = () => { ttHours = +b.dataset.hours; ttTopic = ""; render(true); });
   $$("[data-topic]").forEach((b) => b.onclick = () => { ttTopic = b.dataset.topic === ttTopic ? "" : b.dataset.topic; render(true); });
+  $$("[data-tag]").forEach((s) => s.onchange = () => ttSetTag(s.dataset.tag, s.value));
+  $$("[data-mood]").forEach((b) => b.onclick = () => { ttMood = b.dataset.mood === ttMood ? "" : b.dataset.mood; render(true); });
+  if ($("#ttClear")) $("#ttClear").onclick = () => { ttTopic = ttMood = ""; render(true); };
+  if ($("#ttCopy")) $("#ttCopy").onclick = async () => {
+    try { await navigator.clipboard.writeText(ttCopyText); toast({ title: "Đã sao chép danh sách", level: "success" }); }
+    catch { toast({ title: "Trình duyệt không cho sao chép", level: "warning" }); }
+  };
   if ($("#ttSort")) $("#ttSort").onchange = (e) => { ttSort = e.target.value; ttLimit = TT_PAGE; render(true); };
   if ($("#ttAds")) $("#ttAds").onchange = (e) => { ttAds = e.target.checked; render(true); };
   if ($("#ttTalkMore")) $("#ttTalkMore").onclick = () => { ttTalkAll = !ttTalkAll; render(true); };

@@ -68,6 +68,8 @@ Chỉ chủ repo thay đổi được, bằng cách sửa `config/tracking.json`
 
 Trong **Đối thủ** hoặc **Tổng quan → Radar đối thủ**, bấm **Xem theo ngày** dưới tên một trong 10 đối thủ có nhiều stream nhất. Bạn cũng có thể bấm ô **Tổng stream** trong hồ sơ của họ. Bảng dùng lịch sử của từng nghệ sĩ, có cùng bộ lọc ngày và cách tính như bảng của Sơn Tùng M-TP. Danh sách tự đổi theo thứ hạng và không tính nghệ sĩ chính.
 
+Tab **TikTok** gắn tag cho từng video nói về Sơn Tùng (hiện ở cả hai bản): **positive**, **neutral**, **negative**, **unknown**, theo lời khen, chê dành cho chính Sơn Tùng trong caption và hashtag, không tính theo tim hay lượt xem. Máy chấm bằng bộ từ trong `tracker/stance.py`, không tốn phí; máy không nghe được lời nói và không đọc được chữ trên hình. Chỉ **bản riêng** đổi được tag (ô **Đổi tag** dưới video): thay đổi được mã hoá bằng khoá của bản riêng, gửi qua ntfy.sh, lần cập nhật kế tiếp (~15–20 phút) đọc và đăng lên cả hai bản, các lần sau không ghi đè. Ai có link riêng đều đổi được tag. Bản riêng còn có nút **Sao chép danh sách** (link và số liệu để gửi đi) khi lọc theo tag, và app gửi thông báo riêng khi có video negative mới (tối đa 5 tin mỗi lần cập nhật, còn lại xem ở tab Thông báo).
+
 Trang riêng `rieng.html` — cùng giao diện, nhưng hiện thêm số liệu so sánh chi tiết và **toàn bộ** thông báo. Phần dữ liệu này được **mã hoá** (`data/private.json`). Lần đầu trên mỗi máy, mở bằng link có khoá:
 
 ```
@@ -188,6 +190,8 @@ tracker/               backend (Python thuần)
   kworb.py             kworb.net: Peak 24h stream, thịnh hành & BXH của bài mới
   social.py            Facebook, Instagram, TikTok, X, Threads; BXH Apple Music
   tiktok.py            tab TikTok: video của kênh, hashtag, sound, video nhắc tới Sơn Tùng
+  stance.py            video TikTok khen, chê hay chỉ đưa tin về Sơn Tùng
+  tags.py              tag chủ web tự đổi trên bản riêng
   catalog.py           gộp bài trùng, tính tổng stream
   engine.py            vòng cập nhật, mốc, thông báo
   publish.py           cập nhật 1 lần + dựng website tĩnh (bản public)

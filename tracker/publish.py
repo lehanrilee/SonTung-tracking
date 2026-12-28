@@ -27,7 +27,7 @@ import urllib.request
 from typing import Dict, List, Optional
 
 from . import config as tracking_config
-from . import ed25519, vault
+from . import ed25519, tags, vault
 from .analytics import per_day_series
 from .app import TEXT_SETTINGS, App
 from .engine import first_day, premiere_run_at, premiere_until, watching
@@ -95,7 +95,7 @@ def _series_file(entity: str, name: str, color, main: bool, last_checked, points
 
 
 def private_bundle(app: App, ts: int) -> Dict:
-    """Everything the owner sees in the full app (rivals, zones, gaps, all alerts) — encrypted later."""
+    """Everything the owner sees in the full app (rivals, zones, gaps, all alerts, why a TikTok post got its tag) — encrypted later."""
     s = app.settings()
     alerts = [{k: a[k] for k in ("id", "ts", "kind", "level", "title", "body")} for a in app.db.alerts(300)]
     state = app.state({}, {})
@@ -109,8 +109,9 @@ def private_bundle(app: App, ts: int) -> Dict:
         if a["in_pool"] or a["role"] in ("main", "rival"):
             view = app._artist_view(a, s, main)
             extras[a["id"]] = {k: view[k] for k in PRIVATE_FIELDS + ("role",) if view.get(k) is not None}
+    from . import tiktok
     return {"state": state, "leaderboard": app.leaderboard({}, {}), "alerts": {"alerts": alerts, "unseen": 0},
-            "artists": extras}
+            "artists": extras, "stances": {i: s.get("why", "") for i, s in tiktok.stances(app.db, ts).items()}}
 
 
 def _version_assets(out: str) -> None:
@@ -495,6 +496,12 @@ def main(argv=None) -> int:
             if run_at and os.environ.get("GITHUB_ENV"):
                 with open(os.environ["GITHUB_ENV"], "a") as f:
                     f.write("PREMIERE_RUN_AT=%d\n" % run_at)
+        if key and not args.no_update:
+            try:
+                n = tags.read(app.db, key, int(time.time()))
+                print("tags: %d tag TikTok chủ web vừa đổi" % n, flush=True)
+            except Exception as e:  # ntfy.sh away: the page sends the change again, the next update reads it
+                print("tags: chưa đọc được (%s)" % type(e).__name__, flush=True)
         print("site: %d file dữ liệu → %s%s" % (export_site(app, args.out, key, cfg.get("goatcounter"), live_cfg),
                                                args.out, " (kèm bản riêng đã mã hoá)" if key else ""), flush=True)
     finally:

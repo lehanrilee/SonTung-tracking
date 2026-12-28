@@ -33,6 +33,7 @@ LISTEN_EVERY = HOUR          # what is being said about him
 STALE = 6 * HOUR             # hashtags and sounds: each read again after 6 hours
 WINDOW, KEEP = 48 * HOUR, 96 * HOUR  # posts about him: the page compares 48 hours with the 48 before
 BUDGET, FIRST_BUDGET = 200, 400  # seconds for one refresh; the very first one reads everything once
+WARNINGS = 5                 # messages sent to the owner at most per run (the rest is in the private alert list)
 PAUSE = 2.0                  # between two requests
 REFUSALS = 2                 # refused twice in a row (or told "too many requests" once): leave it alone for a while
 TAGS_RUN, SOUNDS_RUN, TOPICS_RUN, ACCOUNTS_RUN, DETAILS_RUN = 4, 4, 5, 14, 6
@@ -487,6 +488,33 @@ def refresh(db, artist: str, ts: int, listen=(), accounts=(), force: bool = Fals
     Refresh(db, artist, ts, listen, accounts).run()
 
 
+def stances(db, ts: int) -> Dict[str, Dict]:
+    """How each post about him talks about him: the owner's own tag (tags.py), else judged from its words (stance.py)."""
+    from .stance import judge
+    d = db.get_setting("tt_listen", {}) or {}
+    own = ((db.get_setting("social_state", {}) or {}).get("tiktok") or {}).get("handle")
+    tags = db.get_setting("tt_tags", {}) or {}
+    return {v["id"]: tags.get(v["id"]) or judge(v.get("text") or "") for v in (d.get("mentions") or {}).values()
+            if v.get("handle") != own and 0 <= ts - v["at"] <= KEEP}
+
+
+def warn(db, notifier, ts: int) -> None:
+    """Tell the owner, privately and once each, about new posts that criticise him: the most viewed first."""
+    from .engine import fmt_num
+    from .stance import NEGATIVE
+    rows = (db.get_setting("tt_listen", {}) or {}).get("mentions") or {}
+    bad = [(rows[i], s["why"]) for i, s in stances(db, ts).items() if s["is"] == NEGATIVE and not s.get("at")]
+    sent = 0
+    for v, why in sorted(bad, key=lambda b: -(b[0].get("views") or 0)):
+        views = "%s lượt xem" % fmt_num(v["views"]) if v.get("views") is not None else "chưa có lượt xem"
+        text = " ".join((v.get("text") or "").split())
+        if notifier.alert("tt_negative", "warning", "⚠️ TikTok: clip negative về Sơn Tùng (@%s)" % v["handle"],
+                          "%s · từ nhận ra: %s\n%s\n%s/@%s/video/%s" % (
+                              views, why, text[:160] + ("…" if len(text) > 160 else ""), ROOT, v["handle"], v["id"]),
+                          dedupe="tt_negative:" + v["id"], external=sent < WARNINGS):
+            sent += 1
+
+
 def snapshot(db, artist: str, ts: int) -> Dict:
     """What the TikTok tab shows."""
     from .analytics import gain_24h
@@ -504,6 +532,8 @@ def snapshot(db, artist: str, ts: int) -> Dict:
                 "gain_videos": gain("tt:tag:" + name, "videos"), "gain_views": gain("tt:tag:" + name, "views")}
 
     channel = d.get("channel") or {}
+    # Both pages show the tag; the words behind it stay on the private one.
+    tags = {i: {k: s[k] for k in ("is", "at") if k in s} for i, s in stances(db, ts).items()} if d else {}
     series = {k: db.points_many(["tt:v:" + v for v in channel], k) for k in ("views", "likes", "comments")}
 
     def video(r):
@@ -515,6 +545,8 @@ def snapshot(db, artist: str, ts: int) -> Dict:
                 out["span"] = span
         if r.get("cover"):
             out["cover"] = "data/tt/%s.jpg" % r["id"]
+        if r["id"] in tags:
+            out["stance"] = tags[r["id"]]
         return out
 
     def sound(sid, r):
