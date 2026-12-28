@@ -2335,6 +2335,13 @@ function ttCard(v, { who = false, rank = 0 } = {}) {
       ${gains.length ? `<small class="tt-gain">${gains.join(" · ")} <em>${v.span >= 86000 ? "trong 24 giờ" : `sau ${spanVi(v.span)}`}</em></small>` : ""}
       <small class="faint">${fmtDT(v.checked)}</small></span></a>`;
 }
+// A video TikTok only opens in Vietnam: in its place in the list, without numbers.
+function ttClosed(v) {
+  return `<a class="tt-clip" href="${esc(ttUrl(v))}" target="_blank" rel="noopener noreferrer">
+    ${ttPoster(v, `<span class="tt-closed"><b>Chỉ xem được tại Việt Nam</b>Bấm để mở trên TikTok ↗</span><i class="tt-pill l">${fmtDate(v.at)}</i>`)}
+    <span class="tt-body"><span class="tt-line">App chưa đọc được số</span>
+      <span class="tt-stats">${Object.entries(TT_FIELDS).map(([k, label]) => `<span title="${label}">${ttIcon(k)}<span class="faint">${NA}</span></span>`).join("")}</span></span></a>`;
+}
 function ttBest(rows) {
   const list = ttAds ? rows : rows.filter((v) => !v.ad);
   const row = (ico, html) => `<span>${ico}<b class="num">${html}</b></span>`;
@@ -2352,7 +2359,7 @@ function ttBest(rows) {
 function ttChannel(d, net) {
   const all = d.channel, own = all.filter((v) => isNum(v.views)), closed = all.filter((v) => v.only_vn).sort((a, b) => b.at - a.at);
   const value = (v) => (ttSort === "gain" ? v.gain?.views ?? -1 : v[ttSort] ?? -1);
-  const rows = [...own].sort((a, b) => value(b) - value(a) || b.at - a.at);
+  const rows = [...own, ...closed].sort((a, b) => value(b) - value(a) || b.at - a.at);
   const left = rows.length - ttLimit;
   return `<div class="section tt-first" id="ttChannel">
     <div class="tt-bar"><h3 class="h3">Kênh của Sơn Tùng M-TP</h3>
@@ -2362,13 +2369,13 @@ function ttChannel(d, net) {
     ${own.length ? `${ttBest(own)}
     <div class="tt-bar"><h3 class="h3">Tất cả video</h3>
       <select class="input" id="ttSort" aria-label="Sắp xếp video">${Object.entries(TT_SORT).map(([k, label]) => `<option value="${k}" ${k === ttSort ? "selected" : ""}>${label}</option>`).join("")}</select></div>
-    <div class="tt-grid">${rows.slice(0, ttLimit).map((v) => ttCard(v)).join("")}</div>
+    <div class="tt-grid">${rows.slice(0, ttLimit).map((v) => (v.only_vn ? ttClosed(v) : ttCard(v))).join("")}</div>
     ${left > 0 ? `<div class="tt-more"><button class="btn ghost" id="ttMore">Xem thêm (còn ${fmt(left)} video)</button></div>` : ""}` : `<div class="empty">Chưa đọc được video của kênh.</div>`}
     ${nsSrc([["TikTok", `${TT_ROOT}/@${TT_OWN}`, "trang kênh công khai"]])}
     ${methodNote("", [
     "Bình luận và lượt lưu là số chính xác. Lượt xem, lượt thích, chia sẻ được TikTok làm tròn khi lớn: hiện kèm dấu ≈, nên phần tăng của các số này nhảy theo từng nấc.",
     "Video mới nhất cập nhật 30 phút/lần, cả kênh 3 giờ/lần. ER = (lượt thích + bình luận + chia sẻ) / lượt xem.",
-    ...(closed.length ? [`${closed.length} video TikTok chỉ cho xem tại Việt Nam nên máy cập nhật (ở nước ngoài) không đọc được số, chưa tính vào tổng: ${closed.map((v) => ttLink(ttUrl(v), `${fmtDate(v.at)} ↗`)).join(", ")}.`] : [])])}</div>`;
+    ...(closed.length ? [`${closed.length} video TikTok chỉ cho xem tại Việt Nam nên máy cập nhật (ở nước ngoài) không đọc được số, chưa tính vào tổng và "Video nổi bật nhất".`] : [])])}</div>`;
 }
 
 // What each recent post is about: the event, his songs named in it, and its other hashtags.

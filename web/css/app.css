@@ -925,6 +925,8 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .tt-poster { position: relative; display: block; aspect-ratio: 3 / 4; overflow: hidden; background: linear-gradient(150deg, #3a0a10, #0c0c0d 70%); }
 .tt-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tt-poster > i { position: absolute; font-style: normal; font-weight: 600; font-size: 11px; line-height: 1; padding: 4px 6px; border-radius: 6px; color: #fff; background: rgba(0, 0, 0, .62); }
+.tt-closed { position: absolute; inset: 0 10px 24px; display: flex; flex-direction: column; justify-content: center; gap: 6px; text-align: center; font-size: 12px; color: rgba(255, 255, 255, .75); }
+.tt-closed b { color: #fff; font-size: 13.5px; }
 .tt-pill.l { left: 6px; bottom: 6px; }
 .tt-pill.r { right: 6px; bottom: 6px; }
 .tt-poster > .tt-ad { left: 6px; top: 6px; border: 1px solid #fff; padding: 3px 5px; }
