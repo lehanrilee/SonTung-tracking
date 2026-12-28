@@ -206,6 +206,10 @@ class TikTokTest(unittest.TestCase):
                 ("Sơn Tùng hát live không hề dở", "positive"),
                 ("chưa bao giờ thất vọng về Sơn Tùng", "positive"),
                 ("Tại vì anh thôi yêu say mê nên đôi khi..", "neutral"),  # one of his lines, not praise
+                ("Quá hayy 😍 #sontungmtp", "positive"),
+                ("Bao năm nghe vẫn thấy hay !!", "positive"),
+                ("Fan hú hét khi Sơn Tùng bước ra", "unknown"),
+                ("Vậy đó, mà anti.fan kêu anh ế show, bị brand quay lưng.", "unknown"),
                 ("đẹp trai mà diễn lố lăng", "unknown"),
                 ("FLOP QUÁ THÌ COME MY WAY", "unknown"),
                 ("Ảnh méc =)))) #sontungmtp", "unknown"),
