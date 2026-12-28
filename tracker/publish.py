@@ -94,6 +94,14 @@ def _series_file(entity: str, name: str, color, main: bool, last_checked, points
             "daily": daily}
 
 
+def tag_password(text: str) -> Dict:
+    """What the private page needs to check the password asked before TikTok tags are sent (web/js/app.js, ttPassOk).
+    A short password can still be guessed by someone who holds the private link: see tags.EDITORS for the real check."""
+    salt, rounds = os.urandom(16), 200000
+    digest = hashlib.pbkdf2_hmac("sha256", text.encode("utf-8"), salt, rounds)
+    return {"salt": base64.b64encode(salt).decode(), "hash": base64.b64encode(digest).decode(), "rounds": rounds}
+
+
 def private_bundle(app: App, ts: int) -> Dict:
     """Everything the owner sees in the full app (rivals, zones, gaps, all alerts, why a TikTok post got its tag) — encrypted later."""
     s = app.settings()
@@ -110,7 +118,9 @@ def private_bundle(app: App, ts: int) -> Dict:
             view = app._artist_view(a, s, main)
             extras[a["id"]] = {k: view[k] for k in PRIVATE_FIELDS + ("role",) if view.get(k) is not None}
     from . import tiktok
-    return {"state": state, "leaderboard": app.leaderboard({}, {}), "alerts": {"alerts": alerts, "unseen": 0},
+    password = (os.environ.get("TAG_PASSWORD") or "").strip()
+    return {"state": state, "tag_password": tag_password(password) if password else None,
+            "leaderboard": app.leaderboard({}, {}), "alerts": {"alerts": alerts, "unseen": 0},
             "artists": extras, "stances": {i: s.get("why", "") for i, s in tiktok.stances(app.db, ts).items()}}
 
 

@@ -2448,14 +2448,78 @@ async function ttTagState() {
   const url = `${TT_ISSUES}?${new URLSearchParams({ title: "Cập nhật tag TikTok", body: "```\n" + sealed + "\n```" })}`;
   const fresh = waiting.filter(([, t]) => !t.sent).length;
   box.innerHTML = fresh
-    ? `<b>${fresh} tag bạn đổi mới lưu trên máy này.</b> <a class="btn sm" id="ttSend" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Đưa lên bản public ↗</a><br><span class="faint">Đổi xong hết rồi bấm một lần. Trang GitHub mở ra với nội dung đã mã hoá sẵn, bấm nút <b>Create</b> ở đó là xong.</span>`
-    : `⏳ ${waiting.length} tag đang chờ lên bản public (15 đến 20 phút sau khi bấm Create trên GitHub). <a id="ttSend" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Chưa bấm Create? Mở lại ↗</a>`;
-  $("#ttSend").onclick = () => setTimeout(() => {
+    ? `<b>${fresh} tag bạn đổi mới lưu trên máy này.</b> <button class="btn sm" id="ttSend">Đưa lên bản public ↗</button><br><span class="faint">Đổi xong hết rồi bấm một lần. Trang GitHub mở ra với nội dung đã mã hoá sẵn, bấm nút <b>Create</b> ở đó là xong.</span>`
+    : `⏳ ${waiting.length} tag đang chờ lên bản public (15 đến 20 phút sau khi bấm Create trên GitHub). <button class="btn sm" id="ttSend">Chưa bấm Create? Mở lại ↗</button>`;
+  $("#ttSend").onclick = () => ttGate(url, () => {
     const all = ttPending();
     for (const [id, t] of waiting) if (all[id]?.at === t.at) all[id].sent = nowSec();
     ttSavePending(all);
     ttTagState();
-  }, 500);
+  });
+}
+/* A password before GitHub opens. Only its salted hash is published, inside the encrypted private data (secret
+   TAG_PASSWORD; without it there is no question). It is an extra step: what protects the tags is that tracker/tags.py
+   only takes issues from the repository's owner and collaborators. One mistake is allowed, the second locks for a while. */
+const TT_LOCK = 900;
+async function ttPassOk(text) {
+  const { salt, hash, rounds } = VAULT.data.tag_password;
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(text), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: b64bytes(salt), iterations: rounds, hash: "SHA-256" }, k, 256));
+  return btoa(String.fromCharCode(...bits)) === hash;
+}
+function ttWrong() {
+  try {
+    const w = JSON.parse(localStorage.getItem("st_tt_wrong"));
+    if (w && nowSec() - w.at < TT_LOCK) return w;
+  } catch { /* unreadable: start again */ }
+  return { n: 0, at: 0 };
+}
+function ttGate(url, opened) {
+  const open = () => {
+    const tab = window.open(url, "_blank");
+    if (tab) { tab.opener = null; opened(); }
+    return !!tab;
+  };
+  if (!VAULT.data.tag_password) { open(); return; }
+  const box = document.createElement("dialog");
+  box.className = "tt-gate";
+  box.setAttribute("aria-label", "Đưa tag lên bản public");
+  box.innerHTML = `<form><label>Nhập mật khẩu<input class="input" type="password" autocomplete="off" required></label>
+    <p class="tt-gate-no" role="alert"></p>
+    <div class="tt-tools"><button class="btn">Tiếp tục</button><button class="btn ghost" type="button" data-leave>Đóng</button></div></form>`;
+  const input = $("input", box), go = $("button", box);
+  const refuse = () => {
+    const w = ttWrong(), locked = w.n > 1;
+    const until = new Date((w.at + TT_LOCK) * 1000).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+    $(".tt-gate-no", box).innerHTML = w.n ? `BẠN KHÔNG CÓ QUYỀN CHỈNH SỬA CÁC THÔNG SỐ NÀY${locked ? `<small>Đã khoá, mở lại lúc ${until}.</small>` : ""}` : "";
+    input.disabled = go.disabled = locked;
+  };
+  const pass = () => {
+    box.innerHTML = '<p class="tt-gate-ok" role="status">RILEE ĐÂY RỒI! VÀO THÔI!</p>';
+    setTimeout(() => {
+      if (!box.isConnected) return; // closed meanwhile
+      if (open()) { box.close(); return; }
+      box.insertAdjacentHTML("beforeend", `<a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Mở GitHub ↗</a>`); // the browser stopped the new tab
+      $("a", box).onclick = () => setTimeout(() => { opened(); box.close(); }, 300);
+    }, 1000);
+  };
+  $("[data-leave]", box).onclick = () => box.close();
+  $("form", box).onsubmit = async (e) => {
+    e.preventDefault();
+    if (go.disabled) return;
+    go.disabled = true;
+    if (ttWrong().n < 2) {
+      if (await ttPassOk(input.value.trim())) { localStorage.removeItem("st_tt_wrong"); pass(); return; }
+      localStorage.setItem("st_tt_wrong", JSON.stringify({ n: ttWrong().n + 1, at: nowSec() }));
+    }
+    input.value = "";
+    refuse();
+    input.focus();
+  };
+  if (ttWrong().n > 1) refuse();
+  box.onclose = () => box.remove();
+  document.body.append(box);
+  box.showModal();
 }
 async function ttSetTag(id, is) {
   ttSavePending({ ...ttPending(), [id]: { is, at: nowSec(), sent: 0 } });

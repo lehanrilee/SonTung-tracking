@@ -959,6 +959,16 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .tt-cell .tt-clip { flex: 1; }
 .tt-edit { display: grid; gap: 4px; margin-top: 6px; font-size: 12px; color: var(--muted); }
 .tt-edit .input { padding: 7px 9px; font-size: 13.5px; }
+.tt-gate { margin: auto; width: min(380px, calc(100vw - 32px)); padding: 22px; border-radius: 16px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); box-shadow: var(--shadow); text-align: center; }
+.tt-gate::backdrop { background: rgba(0, 0, 0, .7); }
+.tt-gate form { display: grid; gap: 14px; text-align: left; }
+.tt-gate label { display: grid; gap: 8px; font-weight: 600; }
+.tt-gate-no, .tt-gate-ok { margin: 0; padding: 14px; border-radius: 10px; color: #fff; font-weight: 700; text-align: center; }
+.tt-gate-no { background: #d90812; }
+.tt-gate-no:empty { display: none; }
+.tt-gate-no small { display: block; margin-top: 4px; font-weight: 400; }
+.tt-gate-ok { background: #117a3d; font-size: 18px; }
+.tt-gate-ok + .btn { margin-top: 14px; }
 .tt-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .tt-over, .tt-cap { position: absolute; z-index: 1; left: 12px; right: 12px; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, .7); }
 .tt-over { top: 12px; display: grid; gap: 7px; font-size: 14px; }

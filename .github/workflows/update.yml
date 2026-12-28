@@ -87,6 +87,8 @@ jobs:
           LIVE_SIGN_KEY: ${{ secrets.LIVE_SIGN_KEY }}
           # Reads (and closes) the issues in which the private page sends the owner's TikTok tags.
           GITHUB_TOKEN: ${{ github.token }}
+          # The password the private page asks for before it sends them (only its hash is published, encrypted).
+          TAG_PASSWORD: ${{ secrets.TAG_PASSWORD }}
         run: >-
           python3 -m tracker.publish --data data --out site --config config/tracking.json
           ${{ inputs.full && '--full' || '' }} ${{ inputs.test_notify && '--test-notify' || '' }}
