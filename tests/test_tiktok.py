@@ -6,7 +6,7 @@ from tracker import tiktok as tt
 
 class TikTok(unittest.TestCase):
     def setUp(self):
-        self.ts = 1798500000
+        self.ts = 1798000000
         self.item = dict(id=str(self.ts << 32), author={"uniqueId": "sky"}, desc="#sơntùngmtp",
                          statsV2=dict(diggCount="50", commentCount="2", shareCount="3", playCount="600"))
         self.music = dict(id="7712345678901234567", authorName="Son Tung M-TP", original=False, title="Supercar")
@@ -34,10 +34,10 @@ class TikTok(unittest.TestCase):
         tt.refresh(db, "s", self.ts)
         db.get_setting.return_value = db.set_setting.call_args.args[1]
         read.return_value = ""
-        tt.refresh(db, "s", self.ts+49*3600)
+        tt.refresh(db, "s", self.ts+97*3600)
         snap = tt.snapshot(db, "s", self.ts)
         self.assertEqual(len(snap["videos"]), 1)
         self.assertNotIn("viewCount", snap["tags"]["sontungmtp"])
         self.assertEqual(snap["sounds"][self.music["id"]]["count"], 8814)
-        self.assertEqual(tt.snapshot(db, "s", self.ts+49*3600)["videos"], [])
+        self.assertEqual(tt.snapshot(db, "s", self.ts+97*3600)["videos"], [])
         self.assertEqual(db.set_setting.call_args.args[1]["sounds"][self.music["id"]]["at"], self.ts)
