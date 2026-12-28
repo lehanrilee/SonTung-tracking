@@ -885,3 +885,13 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   .ns-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 560px) { .ns-kpis { gap: 10px; } }
+
+/* Desktop only: expand the portrait alongside the full biography. */
+@media (min-width: 821px) {
+  .intro-grid:has(#bioToggle):has(.bio p:nth-of-type(3)) {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 40%);
+  }
+  .intro-grid:has(.bio p:nth-of-type(3)) .intro-cutout img {
+    max-height: none;
+  }
+}
