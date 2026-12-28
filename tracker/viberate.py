@@ -72,7 +72,7 @@ SEA = {
     "vietnam": "Việt Nam", "thailand": "Thái Lan", "indonesia": "Indonesia",
     "philippines": "Philippines", "singapore": "Singapore", "malaysia": "Malaysia",
     "myanmar": "Myanmar", "cambodia": "Campuchia", "brunei-darussalam": "Brunei",
-    "timor-leste": "Timor-Leste", "lao-people-s-democratic-republic": "Lào",
+    "timor-leste": "Timor-Leste", "lao-peoples-democratic-republic": "Lào",
 }
 
 
