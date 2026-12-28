@@ -761,7 +761,7 @@ class App:
         }
 
     def viberate(self, params: Dict, body: Dict) -> Dict:
-        return self._viberate_view(self.settings())
+        return dict(self._viberate_view(self.settings()), sea=self.db.get_setting("viberate_sea", {}))
 
     def alerts(self, params: Dict, body: Dict) -> Dict:
         limit = max(1, min(500, int(params.get("limit") or 200)))

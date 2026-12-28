@@ -181,6 +181,45 @@ class PublicSiteTest(unittest.TestCase):
         self.app.db.conn.close()
         self.tmp.cleanup()
 
+    def test_sea_viberate_ranking(self):
+        from unittest.mock import patch
+        db = self.app.db
+        rows = [{"rank": i, "slug": "vn%d" % i, "name": "VN%d" % i, "popularity": 100 - i}
+                for i in range(1, 11)]
+        rows[0]["slug"] = "son-tung-m-tp"
+        db.save_viberate(200000, rows)
+
+        def chart(country):
+            return {"url": country, "rows": [{"name": country, "slug": country,
+                                               "popularity": 101 if country == "thailand" else 2}]}
+
+        check = self.app.engine._check_viberate_sea
+        with patch("tracker.engine.time.sleep"), patch("tracker.engine.now", return_value=200001), \
+                patch.object(viberate, "country_chart", side_effect=chart) as fetch:
+            check({}, False)
+            check({}, False)
+            self.assertEqual(fetch.call_count, 10)  # Vietnam reused, second check cached
+            data = self.app.viberate({}, {})
+            sea = data["sea"]
+            self.assertEqual((len(sea["rows"]), len(sea["sources"]), sea["missing"]), (10, 11, []))
+            self.assertEqual(sea["rows"][0]["country"], "Thái Lan")
+            self.assertTrue(sea["rows"][1]["is_main"])
+            self.assertEqual(data["rows"][0]["rank"], 1)
+            fetch.side_effect = viberate.ViberateError("offline")
+            check({}, True)
+            stale = self.app.viberate({}, {})["sea"]
+            self.assertEqual(stale["rows"], sea["rows"])
+            self.assertEqual(len(stale["unavailable"]), 10)
+
+    def test_sea_viberate_partial_and_duplicate(self):
+        row = {"name": "A", "slug": "a", "popularity": 101}
+        chart = {"rows": [row], "url": "test"}
+        sea = viberate.sea_chart({"vietnam": chart, "singapore": chart},
+                                {"rows": [dict(row, popularity=103)]})
+        self.assertEqual(len(sea["rows"]), 1)
+        self.assertEqual(sea["rows"][0]["delta"], -2)
+        self.assertEqual(len(sea["missing"]), 9)
+
     def test_youtube_history_uses_the_same_non_shorts_total_as_the_card(self):
         db = self.app.db
         entity = "yc:" + self.app.settings()["youtube"]["channel"]

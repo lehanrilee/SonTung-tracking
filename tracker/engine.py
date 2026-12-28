@@ -220,6 +220,10 @@ class Engine:
                 errors.append(str(e))
                 self.db.set_setting("yt_error", str(e))
             self._check_viberate(s, force)
+            try:
+                self._check_viberate_sea(s, force)
+            except Exception as e:
+                self.status["last_error"] = "Viberate Đông Nam Á: %s" % e
             self._check_peaks(force)
             self._check_new_song(force)
             self._check_social(force)
@@ -731,6 +735,31 @@ class Engine:
             self.db.record("v:%s" % r["slug"], "viberate", r["popularity"], ts)
         self.db.save_viberate(ts, chart["rows"])
         self.db.set_setting("viberate_updated_at", chart.get("updated_at"))
+
+    def _check_viberate_sea(self, s: Dict, force: bool) -> None:
+        previous = self.db.get_setting("viberate_sea", {})
+        ts = now()
+        interval = int(s.get("viberate_refresh_hours") or 6) * 3600
+        if not force and ts - previous.get("checked_at", 0) < interval:
+            return
+        vn_ts, vn_rows = self.db.latest_viberate()
+        charts = {}
+        if vn_ts and ts - vn_ts < interval and len(vn_rows) == 10:
+            charts["vietnam"] = {"rows": vn_rows, "url": viberate.CHART_URL}
+        for country in viberate.SEA:
+            if country == "vietnam":
+                continue
+            time.sleep(1)
+            try:
+                charts[country] = viberate.country_chart(country)
+            except Exception:
+                continue
+        result = viberate.sea_chart(charts, previous)
+        # Do not replace a better snapshot if some sources temporarily fail.
+        if len(result["rows"]) == 10 and len(charts) >= max(2, len(previous.get("sources", []))):
+            previous = dict(result, fetched_at=now())
+        previous.update(checked_at=ts, unavailable=result["missing"])
+        self.db.set_setting("viberate_sea", previous)
 
     # ------------------------------------------------------- peak 24h stream
     def _check_peaks(self, force: bool) -> None:

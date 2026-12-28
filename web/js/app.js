@@ -2290,26 +2290,44 @@ function afterRecords() {
 }
 
 /* ============================================================= viberate */
+let vbRegion = "vn";
 async function pageViberate() {
-  const v = await api("/api/viberate");
+  const data = await api("/api/viberate");
+  const sea = vbRegion === "sea";
+  const v = sea ? { rows: [], ...data.sea } : data;
+  const scope = sea ? "Đông Nam Á" : "Top Artist from Vietnam";
+  const sources = sea ? v.sources || [] : [["Viberate · Top Artists From Vietnam", "https://www.viberate.com/music-charts/top-artists-from-vietnam/"]];
   return `<section class="page">
-    ${pageHead("Viberate", "Top 10.", `Top Artist from Vietnam - chỉ số <b>Viberate Popularity</b><br>Cập nhật mới nhất lúc <b>${fmtDT(v.fetched_at)}</b>`, "son-tung-cutout.png", "Sơn Tùng M-TP", "cutout")}
-    <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th><th>Thể loại</th><th class="r">Viberate Popularity</th><th class="r">Thay đổi</th><th class="r">Cách #1</th></tr></thead>
+    ${pageHead("Viberate", "Top 10.", `${scope} · chỉ số <b>Viberate Popularity</b><br>Ghi nhận lúc <b>${v.fetched_at ? fmtDT(v.fetched_at) : NA}</b>`, "son-tung-cutout.png", "Sơn Tùng M-TP", "cutout")}
+    <div class="seg" id="vbRegion" style="margin-bottom:16px">
+      <button data-region="vn" class="${sea ? "" : "on"}" aria-pressed="${!sea}">Việt Nam</button>
+      <button data-region="sea" class="${sea ? "on" : ""}" aria-pressed="${sea}">Đông Nam Á</button>
+    </div>
+    ${sea ? `<p class="muted">Tổng hợp từ ${sources.length}/11 bảng quốc gia theo Viberate Popularity.${v.missing?.length ? " Bảng tạm tính, thiếu " + esc(v.missing.join(", ")) + "." : ""}</p>
+      ${v.unavailable?.length > (v.missing?.length || 0) ? `<p class="faint">Giữ số cũ vì chưa tải được dữ liệu từ ${esc(v.unavailable.join(", "))} lúc ${fmtDT(v.checked_at)}.</p>` : ""}` : ""}
+    <div class="table-wrap"><table><thead><tr><th>#</th><th>Nghệ sĩ</th><th>${sea ? "Quốc gia" : "Thể loại"}</th><th class="r">Viberate Popularity</th><th class="r">Thay đổi</th><th class="r">Cách #1</th></tr></thead>
     <tbody>${v.rows.map((r) => `<tr ${r.is_main ? 'style="background:var(--red-soft)"' : ""}>
       <td><span class="rank ${r.rank <= 3 ? "top" : ""}">${r.rank}</span></td>
       <td><div class="song-cell">${r.image ? `<img class="avatar" src="${esc(r.image)}" alt="" loading="lazy" style="width:48px;height:48px">` : ""}<b>${esc(r.name)}</b>${r.is_main ? ` <span class="tag overtaken">GOAT</span>` : ""}</div></td>
-      <td>${esc(r.genre || "")}</td>
+      <td>${esc(sea ? r.country : r.genre || "")}</td>
       <td class="r num"><b>${fmt(r.popularity)}</b></td>
-      <td class="r num">${isNum(r.delta) ? `<span class="${r.delta >= 0 ? "up" : "down"}">${signed(r.delta)}</span>` : `<span class="faint">—</span>`}</td>
-      <td class="r num">${r.rank === 1 ? "—" : fmt(v.rows[0].popularity - r.popularity)}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty">Đang lấy bảng xếp hạng Viberate…</div></td></tr>`}</tbody></table></div>
+      <td class="r num">${isNum(r.delta) ? `<span class="${r.delta >= 0 ? "up" : "down"}">${signed(r.delta)}</span>` : `<span class="faint">${sea ? NA : "—"}</span>`}</td>
+      <td class="r num">${r.rank === 1 ? "—" : fmt(v.rows[0].popularity - r.popularity)}</td></tr>`).join("") || `<tr><td colspan="6"><div class="empty">${sea ? "N/A · Chưa đủ dữ liệu xếp hạng." : "Đang lấy bảng xếp hạng Viberate…"}</div></td></tr>`}</tbody></table></div>
     <div class="card" style="margin-top:18px"><h3 class="card-title">Biểu đồ Viberate Popularity <span class="faint">cột cao hơn = phổ biến hơn</span></h3><div class="chart-box tall" id="vbBox"><canvas id="vbBar"></canvas></div></div>
-    ${src([["Viberate · Top Artists From Vietnam", "https://www.viberate.com/music-charts/top-artists-from-vietnam/"]])}
+    ${sources.length ? src(sources.map(([name, url]) => [sea ? "Viberate · " + name : name, url])) : ""}
+    ${sea ? methodNote("", ["Viberate cập nhật theo ngày. Thứ hạng tổng hợp có thể khác bảng Score trong ứng dụng.", "Thay đổi là chênh lệch điểm so với lần lấy bảng trước. N/A nếu chưa có điểm đối chiếu."]) : ""}
     <p class="faint" style="font-size:12.5px">App chỉ tải bảng xếp hạng ${S.state.settings.viberate_refresh_hours} giờ/lần để không bị chặn.</p>
   </section>`;
 }
 async function afterViberate() {
-  const v = await api("/api/viberate");
-  if (!v.rows.length) return;
+  $$("#vbRegion button").forEach((b) => b.onclick = () => {
+    if (vbRegion === b.dataset.region) return;
+    vbRegion = b.dataset.region;
+    render(true);
+  });
+  const data = await api("/api/viberate");
+  const v = vbRegion === "sea" ? data.sea : data;
+  if (!v?.rows?.length || !$("#vbBar")) return;
   barChart($("#vbBar"), v.rows.map((r) => ({ name: r.name, value: r.popularity, main: r.is_main })));
 }
 
