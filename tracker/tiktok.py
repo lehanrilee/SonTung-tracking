@@ -455,7 +455,7 @@ class Refresh:
             self.channel()
             self.each("tags", self.oldest(d["tags"], TAGS, TAGS_RUN), lambda t: self.found(self.tag(t, d["tags"])))
             self.each("sounds", self.oldest(d["sounds"], list(d["sounds"]), SOUNDS_RUN), self.read_sound)
-            if self.ts - d.get("listened", 0) >= LISTEN_EVERY - 120:
+            if self.ts - d.get("listened", 0) >= LISTEN_EVERY - 120 or unread(d, self.follow):
                 self.listening()
         finally:
             gone = [v for v, r in d["mentions"].items() if self.ts - r["at"] > KEEP]
@@ -471,13 +471,18 @@ class Refresh:
             print("tiktok: %d lượt đọc · " % self.asked + " · ".join("%s %s" % x for x in self.log.items()), flush=True)
 
 
+def unread(d: Dict, accounts) -> bool:
+    """A channel was just added to the config: read right away (unless TikTok is refusing)."""
+    return not d.get("rests") and any(not (d.get("accounts") or {}).get(a, {}).get("tried") for a in accounts)
+
+
 def refresh(db, artist: str, ts: int, listen=(), accounts=(), force: bool = False) -> None:
     old = db.get_setting("tt_listen", {}) or {}
     profile = (db.get_setting("social_state", {}) or {}).get("tiktok") or {}
     if ts < (profile.get("rest") or {}).get("until", 0):
         return  # TikTok told the Social tab "too many requests": nothing is asked until that rest is over
     new_video = (profile.get("posts") or 0) > (old.get("posts") or 0) > 0
-    if not force and not new_video and old.get("version") == VERSION and ts < old.get("next", 0):
+    if not (force or new_video or unread(old, accounts)) and old.get("version") == VERSION and ts < old.get("next", 0):
         return
     Refresh(db, artist, ts, listen, accounts).run()
 

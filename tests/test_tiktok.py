@@ -121,6 +121,8 @@ class TikTokTest(unittest.TestCase):
         self.assertEqual(len([a for a in self.asked if isinstance(a, int)]), 2)  # back 48 hours, no further
         acc = self.db.get_setting("tt_listen")["accounts"]
         self.assertEqual(set(acc), {"news", "fan"})  # the author met under a hashtag is followed too
+        self.run_once(self.ts + 60, lambda *a: ([], False), accounts=["news", "new"])  # just added: read at once
+        self.assertTrue(self.db.get_setting("tt_listen")["accounts"]["new"]["read"])
         r = tt.Refresh(self.db, ARTIST, self.ts)
         old = (self.ts - 400 * tt.DAY) << 32
         r.found([{"id": old, "authorUniqueId": "big", "desc": "#sontungmtp", "playCount": 5_000_000},
