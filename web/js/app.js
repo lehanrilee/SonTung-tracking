@@ -2460,7 +2460,7 @@ async function ttTagState() {
 /* A password before GitHub opens. Only its salted hash is published, inside the encrypted private data (secret
    TAG_PASSWORD; without it there is no question). It is an extra step: what protects the tags is that tracker/tags.py
    only takes issues from the repository's owner and collaborators. One mistake is allowed, the second locks for a while. */
-const TT_LOCK = 900;
+const TT_LOCK = 6 * 3600;
 async function ttPassOk(text) {
   const { salt, hash, rounds } = VAULT.data.tag_password;
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(text), "PBKDF2", false, ["deriveBits"]);
