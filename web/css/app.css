@@ -953,7 +953,7 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .tt-moods button.on { background: var(--red-soft); }
 .tt-moods b { font-size: 17px; }
 .tt-moods small { color: var(--muted); font-size: 12px; }
-.tt-state { margin: 10px 0 0; font-size: 13px; }
+.tt-state { margin: 12px 0 0; font-size: 13.5px; line-height: 2; }
 .tt-state:empty { display: none; }
 .tt-cell { display: flex; flex-direction: column; min-width: 0; }
 .tt-cell .tt-clip { flex: 1; }

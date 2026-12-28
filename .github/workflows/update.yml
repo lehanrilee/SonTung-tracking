@@ -26,6 +26,7 @@ on:
 permissions:
   contents: write
   actions: write
+  issues: write  # TikTok tags changed on the private page (tracker/tags.py)
 
 concurrency:
   group: tracker
@@ -84,6 +85,8 @@ jobs:
           LIVE_SITE: "1"
           # … and sends each count at once to the pages open on the website (ntfy.sh), signed with this key.
           LIVE_SIGN_KEY: ${{ secrets.LIVE_SIGN_KEY }}
+          # Reads (and closes) the issues in which the private page sends the owner's TikTok tags.
+          GITHUB_TOKEN: ${{ github.token }}
         run: >-
           python3 -m tracker.publish --data data --out site --config config/tracking.json
           ${{ inputs.full && '--full' || '' }} ${{ inputs.test_notify && '--test-notify' || '' }}

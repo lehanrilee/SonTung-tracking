@@ -245,3 +245,14 @@ class TikTokTest(unittest.TestCase):
         self.assertEqual(tags.apply(self.db, key, [sent()], self.ts), 0)  # the same message read again
         d = self.run_once(self.ts + 2 * tt.HOUR)  # a later reading of TikTok does not undo it
         self.assertEqual(d["videos"][0]["stance"], {"is": "positive", "at": self.ts})
+
+    def test_tags_come_from_issues(self):
+        key = vault.new_key()
+        box = json.dumps(vault.seal([{"id": "77", "is": "negative", "at": self.ts}], key))
+        issues = [{"number": 3, "title": tags.TITLE, "body": "```\r\n%s\r\n```" % box},
+                  {"number": 2, "title": tags.TITLE, "body": '{"nonce": "x"}'}, {"number": 1, "title": "Hi", "body": box}]
+        with mock.patch.object(tags, "_github", return_value=issues) as gh, mock.patch("builtins.print"):
+            self.assertEqual(tags.read(self.db, key, self.ts, "o/r", "t"), 1)
+        self.assertEqual(self.db.get_setting("tt_tags"), {"77": {"is": "negative", "at": self.ts}})
+        self.assertEqual([c.args[1:] for c in gh.call_args_list[1:]],
+                         [("o/r/issues/3", "PATCH", {"state": "closed"})])  # a stranger's issue is left alone

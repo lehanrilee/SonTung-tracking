@@ -2421,31 +2421,13 @@ function ttTopicRows(rows, prior, d) {
 // How posts talk about him. Both pages show the tags; only the private one can change them.
 const TT_MOODS = ["negative", "unknown", "neutral", "positive"];
 let ttMood = "", ttCopyText = "";
-/* The site is static: a change is left, encrypted with the private key, in a mailbox on ntfy.sh (tracker/tags.py) that
-   the next update reads. This device shows it at once and keeps it until the published data has it. */
+/* The site is static: this device shows a change at once and keeps it until the published data has it. To publish it,
+   the page opens GitHub's new-issue form filled in with the changes, encrypted with the private key; the next update
+   reads the issue (tracker/tags.py). */
 const ttCanTag = () => PRIVATE_PAGE && !!VAULT.data;
 const ttPending = () => { try { return JSON.parse(localStorage.getItem("st_tt_tags")) || {}; } catch { return {}; } };
 const ttSavePending = (all) => localStorage.setItem("st_tt_tags", JSON.stringify(all));
-let ttSending = false;
-// Everything still waiting goes in one message, so a change lost on the way is repaired by the next one.
-async function ttSendTags() {
-  if (ttSending) return;
-  ttSending = true;
-  try {
-    const raw = b64bytes(VAULT.key.replace(/-/g, "+").replace(/_/g, "/") + "=");
-    const box = [...await hmacBytes(raw, new TextEncoder().encode("tags"))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 40);
-    for (;;) {
-      const part = Object.entries(ttPending()).filter(([, t]) => !t.sent).slice(0, 30); // ntfy.sh: 4 KB a message
-      if (!part.length) break;
-      const body = JSON.stringify(await sealVault(part.map(([id, t]) => ({ id, is: t.is, at: t.at })), VAULT.key));
-      const res = await fetch(`https://ntfy.sh/tt${box}`, { method: "POST", body });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const all = ttPending();
-      for (const [id, t] of part) if (all[id]?.at === t.at) all[id].sent = nowSec();
-      ttSavePending(all);
-    }
-  } finally { ttSending = false; }
-}
+const TT_ISSUES = "https://github.com/lehanrilee/SonTung-tracking/issues/new";
 function ttApplyPending(d) {
   if (!ttCanTag()) return;
   const all = {}, saved = ttPending();
@@ -2453,22 +2435,32 @@ function ttApplyPending(d) {
     const tag = saved[v.id];
     if (!tag || v.stance?.at >= tag.at) continue; // published: no longer waiting
     v.stance = { is: tag.is, at: tag.at };
-    all[v.id] = nowSec() - tag.sent > 1500 ? { ...tag, sent: 0 } : tag; // two updates went by without it: once more
+    all[v.id] = nowSec() - tag.sent > 2700 ? { ...tag, sent: 0 } : tag; // two updates went by without it: ask again
   }
   ttSavePending(all);
-  if (Object.values(all).some((t) => !t.sent)) ttSendTags().then(ttTagState, ttTagState);
 }
-function ttTagState() {
-  const list = Object.values(ttPending()), failed = list.filter((t) => !t.sent).length, box = $("#ttTagState");
+// The link holds every change still waiting, so one that was not sent goes with the next.
+async function ttTagState() {
+  const box = $("#ttTagState"), waiting = Object.entries(ttPending()).sort((a, b) => a[1].sent - b[1].sent).slice(0, 60);
   if (!box) return;
-  box.innerHTML = failed && !ttSending ? `⚠️ ${failed} tag bạn đổi chưa gửi đi được, mới lưu trên máy này. <button class="btn ghost sm" id="ttResend">Gửi lại</button>`
-    : list.length ? `⏳ ${list.length} tag bạn đổi đang chờ lên bản public ở lần cập nhật kế tiếp (15 đến 20 phút).` : "";
-  if ($("#ttResend")) $("#ttResend").onclick = () => ttSendTags().then(ttTagState, ttTagState);
+  if (!waiting.length) { box.innerHTML = ""; return; }
+  const sealed = JSON.stringify(await sealVault(waiting.map(([id, t]) => ({ id, is: t.is, at: t.at })), VAULT.key));
+  const url = `${TT_ISSUES}?${new URLSearchParams({ title: "Cập nhật tag TikTok", body: "```\n" + sealed + "\n```" })}`;
+  const fresh = waiting.filter(([, t]) => !t.sent).length;
+  box.innerHTML = fresh
+    ? `<b>${fresh} tag bạn đổi mới lưu trên máy này.</b> <a class="btn sm" id="ttSend" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Đưa lên bản public ↗</a><br><span class="faint">Đổi xong hết rồi bấm một lần. Trang GitHub mở ra với nội dung đã mã hoá sẵn, bấm nút <b>Create</b> ở đó là xong.</span>`
+    : `⏳ ${waiting.length} tag đang chờ lên bản public (15 đến 20 phút sau khi bấm Create trên GitHub). <a id="ttSend" target="_blank" rel="noopener noreferrer" href="${esc(url)}">Chưa bấm Create? Mở lại ↗</a>`;
+  $("#ttSend").onclick = () => setTimeout(() => {
+    const all = ttPending();
+    for (const [id, t] of waiting) if (all[id]?.at === t.at) all[id].sent = nowSec();
+    ttSavePending(all);
+    ttTagState();
+  }, 500);
 }
 async function ttSetTag(id, is) {
   ttSavePending({ ...ttPending(), [id]: { is, at: nowSec(), sent: 0 } });
-  await render(true); // sends it
-  toast({ title: `Đã đổi tag thành ${is}`, level: "success" });
+  await render(true);
+  toast({ title: `Đã đổi tag thành ${is}`, body: "Bấm \"Đưa lên bản public\" ở trên khi đổi xong.", level: "success" });
 }
 const ttTagged = (v, card) => (ttCanTag() && v.stance ? `<div class="tt-cell">${card}<label class="tt-edit">Đổi tag
   <select class="input" data-tag="${esc(v.id)}">${TT_MOODS.map((k) => `<option ${v.stance.is === k ? "selected" : ""}>${k}</option>`).join("")}</select></label></div>` : card);

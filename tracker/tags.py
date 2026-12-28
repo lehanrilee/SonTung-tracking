@@ -1,36 +1,46 @@
 """Tags the owner sets by hand on the private page (positive / neutral / negative / unknown).
 
-The website is static, so the page cannot save anything itself: it leaves each change, encrypted and authenticated
-with PRIVATE_KEY (vault.py), in a mailbox on ntfy.sh whose name also comes from that key. The next update reads it and
-publishes both pages. Without the private link nobody can find the mailbox, read a change or forge one, and no
-password or token is on the website or in the repository.
+The website is static, so the page cannot save anything itself. It opens GitHub's "new issue" form already filled in
+with the changes, encrypted and authenticated with PRIVATE_KEY (vault.py); the owner presses Create. The next update
+reads the open issues with this title, publishes both pages and closes them. Anyone may open an issue, but only the
+private link can write one that decrypts: the others are ignored and left alone. No password or token is on the
+website or in the repository.
 """
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
+import re
 import urllib.request
 from collections import Counter
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from . import vault
 from .stance import NEGATIVE, NEUTRAL, POSITIVE, UNKNOWN
 
-NTFY = "https://ntfy.sh/"
+TITLE = "Cập nhật tag TikTok"  # web/js/app.js writes the same
 KEEP = 30 * 86400
 CHOICES = (POSITIVE, NEUTRAL, NEGATIVE, UNKNOWN)
 
 
-def mailbox(key: str) -> str:
-    return "tt" + hmac.new(vault._b64d(key.strip()), b"tags", hashlib.sha256).hexdigest()[:40]
+def _github(token: str, path: str, method: str = "GET", body: Optional[Dict] = None):
+    req = urllib.request.Request("https://api.github.com/repos/" + path, method=method,
+                                 data=json.dumps(body).encode() if body else None,
+                                 headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode("utf-8"))
 
 
-def fetch(key: str) -> List[str]:
-    """The messages of the last 12 hours (ntfy.sh keeps them that long)."""
-    with urllib.request.urlopen(NTFY + mailbox(key) + "/json?poll=1&since=12h", timeout=20) as r:
-        rows = [json.loads(line) for line in r.read(2_000_000).decode("utf-8").splitlines() if line.strip()]
-    return [r["message"] for r in rows if r.get("event") == "message" and r.get("message")]
+def message(body: Optional[str]) -> str:
+    m = re.search(r"\{[^{}]*\}", body or "")
+    return m.group(0) if m else ""
+
+
+def ours(key: str, text: str) -> bool:
+    try:
+        vault.unseal(json.loads(text), key)
+        return True
+    except (ValueError, KeyError, TypeError):
+        return False
 
 
 def apply(db, key: str, messages: List[str], ts: int) -> int:
@@ -54,5 +64,13 @@ def apply(db, key: str, messages: List[str], ts: int) -> int:
     return changed
 
 
-def read(db, key: str, ts: int) -> int:
-    return apply(db, key, fetch(key), ts)
+def read(db, key: str, ts: int, repo: str, token: str) -> int:
+    """Oldest issue first; those the private page wrote are closed once their tags are in the database."""
+    rows = [r for r in _github(token, repo + "/issues?state=open&sort=created&direction=desc&per_page=100")
+            if r.get("title") == TITLE and "pull_request" not in r]
+    mine = [(r["number"], message(r.get("body"))) for r in reversed(rows)]
+    mine = [(n, text) for n, text in mine if ours(key, text)]
+    changed = apply(db, key, [text for _, text in mine], ts)
+    for n, _ in mine:
+        _github(token, "%s/issues/%d" % (repo, n), "PATCH", {"state": "closed"})
+    return changed
