@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import calendar
 import gzip
 import http.client
 import json
@@ -77,6 +78,14 @@ def parse_date(text: Optional[str]) -> Optional[str]:
     """"Premiere am 28.05.2026" / "27.11.2026" -> "2026-05-28"."""
     m = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", text or "")
     return "%s-%02d-%02d" % (m.group(3), int(m.group(2)), int(m.group(1))) if m else None
+
+
+def utc_ts(text: Optional[str]) -> Optional[int]:
+    """"2016-12-31T17:00:01Z" -> Unix time."""
+    try:
+        return calendar.timegm(time.strptime((text or "")[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
 
 
 def _text(obj) -> str:
@@ -370,7 +379,7 @@ class YouTubeClient:
         if not self.api_key:
             return out
         for i in range(0, len(ids), 50):
-            q = urllib.parse.urlencode({"part": "statistics,liveStreamingDetails", "id": ",".join(ids[i:i + 50]),
+            q = urllib.parse.urlencode({"part": "snippet,statistics,liveStreamingDetails", "id": ",".join(ids[i:i + 50]),
                                         "key": self.api_key})
             try:
                 status, text = _request(DATA_API + "?" + q)
@@ -388,6 +397,8 @@ class YouTubeClient:
                 row = {k: int(st[f]) for k, f in (("views", "viewCount"), ("likes", "likeCount"),
                                                   ("comments", "commentCount")) if st.get(f)}
                 live = item.get("liveStreamingDetails") or {}
+                # The exact moment it came out: the watch page only gives a date, in California's time.
+                row["published_at"] = utc_ts(live.get("actualStartTime") or (item.get("snippet") or {}).get("publishedAt"))
                 if live:  # a premiere or a live stream: scheduled, running or over
                     row["upcoming"] = not live.get("actualStartTime")
                     row["live"] = bool(live.get("actualStartTime")) and not live.get("actualEndTime")

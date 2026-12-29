@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import kworb, mmv, posts, recap, social, viberate
+from . import anniversary, kworb, mmv, posts, recap, social, viberate
 from .analytics import ZONE_LABEL, ZONE_RANK, classify_gap, crossed_milestones
 from .catalog import build_catalog
 from .seeds import RIVAL_COLORS, VN_PEAK_DATES
@@ -239,6 +239,10 @@ class Engine:
                                      tt.get("listen") or [], now(), force)
             except Exception:
                 traceback.print_exc()  # Keep the last sample if TikTok changes its markup.
+            try:
+                anniversary.remind(self.db, self.notifier, main_id, now())
+            except Exception:
+                traceback.print_exc()
             try:
                 from . import weekly
                 if os.environ.get("GITHUB_ACTIONS"):  # one bulletin a week, from the one complete database
@@ -595,6 +599,8 @@ class Engine:
                       comments_exact=1 if exact or comments is None else 0,
                       published=res["published"] or row["published"], upcoming=1 if res["upcoming"] else 0,
                       last_checked_at=ts)
+        if api.get("published_at") and not res["upcoming"]:
+            fields["published_at"] = api["published_at"]
         if row["tab"] == "manual":
             fields.update(title=res["title"], channel_id=res["channel_id"],
                           song=song_name(res["title"], songs, keep_case))

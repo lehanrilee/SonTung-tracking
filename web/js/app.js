@@ -130,6 +130,7 @@ const STATIC_FILES = [
   [/^\/api\/youtube$/, () => "data/youtube.json"],
   [/^\/api\/youtube\/([A-Za-z0-9_-]{11})$/, (m) => `data/youtube/${m[1]}.json`],
   [/^\/api\/newsong$/, () => "data/newsong.json"],
+  [/^\/api\/anniversaries$/, () => "data/anniversaries.json"],
   [/^\/api\/tiktok$/, () => "data/tiktok.json"],
   [/^\/api\/social$/, () => "data/social.json"],
   [/^\/api\/posts\/([a-z]+)$/, (m) => `data/posts/${m[1]}.json`],
@@ -3364,13 +3365,34 @@ function shareBtn(item, cls = "share-link", text = "Tạo ảnh") {
   return `<button type="button" class="${cls}" data-share="${esc(item.key)}" aria-haspopup="dialog" aria-label="Tạo ảnh · ${esc(item.name)}">${PIC_ICON}${text}</button>`;
 }
 
-// The tag stays on the same line as the last word of the name.
+// The tag stays on the same line as the last word of the name (the last two of a long name, so none sits alone).
 function calName(g) {
   if (!g.kind) return esc(g.name);
-  const cut = g.name.lastIndexOf(" ") + 1;
+  const end = g.name.lastIndexOf(" "), cut = (g.name.split(" ").length > 3 ? g.name.lastIndexOf(" ", end - 1) : end) + 1;
   return `${esc(g.name.slice(0, cut))}<span class="nb">${esc(g.name.slice(cut))} <span class="tag kind">${g.kind}</span></span>`;
 }
+// An anniversary (tracker/anniversary.py): a real date, not an estimate. Its picture shows the MV's views, or the streams.
+function yearItem(a) {
+  const mv = isNum(a.views);
+  return { ...(mv ? VIEW : STREAM), type: "year", key: `year:${a.id}`, id: a.id, name: a.title, what: a.what, years: a.years, eta: a.next_at, released: a.released,
+    value: mv ? a.views : a.streams, at: mv ? a.views_at : a.streams_at, streams: mv ? a.streams : null, cover: a.cover, wide: a.wide,
+    open: mv ? `data-yt="${esc(a.video)}"` : a.track ? `data-song="${esc(a.track)}"` : "" };
+}
+const isoFull = (d) => d.split("-").reverse().join("/");
+function yearRow(g) {
+  const days = Math.max(0, Math.round((g.eta - vnMidnight(dataNow())) / 86400));
+  const num = (n, unit) => (isNum(n) ? `<span><b class="num">${fmt(n)}</b> ${unit}</span>` : "");
+  return `<div class="cal-row year ${g.open ? "clickable" : ""}" ${g.open}>
+    <div class="cal-when"><b>${vnDay(g.eta)}</b><small>${days > 1 ? `còn ${days} ngày` : days ? "ngày mai" : "hôm nay"}</small></div>
+    ${g.cover ? `<img class="cal-cover ${g.wide ? "wide" : ""}" src="${esc(g.cover)}" alt="" loading="lazy">` : "<i></i>"}
+    <div class="cal-what"><b>${calName({ name: g.name, kind: g.what })}</b>
+      <div class="cal-goal"><strong>Tròn ${g.years} năm</strong> <span class="nb">ra mắt ${isoFull(g.released)}</span></div></div>
+    <div class="cal-left">${num(g.value, g.unit)}${num(g.streams, "stream")}</div>
+    ${shareBtn(g, "btn ghost sm share-btn")}
+  </div>`;
+}
 function calRow(g) {
+  if (g.type === "year") return yearRow(g);
   const days = Math.max(0, Math.round((g.eta - dataNow()) / 86400));
   const when = isExact(g.eta) ? `<b>~${vnDay(g.eta)}</b><small>${days ? `khoảng ${days} ngày nữa` : "trong hôm nay"}</small>`
     : `<b class="part">${monthPart(g.eta)}</b><small>tháng ${vnMonth(g.eta)}</small>`;
@@ -3388,16 +3410,18 @@ async function pageMilestones() {
   const m = S.state.main;
   if (!m) return `<section class="page"><div class="empty">Chưa có dữ liệu.</div></section>`;
   // The owner's own alert list also holds the rivals' milestones: on the website always read the public one.
-  const [songs, yt, al] = await Promise.all([api("/api/songs"), api("/api/youtube"), (STATIC ? getJSON("data/alerts.json") : api("/api/alerts?limit=300")).catch(() => ({ alerts: [] }))]);
+  const [songs, yt, al, an] = await Promise.all([api("/api/songs"), api("/api/youtube"), (STATIC ? getJSON("data/alerts.json") : api("/api/alerts?limit=300")).catch(() => ({ alerts: [] })), api("/api/anniversaries").catch(() => ({ list: [], unsure: [] }))]);
   const ch = yt.channel || {};
   const all = [
     ...totalGoals(m),
     ...(isNum(ch.total) && isNum(ch.total_next) ? [goalOf(ytTotalItem(ch), ch.total_next, ch.total_span ? (ch.total_gain_24h * 86400) / ch.total_span : 0)] : []),
     ...songs.songs.filter((t) => isNum(t.playcount)).map(songGoal),
     ...yt.videos.filter((v) => isNum(v.views) && !v.upcoming).map(videoGoal),
-  ].filter((g) => g.eta && g.eta - dataNow() <= CAL_FAR).sort((a, b) => a.eta - b.eta);
+    ...an.list.map(yearItem),
+  ].filter((g) => g.eta && g.eta - dataNow() <= CAL_FAR && (g.type !== "year" || g.eta >= vnMidnight(dataNow()))).sort((a, b) => a.eta - b.eta);
   const c = S.cal;
-  const shown = all.filter((g) => g.eta - dataNow() <= c.days * 86400 && (c.site === "all" || g.site === c.site));
+  const shown = all.filter((g) => g.eta - dataNow() <= c.days * 86400 && (c.site === "all" || (g.type === "year" ? c.site === "year" : g.site === c.site)));
+  const count = (rows) => { const y = rows.filter((g) => g.type === "year").length, n = rows.length - y; return [n && `${n} mốc`, y && `${y} kỷ niệm`].filter(Boolean).join(", "); };
   const months = [];
   shown.forEach((g) => {
     const k = vnMonth(g.eta);
@@ -3407,13 +3431,13 @@ async function pageMilestones() {
   const done = (al.alerts || []).map(doneItem).filter((d) => d && (c.site === "all" || d.site === c.site)).slice(0, 12);
   const seg = (id, opts, on) => `<div class="seg" id="${id}">${opts.map(([v, t]) => `<button data-v="${v}" class="${String(on) === String(v) ? "on" : ""}">${t}</button>`).join("")}</div>`;
   return `<section class="page">
-    ${pageHead("Lịch", "mốc.", `Các mốc sắp đạt của Sơn Tùng M-TP, xếp theo ngày&nbsp;dự&nbsp;kiến.<br>Ngày là <b>ước tính</b> theo tốc độ tăng hiện&nbsp;tại.`, "newsong-end.jpg", "Trên sân khấu", "r")}
+    ${pageHead("Lịch", "mốc.", `Mốc sắp đạt và ngày kỷ niệm ra mắt của Sơn&nbsp;Tùng&nbsp;M-TP.<br>Ngày đạt mốc là <b>ước tính</b> theo tốc độ tăng hiện&nbsp;tại.`, "newsong-end.jpg", "Trên sân khấu", "r")}
     <div class="row toolbar cal-tools">
       ${seg("calDays", [[30, "30 ngày"], [90, "90 ngày"], [366, "1 năm"]], c.days)}
-      ${seg("calSite", [["all", "Tất cả"], ["Spotify", "Spotify"], ["YouTube", "YouTube"]], c.site)}
+      ${seg("calSite", [["all", "Tất cả"], ["Spotify", "Spotify"], ["YouTube", "YouTube"], ["year", "Kỷ niệm"]], c.site)}
     </div>
-    ${months.map(([k, rows]) => `<div class="cal-month"><h2 class="h3">Tháng ${k} <span class="faint">${rows.length} mốc</span></h2><div class="cal-list">${rows.map(calRow).join("")}</div></div>`).join("")
-      || `<div class="card"><div class="empty">Chưa có mốc nào dự kiến đạt trong thời gian này.</div></div>`}
+    ${months.map(([k, rows]) => `<div class="cal-month"><h2 class="h3">Tháng ${k} <span class="faint">${count(rows)}</span></h2><div class="cal-list">${rows.map(calRow).join("")}</div></div>`).join("")
+      || `<div class="card"><div class="empty">${c.site === "year" ? "Chưa có ngày kỷ niệm nào trong thời gian này." : "Chưa có mốc nào dự kiến đạt trong thời gian này."}</div></div>`}
     ${done.length ? `<div class="section"><h2 class="h3 cal-done-title">Vừa đạt</h2><div class="cal-list">${done.map((d) => `<div class="cal-row done">
       <div class="cal-when"><b>${vnDay(d.at)}</b><small>${vnHM(d.at)}</small></div>
       <div class="cal-what"><b>${calName(d)}</b>
@@ -3425,6 +3449,12 @@ async function pageMilestones() {
       "Bài mới ra thường tăng chậm dần sau những ngày đầu, nên có thể chạm mốc muộn hơn dự&nbsp;kiến.",
       "Không hiện mốc cần hơn 1 năm. Subscribers YouTube không có ngày dự kiến vì YouTube chỉ công bố số đã làm&nbsp;tròn.",
     ])}
+    ${an.list.length ? methodNote("Ngày kỷ niệm:", [
+      "Tính từ ngày bài hát hoặc MV ra mắt lần đầu, theo giờ Việt&nbsp;Nam. Ngày này có thể khác ngày ghi trên Spotify (ngày đưa bài lên Spotify) và trên YouTube (theo giờ&nbsp;Mỹ).",
+      "MV lấy đúng thời điểm đăng trên YouTube, hoặc ngày được báo chí ghi lại lúc ra&nbsp;mắt. Bài hát lấy ngày công bố bản đầu&nbsp;tiên.",
+      ...(an.unsure.length ? [`Chưa xác nhận được ngày ra mắt nên chưa đưa vào: ${an.unsure.map(esc).join(", ")}.`] : []),
+      "Không tính bản remix, bản karaoke và bản diễn trực&nbsp;tiếp.",
+    ]) : ""}
   </section>`;
 }
 function afterMilestones() {
@@ -3477,6 +3507,8 @@ function picTexts(it) {
     lines: [["Còn ", `${fmt(it.left)} ${it.unit}`, " nữa"], it.eta ? `Dự kiến khoảng ${etaText(it.eta)} (ước tính)` : ""], foot };
   if (it.type === "done") return { eyebrow: "Đã chạm mốc", box: `${goalText(it.goal)} ${it.unit}`, value: it.value, under: it.value ? `${it.unit} trên ${site}` : `trên ${site}`,
     lines: [it.after ? `Chỉ ${it.after}` : ""], foot };
+  if (it.type === "year") return { eyebrow: `Kỷ niệm ${it.what === "MV" ? "MV" : "bài hát"} ra mắt`, box: `Tròn ${it.years} năm`, value: it.value, under: `${it.unit} trên ${site}`,
+    lines: [isNum(it.streams) ? ["và ", `${fmt(it.streams)} stream`, " trên Spotify"] : "", `${isoFull(it.released)} – ${vnDate(it.eta)}`], foot: isNum(it.streams) ? foot.replace(site, "YouTube, Spotify") : foot };
   return { eyebrow: `Cập nhật ${vnDate(it.at)}`, box: it.label, value: it.value, under: `${it.unit}${it.unit === "stream" || it.unit === "lượt xem" ? ` trên ${site}` : ""}`,
     lines: [it.gain > 0 ? `${signed(it.gain)} ${it.gainText}` : ""], foot };
 }
@@ -3491,6 +3523,7 @@ function picCaption(it) {
   const time = `${vnHM(it.at)} ngày ${vnDate(it.at)}`;
   if (it.type === "soon") return `🔥 ${who} sắp chạm mốc ${goal}!\n\nHiện tại: ${fmt(it.value)} ${it.unit}, chỉ còn ${fmt(it.left)} nữa thôi.\n${it.eta ? `Dự kiến chạm mốc khoảng ${etaText(it.eta)} (ước tính).\n` : ""}\nSố liệu lúc ${time}.\n\n${tags}`;
   if (it.type === "done") return `🎉 ${who} đã chạm mốc ${goal}${it.after ? `, chỉ ${it.after}` : ""}!\n\n${it.value ? `Con số ghi nhận lúc ${time}: ${fmt(it.value)} ${it.unit}.` : `Ghi nhận lúc ${time}.`}\n\n${tags}`;
+  if (it.type === "year") return `🎂 ${it.what} “${it.name}” tròn ${it.years} năm!\n\nRa mắt ngày ${isoFull(it.released)}, đến nay đã có ${fmt(it.value)} ${it.unit} trên ${it.site}${isNum(it.streams) ? ` và ${fmt(it.streams)} stream trên Spotify` : ""}.\n\nSố liệu lúc ${time}.\n\n${tags}`;
   return `📊 ${who}: ${fmt(it.value)} ${it.unit} trên ${it.site}.\n${it.gain > 0 ? `${signed(it.gain)} ${it.gainText}.\n` : ""}\nSố liệu lúc ${time}.\n\n${tags}`;
 }
 // One line, or two lines of about the same width; never a word alone on a line.
@@ -3685,9 +3718,10 @@ function openShare(it) {
         <div class="field"><label for="picCaption">Caption (sửa được)</label><textarea class="input" id="picCaption" rows="9">${esc(picCaption(it))}</textarea></div>
         <button type="button" class="btn ghost" id="picCopy">Sao chép caption</button>
         ${it.type === "soon" ? `<p class="faint pic-note">Mốc này chưa đạt, nên ảnh ghi “Sắp chạm mốc” và ngày ước&nbsp;tính. Khi đạt rồi, ảnh “Đã chạm mốc” nằm ở mục Vừa đạt trong tab Lịch&nbsp;mốc.</p>` : ""}
+        ${it.type === "year" ? `<p class="faint pic-note">Số trên ảnh là số lúc này. Gần đến ngày đăng, bạn mở lại để lấy số mới&nbsp;nhất.</p>` : ""}
       </div>
     </div></div>`);
-  const file = () => `${slugify(it.name)}-${it.type === "soon" ? "sap-cham-" : it.type === "done" ? "da-cham-" : ""}${it.goal || slugify(it.label)}-${PIC_SIZES[PIC.size].file}.png`;
+  const file = () => `${slugify(it.name)}-${it.type === "soon" ? "sap-cham-" : it.type === "done" ? "da-cham-" : ""}${it.type === "year" ? `${it.years}-nam` : it.goal || slugify(it.label)}-${PIC_SIZES[PIC.size].file}.png`;
   const cv = $("#picCanvas"), zoom = $("#picZoom"), layers = {}, touch = matchMedia("(pointer: coarse)").matches;
   const view = () => (PIC.views[`${PIC.photo}:${PIC.size}`] ||= { x: 0, y: 0, z: 1 });
   let now = null, frame = 0, moving = false; // now: what is on the canvas {layer, photo, img}
