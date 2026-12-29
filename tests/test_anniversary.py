@@ -89,8 +89,10 @@ class AnniversaryTest(unittest.TestCase):
         conf = anniversary.load()
         for e in conf["list"]:
             date.fromisoformat(e["date"])
-            self.assertIn(e["what"], ("MV", "Bài hát"))
-            self.assertTrue(e["track"] and e["source"].startswith("https://"), e["title"])
+            self.assertIn(e["what"], ("MV", "Bài hát", "Lyrics video"))
+            self.assertTrue(e["track"] and e["source"], e["title"])
+        ids = [(e.get("video") or e["track"], e["date"]) for e in conf["list"]]
+        self.assertEqual(len(ids), len(set(ids)))
 
     def test_exact_moment_from_the_official_api(self):
         from unittest import mock

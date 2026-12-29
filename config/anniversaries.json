@@ -1,9 +1,17 @@
 {
-  "_": "Ngày ra mắt theo giờ Việt Nam, chỉ gồm ngày đã xác nhận. what: MV | Bài hát. track: ID Spotify, video: ID YouTube (để lấy số hiện tại). source: nơi xác nhận ngày. MV mới trên kênh tự được thêm, không cần sửa file này.",
+  "_": "Ngày ra mắt theo giờ Việt Nam, chỉ gồm ngày đã xác nhận. what: MV | Bài hát | Lyrics video. MV gốc của Em Của Ngày Hôm Qua đã bị xoá nên không có video. track: ID Spotify, video: ID YouTube (để lấy số hiện tại). source: nơi xác nhận ngày. old_uploads: MV cũ được đăng lại, không tự thêm theo ngày đăng. MV mới trên kênh tự được thêm, không cần sửa file này.",
   "list": [
+    {"title": "Cơn Mưa Ngang Qua", "what": "Bài hát", "date": "2011-08-05", "track": "2By2GAKNBofnNK1H9Hpv4C", "source": "chủ web xác nhận 29/12/2026"},
+    {"title": "Nắng Ấm Xa Dần", "what": "Bài hát", "date": "2013-08-11", "track": "1pNXtS1RCBWbASNZmBeqQm", "source": "chủ web xác nhận 29/12/2026"},
+    {"title": "Nắng Ấm Xa Dần", "what": "MV", "date": "2013-10-11", "track": "1pNXtS1RCBWbASNZmBeqQm", "video": "488ceQWoGGw", "source": "chủ web xác nhận 29/12/2026"},
+    {"title": "Em Của Ngày Hôm Qua", "what": "Bài hát", "date": "2013-12-15", "track": "6NX2B1nLrulC8XogMQzVaI", "source": "chủ web xác nhận 29/12/2026"},
+    {"title": "Em Của Ngày Hôm Qua", "what": "MV", "date": "2014-01-19", "track": "6NX2B1nLrulC8XogMQzVaI", "source": "chủ web xác nhận 29/12/2026"},
     {"title": "Chắc Ai Đó Sẽ Về", "what": "MV", "date": "2014-12-19", "track": "69IV2BrLpIjAIolGeokCAK", "video": "PdbsnGuduvo", "source": "https://baodautu.vn/chac-ai-do-se-ve-cua-son-tung-m-tp-lai-bung-no-tranh-cai-d21199.html"},
     {"title": "Không Phải Dạng Vừa Đâu", "what": "Bài hát", "date": "2015-01-18", "track": "3qHUX5Dn5Wgih4hwkfNdaY", "source": "https://znews.vn/ca-khuc-moi-cua-son-tung-m-tp-bi-che-van-gay-sot-post503997.html"},
     {"title": "Thái Bình Mồ Hôi Rơi", "what": "Bài hát", "date": "2015-02-03", "track": "0LggFOMFR1mQuop8MT3NPI", "video": "5Jm9g0YdGDU", "source": "https://1thegioi.vn/son-tung-m-tp-ra-thai-binh-moi-hoi-roi-ban-mp3-gay-bao-mang-71219.html"},
+    {"title": "Khuôn Mặt Đáng Thương", "what": "Bài hát", "date": "2015-03-17", "track": "4p7IDsoG6uNFZq9TvNyKUM", "source": "chủ web xác nhận 29/12/2026"},
+    {"title": "Tiến Lên Việt Nam Ơi", "what": "Lyrics video", "date": "2015-06-16", "track": "3kiuEWs17HF6iRCDTuVRsc", "video": "wDGvlQRoIas", "source": "chủ web xác nhận 29/12/2026"},
+    {"title": "Ấn Nút Nhớ... Thả Giấc Mơ", "what": "MV", "date": "2015-06-18", "track": "66g54ioxR6wpsJk82I2Ipi", "source": "chủ web xác nhận 29/12/2026"},
     {"title": "Âm Thầm Bên Em", "what": "MV", "date": "2015-08-21", "track": "6aPYnXjkZynhGXidGqIg9d", "video": "30KI5SuECuc", "source": "https://znews.vn/son-tung-m-tp-bi-chuot-rut-khi-danh-nhau-trong-mv-moi-post570235.html"},
     {"title": "Buông Đôi Tay Nhau Ra", "what": "Bài hát", "date": "2015-11-20", "track": "3P3rcI48wwVEgxF5vPM6pG", "source": "https://tuoitre.vn/son-tung-mtp-he-lo-ca-khuc-buong-doi-tay-nhau-ra-1006438.htm"},
     {"title": "Buông Đôi Tay Nhau Ra", "what": "MV", "date": "2015-12-02", "track": "3P3rcI48wwVEgxF5vPM6pG", "video": "LCyo565N_5w", "source": "https://vtv.vn/van-hoa-giai-tri/son-tung-m-tp-tung-mv-buong-doi-tay-nhau-ra-dep-nhu-mo-20151203110135522.htm"},
@@ -19,6 +27,6 @@
     {"title": "Chúng Ta Của Tương Lai", "what": "MV", "date": "2024-03-08", "track": "3OVMe3H6iAxbLF8iD2UYrw", "video": "zoEtcR5EW08", "source": "https://en.wikipedia.org/wiki/Son_Tung_M-TP"},
     {"title": "Đừng Làm Trái Tim Anh Đau", "what": "MV", "date": "2024-06-08", "track": "31VNCmwspR7nVJ6kruUuJt", "video": "abPmZCZZrFA", "source": "https://voh.com.vn/nhac/son-tung-m-tp-khang-dinh-vi-the-lien-tuc-lap-ky-luc-khung-voi-ca-khuc-moi-531721.html"}
   ],
-  "unsure": ["Cơn Mưa Ngang Qua", "Nắng Ấm Xa Dần", "Em Của Ngày Hôm Qua", "Khuôn Mặt Đáng Thương", "Ấn Nút Nhớ... Thả Giấc Mơ", "Anh Sai Rồi", "Tiến Lên Việt Nam Ơi"],
-  "old_uploads": ["488ceQWoGGw", "wDGvlQRoIas"]
+  "unsure": ["Anh Sai Rồi (chỉ biết ra mắt năm 2012)"],
+  "old_uploads": []
 }
