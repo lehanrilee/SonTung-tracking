@@ -1557,6 +1557,48 @@ class SocialTest(unittest.TestCase):
         self.assertEqual(chart["rows"][1], {"pos": 141, "change": "+16", "artist": "Sơn Tùng M-TP & Tyga",
                                             "title": "Come My Way"})
 
+    def test_posts_keep_their_numbers_after_leaving_the_latest_five(self):
+        from tracker import posts
+        day = 1_798_441_200  # 2026-12-28 14:00 in Vietnam
+        a = {"id": "A", "at": day - 9000, "text": "Một", "likes": 100, "comments": 5, "rounded": False}
+        self.assertEqual(posts.keep(self.db, "instagram", [a], day, 1000), 1)
+        posts.keep(self.db, "instagram", [dict(a, likes=150, comments=None)], day + 3600, 1000)   # same day
+        posts.keep(self.db, "instagram", [dict(a, likes=200)], day + 86400, 2000)
+        posts.keep(self.db, "instagram", [dict(a, likes=1)], day, 1000)                            # an older reading
+        posts.keep(self.db, "instagram", [{"id": "B", "at": day + 90000, "likes": 7}], day + 2 * 86400, 2000)
+        v = self.app.social_posts({}, {}, "instagram")
+        self.assertEqual([p["id"] for p in v["posts"]], ["B", "A"])
+        old = v["posts"][1]
+        self.assertEqual((old["likes"], old["seen"], old["interactions"]), (200, day + 86400, 205))
+        self.assertAlmostEqual(old["er"], 205 / 2000)
+        self.assertEqual(old["days"], [["2026-12-28", 150, 5], ["2026-12-29", 200, 5]])
+
+    def test_facebook_posts_without_an_id_are_recognised(self):
+        from tracker import posts
+        day = 1_798_441_200
+        p = lambda text, at, n: {"text": text, "at": at, "reactions": n, "comments": 1, "shares": 1, "rounded": True}
+        posts.keep(self.db, "facebook", [p("Xin chào", day - 7200, 10), p("", day - 9000, 3)], day, 100)
+        posts.keep(self.db, "facebook", [p("Xin chào", day - 20000, 20), p("", day - 5 * 86400, 4)], day + 86400, 100)
+        posts.keep(self.db, "facebook", [p("Xin chào", day + 20 * 86400, 1)], day + 20 * 86400, 100)  # reused words
+        rows = self.app.social_posts({}, {}, "facebook")["posts"]
+        self.assertEqual(sorted(r["reactions"] for r in rows), [1, 3, 4, 20])
+        self.assertEqual(next(r for r in rows if r["reactions"] == 20)["at"], day - 7200)  # its first, closest date
+
+    def test_the_update_keeps_every_post_a_network_lists(self):
+        from unittest import mock
+        from tracker import social
+        listed = [{"id": "P%d" % i, "at": 1_798_000_000 - i, "text": "t", "likes": i, "replies": 0, "rounded": False}
+                  for i in range(8)]
+        s = dict(DEFAULT_SETTINGS, social={"threads": "sontungmtp"})
+        engine = Engine(self.db, sp=mock.Mock(request_count=0), notifier=mock.Mock(), settings=lambda: s)
+        page = {"name": "x", "followers": 100, "followers_text": None, "posts": 8, "latest": listed}
+        with mock.patch.object(social, "fetch_threads", return_value=page), \
+                mock.patch.object(social, "fetch_apple_chart", return_value={"updated": None, "rows": []}):
+            engine._check_social(True)
+        state = self.db.get_setting("social_state")["threads"]
+        self.assertEqual((len(state["latest"]), "_posts" in state, state["error"]), (5, False, None))
+        self.assertEqual(len(self.app.social_posts({}, {}, "threads")["posts"]), 8)
+
     def test_social_growth_is_unknown_when_not_read_for_long(self):
         from tracker.util import now
         t = now()

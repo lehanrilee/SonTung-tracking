@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import kworb, mmv, social, viberate
+from . import kworb, mmv, posts, social, viberate
 from .analytics import ZONE_LABEL, ZONE_RANK, classify_gap, crossed_milestones
 from .catalog import build_catalog
 from .seeds import RIVAL_COLORS, VN_PEAK_DATES
@@ -1104,10 +1104,13 @@ class Engine:
             try:
                 new = getattr(self, "_social_" + key)(handle, dict(old, handle=handle), force)
                 new.pop("rest", None)
+                listed = new.pop("_posts", None) or new.get("latest") or []  # every post read, not only the five shown
                 new["error"] = new.pop("_error", None)
                 if new["error"]:
                     new["error_at"] = now()
                 self._social_store(key, new)
+                if not new.get("posts_error"):
+                    posts.keep(self.db, key, listed, int(new.get("posts_at") or 0), new.get("followers"))
             except Exception as e:  # optional source: never break tracking
                 new = dict(old, handle=handle, error=str(e)[:200], error_at=now())
                 if isinstance(e, social.Blocked):
@@ -1169,7 +1172,7 @@ class Engine:
             else:
                 s.update(checked_at=ts, name=d["name"], followers=d["followers"], following=d["following"],
                          posts=d["posts"], latest=d["latest"], posts_at=ts, exact=True, followers_text=None,
-                         source="login", retry_at=None, login_error=None, login_key=None)
+                         _posts=d.get("recent"), source="login", retry_at=None, login_error=None, login_key=None)
                 return s
         if not force and s.get("source") == "embed" and ts - int(s.get("checked_at") or 0) < IG_EMBED_SECONDS:
             return s
@@ -1201,7 +1204,7 @@ class Engine:
                  followers_text=None if d["followers"] is not None else d["followers_text"],
                  posts=d["posts"], exact=d["followers"] is not None)
         if d["latest"]:
-            s.update(latest=d["latest"][:SOCIAL_POSTS], posts_at=ts, posts_error=None)
+            s.update(latest=d["latest"][:SOCIAL_POSTS], _posts=d["latest"], posts_at=ts, posts_error=None)
         else:
             s["posts_error"] = "Threads không trả về bài đăng"
         return s
@@ -1219,7 +1222,8 @@ class Engine:
         due = force or (ts - int(s.get("posts_at") or 0) >= X_POSTS_SECONDS and ts >= int(s.get("retry_at") or 0))
         if social.x_session() and s.get("user_id") and due:
             try:
-                s.update(latest=social.fetch_x_posts(handle, s["user_id"])[:SOCIAL_POSTS], posts_at=ts,
+                found = social.fetch_x_posts(handle, s["user_id"])
+                s.update(latest=found[:SOCIAL_POSTS], _posts=found, posts_at=ts,
                          posts_error=None, retry_at=None)
             except social.SocialError as e:  # keep the last posts, leave X alone for a while
                 s.update(posts_error=str(e)[:200], retry_at=ts + IG_RETRY_SECONDS)

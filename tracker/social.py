@@ -715,7 +715,7 @@ def fetch_instagram(username: str) -> Dict:
     if not owner:
         raise SocialError("Instagram không trả về tài khoản %s" % username)
     out = parse_ig_user(_ig_graphql(sess, tokens, username, IG_PROFILE_DOC, dict(IG_PROFILE_VARS, id=owner)))
-    out.update(latest=posts[:5], user_id=owner, source="login")
+    out.update(latest=posts[:5], recent=posts, user_id=owner, source="login")
     return out
 
 

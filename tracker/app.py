@@ -313,6 +313,13 @@ class App:
         from . import tiktok
         return tiktok.snapshot(self.db, self.settings()["main_artist_id"], now())
 
+    def social_posts(self, params: Dict, body: Dict, network: str) -> Dict:
+        """Every post kept so far on one network (tracker/posts.py), also those no longer among the latest five."""
+        from . import posts
+        if network not in posts.FIELDS:
+            raise ApiError(404, "Không có dữ liệu cho mục này")
+        return posts.view(self.db, network, SOCIAL_INTERACTIONS[network])
+
     def social(self, params: Dict, body: Dict) -> Dict:
         """Social tab: followers on each network (and how they grow), the latest posts with their engagement
         rate, a side-by-side summary (with YouTube and Spotify) and Apple Music's Vietnam chart."""

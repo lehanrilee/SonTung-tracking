@@ -27,7 +27,7 @@ import urllib.request
 from typing import Dict, List, Optional
 
 from . import config as tracking_config
-from . import ed25519, tags, vault
+from . import ed25519, posts, tags, vault
 from .analytics import per_day_series
 from .app import TEXT_SETTINGS, App
 from .engine import first_day, premiere_run_at, premiere_until, watching
@@ -244,6 +244,8 @@ def export_site(app: App, out: str, private_key: Optional[str] = None, goatcount
         with open(path, "wb") as f:
             f.write(p["data"])
     dump("social.json", app.social({}, {}))
+    for key in posts.FIELDS:
+        dump("posts/%s.json" % key, app.social_posts({}, {}, key))
     for v in youtube["videos"]:
         detail = app.youtube_video({}, {}, v["id"])
         dump("youtube/%s.json" % v["id"], detail)
