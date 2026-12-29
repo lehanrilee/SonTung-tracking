@@ -243,6 +243,12 @@ class Engine:
                 anniversary.remind(self.db, self.notifier, main_id, now())
             except Exception:
                 traceback.print_exc()
+            try:
+                from . import weekly
+                if os.environ.get("GITHUB_ACTIONS"):  # one bulletin a week, from the one complete database
+                    weekly.run(self.db, self.notifier, main_id, (s.get("youtube") or {}).get("channel"), now())
+            except Exception:
+                traceback.print_exc()
             self._check_mmv(s)
             self._check_pool(s, force)
             self.evaluate(s)

@@ -54,6 +54,7 @@ def _routes() -> List[Route]:
         ("GET", r"/api/viberate", "viberate"),
         ("GET", r"/api/alerts", "alerts"),
         ("POST", r"/api/alerts/seen", "alerts_seen"),
+        ("GET", r"/api/weekly", "weekly"),
         ("GET", r"/api/settings", "get_settings"),
         ("POST", r"/api/settings", "save_settings"),
         ("POST", r"/api/refresh", "refresh"),

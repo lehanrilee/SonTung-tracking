@@ -155,6 +155,7 @@ async function staticApi(path, opts) {
     if (p === "/api/state") return copy(v.state);
     if (p === "/api/leaderboard") return copy(v.leaderboard);
     if (p === "/api/alerts") return copy(v.alerts);
+    if (p === "/api/weekly") return copy(v.weekly || { reports: [] });
   }
   for (const [re, file] of STATIC_FILES) {
     const m = p.match(re);
@@ -274,11 +275,12 @@ const S = {
   songs: { sort: "playcount", q: "", sel: new Set() },
   yt: { sort: "views", q: "", sel: new Set() },
   cal: { days: 90, site: "all" },
+  week: "",
   zonesOpen: new Set(),
   bioOpen: false,
 };
 const ROUTES = {
-  "": "dashboard", "lich-moc": "milestones", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "tiktok": "tiktok", "new-songs": "newsong", "tong-ket": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
+  "": "dashboard", "lich-moc": "milestones", "ban-tin": "weekly", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "tiktok": "tiktok", "new-songs": "newsong", "tong-ket": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
   "ky-luc": "records", "viberate": "viberate", "thong-bao": "alerts", "cai-dat": "settings",
 };
 
@@ -3854,9 +3856,90 @@ function openShare(it) {
   draw();
 }
 
+/* ------------------------------------------------ weekly bulletin (private view) */
+// Written by the update machine every Monday morning (tracker/weekly.py) and shown as it was sent: numbers and text.
+const wkDay = (iso) => isoDate(iso).slice(0, 5);
+const wkName = (r) => `${r.from.slice(0, 4) === r.to.slice(0, 4) ? wkDay(r.from) : isoDate(r.from)} – ${isoDate(r.to)}`;
+const wkGain = (g, approx = g.est) => (isNum(g.gain) ? `<span class="${g.gain > 0 ? "up" : g.gain < 0 ? "down" : "faint"}">${approx ? "≈&nbsp;" : ""}${signed(g.gain)}</span>` : `<span class="faint">${NA}</span>`);
+const wkPrev = (g) => (isNum(g.prev) ? signed(g.prev) : `<span class="faint">${NA}</span>`);
+const wkCell = (cover, name, note = "", wide = false) => `<div class="song-cell${wide ? " wide" : ""}">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ""}<div><b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ""}</div></div>`;
+function wkKpi(label, g) {
+  return `<div class="card kpi"><small>${label}</small>
+    ${g ? `<div class="v num">${wkGain(g)}</div><div class="d">Hiện có <b class="num">${g.est_value ? "≈ " : ""}${fmt(g.value)}</b></div><div class="d">Tuần trước <b class="num">${wkPrev(g)}</b></div>`
+      : `<div class="v">${NA}</div><div class="d">Chưa có số của tuần&nbsp;này</div>`}</div>`;
+}
+function wkTop(title, rows, unit, open, wide) {
+  return `<div class="card"><h3 class="card-title">${title}</h3>${rows.length ? `<ol class="wk-top">${rows.map((s, i) => `<li class="clickable" ${open}="${esc(s.id)}">
+    <span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span>${wkCell(s.cover, s.name, s.kind || "", wide)}
+    <div class="wk-num"><b class="num">${wkGain(s)}</b><small class="num">tuần trước ${wkPrev(s)}</small></div></li>`).join("")}</ol>`
+    : `<div class="empty">Chưa có số ${unit} của tuần này.</div>`}</div>`;
+}
+function wkChart(c) {
+  if (!c) return `<div class="card"><div class="empty">Chưa có bảng xếp hạng của tuần này.</div></div>`;
+  const size = (s) => (s.was || 201) - s.pos;
+  const move = (s) => (!c.base ? `<span class="faint">${NA}</span>` : !s.was ? `<span class="up">Mới vào</span>`
+    : size(s) > 0 ? `<span class="up">▲ ${size(s)}</span>` : size(s) < 0 ? `<span class="down">▼ ${-size(s)}</span>` : `<span class="faint">giữ hạng</span>`);
+  const rows = c.rows.map((s) => `<tr class="clickable" data-song="${esc(s.id)}"><td>${wkCell(s.cover, s.name)}</td><td class="r num"><b>#${s.pos}</b></td>
+    <td class="r num">${s.was ? `#${s.was}` : `<span class="faint wk-out">ngoài Top&nbsp;200</span>`}</td><td class="r num">${move(s)}</td><td class="r num wk-best">#${s.best}</td></tr>`)
+    .concat(c.left.map((s) => `<tr class="clickable" data-song="${esc(s.id)}"><td>${wkCell(s.cover, s.name)}</td><td class="r"><span class="faint wk-out">ngoài Top&nbsp;200</span></td><td class="r num">#${s.was}</td><td class="r"><span class="down">Rời bảng</span></td><td class="r faint wk-best">${NA}</td></tr>`));
+  return rows.length ? `<div class="table-wrap"><table class="wk-table"><thead><tr><th>Bài hát</th><th class="r">${wkDay(c.date)}</th><th class="r">${c.base ? wkDay(c.base) : "Tuần trước"}</th><th class="r">Thay đổi</th><th class="r wk-best">Cao nhất tuần</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`
+    : `<div class="card"><div class="empty">Tuần này không có bài nào trong Top 200.</div></div>`;
+}
+const wkViews = (v) => `${v.rounded ? "≈ " : ""}${fmt(v.views)}`;
+const wkClip = (v, own) => `<a class="wk-clip" href="${TT_ROOT}/@${encodeURIComponent(v.handle)}/video/${encodeURIComponent(v.id)}" target="_blank" rel="noopener noreferrer">
+  <span class="wk-poster"><img src="data/tt/${encodeURIComponent(v.id)}.jpg" alt="" loading="lazy"></span>
+  <b class="num">${own && !v.new ? `${v.rounded ? "≈ " : ""}${signed(v.gain)}` : wkViews(v)}</b><small>${own && !v.new ? "lượt xem trong tuần" : "lượt xem"}</small>
+  <span class="wk-who">${own ? (v.new ? "Video mới" : `Đăng ${vnDate(v.at)}`) : `@${esc(v.handle)}`}</span>
+  ${v.stance ? `<i class="tt-mood ${esc(v.stance)}">${esc(v.stance)}</i>` : ""}<span class="wk-cap">${esc(v.text || "")}</span></a>`;
+async function pageWeekly() {
+  const { reports } = await api("/api/weekly");
+  const head = (line) => pageHead("Bản tin", "tuần.", line, "photo-social.jpg", "Sơn Tùng M-TP", "r");
+  if (!reports.length) return `<section class="page">${head(`Tổng kết số liệu mỗi tuần, có vào sáng thứ&nbsp;Hai.`)}<div class="card"><div class="empty">Bản tin đầu tiên sẽ có sau 08:00 sáng thứ&nbsp;Hai.</div></div></section>`;
+  const r = reports.find((x) => x.id === S.week) || reports[0], sp = r.spotify, tt = r.tiktok;
+  return `<section class="page wk">
+    ${head(`Tuần ${wkName(r)}.<br>Tính từ 08:00 thứ Hai ${vnDay(r.t0)} đến 08:00 thứ&nbsp;Hai&nbsp;${vnDay(r.t1)}.`)}
+    <div class="row toolbar wk-tools">
+      ${reports.length > 1 ? `<select class="input" id="wkPick" aria-label="Chọn tuần">${reports.map((x) => `<option value="${esc(x.id)}" ${x === r ? "selected" : ""}>Tuần ${wkName(x)}</option>`).join("")}</select>` : ""}
+      <button class="btn" id="wkCopy">Sao chép bản tin</button>
+      ${navigator.share ? `<button class="btn ghost" id="wkSend">Gửi đi</button>` : ""}
+    </div>
+    <div class="grid g4 wk-kpis">${wkKpi("Stream Spotify", sp.total)}${wkKpi("Lượt xem YouTube", r.youtube)}${wkKpi("Monthly listeners", sp.ml)}${wkKpi("Followers Spotify", sp.followers)}</div>
+    ${r.milestones.length ? `<div class="card card-red wk-done"><h3 class="card-title">Mốc đạt trong tuần</h3><ul>${r.milestones.map((m) => `<li><b>${esc(m.title)}</b> <span class="faint">${vnDay(m.ts)}</span></li>`).join("")}</ul></div>` : ""}
+    <div class="grid g2 wk-pair">${wkTop("Bài hát tăng nhiều stream nhất", r.songs, "stream", "data-song", false)}${wkTop("MV tăng nhiều lượt xem nhất", r.mvs, "lượt xem", "data-yt", true)}</div>
+    <div class="section"><h2 class="h3">Hạng Spotify Việt Nam</h2>${wkChart(r.chart)}</div>
+    <div class="section"><h2 class="h3">Follower mạng xã hội</h2><div class="table-wrap"><table class="wk-table"><thead><tr><th>Nền tảng</th><th class="r">Follower</th><th class="r">Trong tuần</th><th class="r">Tuần trước</th></tr></thead>
+      <tbody>${r.followers.map((f) => `<tr><td><b>${esc(f.name)}</b></td><td class="r num">${isNum(f.value) ? `${f.est_value ? "≈ " : ""}${fmt(f.value)}` : NA}</td><td class="r num">${wkGain(f)}</td><td class="r num">${wkPrev(f)}</td></tr>`).join("")}
+      ${isNum(r.subs) ? `<tr><td><b>YouTube</b></td><td class="r num">≈ ${fmt(r.subs)}</td><td class="r faint">${NA}</td><td class="r faint">${NA}</td></tr>` : ""}</tbody></table></div></div>
+    <div class="section"><h2 class="h3">Clip TikTok nổi bật về Sơn Tùng</h2>${tt.clips.length ? `<div class="wk-clips">${tt.clips.map((v) => wkClip(v, false)).join("")}</div>` : `<div class="card"><div class="empty">Chưa có clip nào được lưu trong tuần này.</div></div>`}</div>
+    ${tt.own.length ? `<div class="section"><h2 class="h3">Video TikTok của Sơn Tùng</h2><div class="wk-clips own">${tt.own.map((v) => wkClip(v, true)).join("")}</div></div>` : ""}
+    <div class="section"><h2 class="h3">Nội dung để gửi</h2>
+      <textarea class="input wk-text" id="wkText" rows="14" aria-label="Nội dung bản tin, sửa được trước khi sao chép">${esc(r.text)}</textarea>
+      <p class="faint wk-hint">Bạn có thể sửa ở đây trước khi sao&nbsp;chép.</p></div>
+    ${methodNote("Ghi chú:", [...r.notes.map(esc),
+      "Mỗi bản tin được giữ nguyên như lúc làm, không đổi theo số mới.",
+      "Hạng Spotify Việt Nam lấy bảng mới nhất có được lúc làm bản tin. Bảng này thường ra chậm 1–2&nbsp;ngày.",
+      "Clip TikTok về Sơn Tùng là clip đăng trong tuần từ các kênh app theo dõi. App đọc lượt xem trong khoảng 2 ngày đầu sau khi clip&nbsp;đăng.",
+      "Dấu ≈ là số ước tính, hoặc số TikTok và YouTube đã làm&nbsp;tròn.",
+    ])}
+    ${src([["Spotify", tungSpotify()], ["YouTube", YT_CHANNEL], ["kworb.net", VN_CHART_URL], ["Facebook", "https://www.facebook.com/MTP.Fan"], ["Instagram", "https://www.instagram.com/sontungmtp/"], ["TikTok", `${TT_ROOT}/@${TT_OWN}`], ["Threads", "https://www.threads.com/@sontungmtp"], ["X", "https://x.com/sontungmtp777"]])}
+    <p class="faint wk-made">Làm lúc ${fmtDT(r.made_at)}</p>
+  </section>`;
+}
+function afterWeekly() {
+  const box = $("#wkText");
+  if (!box) return;
+  if ($("#wkPick")) $("#wkPick").onchange = (e) => { S.week = e.target.value; e.target.blur(); render(true); };
+  $("#wkCopy").onclick = async () => {
+    try { await navigator.clipboard.writeText(box.value); } catch (e) { box.select(); document.execCommand("copy"); }
+    toast({ title: "Đã sao chép bản tin", level: "success" });
+  };
+  if ($("#wkSend")) $("#wkSend").onclick = () => navigator.share({ text: box.value }).catch(() => {});
+  $$(".wk-poster img").forEach((img) => (img.onerror = () => img.remove()));
+}
+
 /* ======================================================= chrome & render */
 const PAGES = {
-  dashboard: [pageDashboard, afterDashboard], milestones: [pageMilestones, afterMilestones], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
+  dashboard: [pageDashboard, afterDashboard], milestones: [pageMilestones, afterMilestones], weekly: [pageWeekly, afterWeekly], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
   tiktok: [pageTikTok, afterTikTok], youtube: [pageYoutube, afterYoutube], newsong: [pageNewSong, afterNewSong], social: [pageSocial, afterSocial],
   rivals: [pageRivals, afterRivals], top: [pageTop, afterTop], records: [pageRecords, afterRecords],
   viberate: [pageViberate, afterViberate], alerts: [pageAlerts, afterAlerts], settings: [pageSettings, afterSettings],
@@ -3911,7 +3994,7 @@ function route() {
   if (LOCKED) return;
   const key = location.hash.replace(/^#\/?/, "").split("?")[0];
   let page = ROUTES[key] || "dashboard";
-  if (STATIC && (page === "settings" || (NEUTRAL && page === "rivals"))) {
+  if (STATIC && (page === "settings" || (NEUTRAL && ["rivals", "weekly"].includes(page)))) {
     page = "dashboard";
     history.replaceState(null, "", "#/");
   }
@@ -4187,7 +4270,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeading
   if (LEAVING) return;
   if (STATIC) {
     $$('#tabs a[data-page="settings"]').forEach((a) => a.remove());
-    if (NEUTRAL) $$('#tabs a[data-page="rivals"]').forEach((a) => a.remove());
+    if (NEUTRAL) $$('#tabs a:is([data-page="rivals"], [data-page="weekly"])').forEach((a) => a.remove());
     if (PRIVATE_PAGE || localStorage.getItem("st_vault_key")) {
       // Only on the owner's devices: says which version this is and switches to the other one.
       const chip = Object.assign(document.createElement("a"), PRIVATE_PAGE
