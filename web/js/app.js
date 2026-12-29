@@ -3593,7 +3593,7 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
   const z = PIC_SIZES[sizeKey], { w: W, h: H, mid, room } = z, tx = picTexts(it);
   const head = (px) => `400 ${px}px "ST Heading", "Be Vietnam Pro", sans-serif`, sub = (px) => `400 ${px}px "ST Sub", "Be Vietnam Pro", sans-serif`;
   const body = (px, weight = 500) => `${weight} ${px}px "Be Vietnam Pro", system-ui, sans-serif`;
-  const every = JSON.stringify(tx) + it.name + "0123456789.,+%";
+  const every = JSON.stringify(tx) + it.name + (it.type === "wrap" ? wrJoke(it) : "") + "0123456789.,+%";
   await Promise.all([head(60), sub(40), body(40), body(40, 600), body(40, 900)].map((f) => document.fonts.load(f, every).catch(() => null)));
   const cv = Object.assign(document.createElement("canvas"), { width: W, height: H }), g = cv.getContext("2d");
   // Wrapped: a list with covers, and the owner's cloud in the corner.
@@ -3655,6 +3655,22 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
     const h = blocks.slice(colsTop).reduce((n, b) => n + b[0], 0), first = blocks[colsTop], draw = first[1];
     first[1] = (y) => { draw(y); g.fillStyle = "rgba(255,255,255,.22)"; g.fillRect(mid - 1, y + 4 * k, 2, h - 8 * k); };
   }
+  if (tx.pairs) { // short rows, two side by side: logo, name, number
+    const rh = 78 * k, z2 = 36 * k, half = room / 2 - 22 * k;
+    for (let i = 0; i < tx.pairs.length; i += 2) add(rh, (y) => tx.pairs.slice(i, i + 2).forEach((s, n) => {
+      const x = tx.pairs.length - i === 1 ? mid - half / 2 : mid - room / 2 + n * (half + 44 * k), cy = y + rh / 2;
+      if (i) { g.fillStyle = "rgba(255,255,255,.14)"; g.fillRect(x, y, half, 1.5); }
+      g.save(); g.translate(x, cy - z2 / 2); g.scale(z2 / 24, z2 / 24);
+      if (s.icon === "youtube") { g.fillStyle = "#fff"; g.fillRect(8, 7, 9, 10); }
+      g.fillStyle = SO[s.icon].color; g.fill(new Path2D(PIC_LOGOS[SO[s.icon].name] || SO_ICON[s.icon])); g.restore();
+      const vf = body(32 * k, 900), nx = x + z2 + 14 * k, space = half - z2 - 14 * k - width(s.value, vf) - 12 * k;
+      g.fillStyle = "#fff";
+      g.textAlign = "right"; g.font = vf; g.fillText(s.value, x + half, cy + 11 * k);
+      g.textAlign = "left"; g.font = body(Math.min(26 * k, fit(s.name, (p) => body(p, 600), 26 * k, space)), 600); g.fillText(s.name, nx, cy + 9 * k);
+      g.textAlign = "center";
+    }));
+    add(8 * k);
+  }
   if (tx.list) {
     const rh = 78 * k, ph = 60 * k, x0 = mid - room / 2, x1 = mid + room / 2;
     tx.list.forEach((s, i) => add(rh, (y) => {
@@ -3711,6 +3727,23 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
       g.textAlign = "center";
     });
   });
+  // Wrapped: the comment in its own bubble; where it is, so that it can be edited on the picture (openShare).
+  let joke = null;
+  const said = it.type === "wrap" ? wrJoke(it) : "";
+  if (said || it.typing) {
+    const jpx = 29 * k, lh = jpx * 1.36, jf = body(jpx, 600), rowsOf = wrWrap(said || " ", (t) => width(t, jf), room - 60 * k);
+    const jw = Math.max(260 * k, ...rowsOf.map((l) => width(l, jf))) + 52 * k, jh = rowsOf.length * lh + 26 * k;
+    add(14 * k);
+    add(jh, (y) => {
+      joke = { x: mid - jw / 2, y, w: jw, h: jh, px: jpx, lh };
+      g.fillStyle = "rgba(255,255,255,.13)";
+      g.beginPath(); g.roundRect(joke.x, y, jw, jh, 20 * k); g.fill();
+      if (it.typing) return; // the text box over it shows the words
+      g.font = jf; g.fillStyle = "#fff";
+      rowsOf.forEach((l, i) => g.fillText(l, mid, y + 13 * k + lh * i + lh * .74));
+    });
+    add(10 * k);
+  }
   const numbers = blocks.length;
   add(30 * k, (y) => {
     const a = "SƠN TÙNG M-TP's ", b = "DATA TRACKING";
@@ -3734,7 +3767,7 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
   }
   g.textAlign = "center";
   [[blocks, top], [foot, z.foot - tall(foot)]].forEach(([list, y]) => list.forEach(([h, draw]) => { if (draw) draw(y); y += h; }));
-  return { cv, top };
+  return { cv, top, joke };
 }
 // Where the photo goes before anyone moves it: {x, y, w, h} of its usable part.
 function picPlace(photo, img, size, top) {
@@ -3957,7 +3990,7 @@ function picEditor(o) {
   draw();
   return draw;
 }
-function openShare(it) {
+function openShare(it, typing = false) {
   const photos = PIC_PHOTOS.filter((p) => !p.only || p.id === it.photo);
   const songPhoto = it.photo && photos.some((p) => p.id === it.photo) ? it.photo : /supercar/i.test(it.name) ? "cover-supercar.jpg" : null;
   PIC.photo = songPhoto || PIC_PHOTOS[it.artist ? 0 : [...it.key].reduce((s, c) => s + c.charCodeAt(0), 0) % 3].id;
@@ -3968,6 +4001,9 @@ function openShare(it) {
       ${PIC_LEFT}
       <div class="pic-side">
         <div class="field"><label>Khổ ảnh</label><div class="seg" id="picSize">${Object.entries(PIC_SIZES).map(([k, z]) => `<button type="button" data-v="${k}">${z.label[0]}<small>${z.label[1]}</small></button>`).join("")}</div></div>
+        ${it.type === "wrap" ? `<div class="field"><label>Câu bình luận</label>
+          <div class="pic-says"><button type="button" class="btn ghost" id="wrEdit">Sửa câu</button><button type="button" class="btn ghost" id="wrOther">Đổi câu khác</button><button type="button" class="btn ghost" id="wrNone">Bỏ câu</button></div>
+          <p class="faint pic-hint">Bấm vào câu trên hình để gõ lại. Câu đã sửa được nhớ trên máy&nbsp;này.</p></div>` : ""}
         ${picBackgrounds(photos)}
         ${picButtons("ảnh")}
         <div class="field"><label for="picCaption">Caption (sửa được)</label><textarea class="input" id="picCaption" rows="9">${esc(picCaption(it))}</textarea></div>
@@ -3978,8 +4014,9 @@ function openShare(it) {
     </div></div>`);
   const file = () => it.file ? `${it.file}-${PIC_SIZES[PIC.size].file}.png` : `${slugify(it.name)}-${it.type === "soon" ? "sap-cham-" : it.type === "done" ? "da-cham-" : ""}${it.type === "year" ? (it.years ? `${it.years}-nam` : vnDate(it.eta).replace(/\//g, "-")) : it.goal || slugify(it.label)}-${PIC_SIZES[PIC.size].file}.png`;
   const layers = {}, size = () => (it.type === "wrap" ? WR_SIZES : PIC_SIZES)[PIC.size];
+  const said = it.type === "wrap" ? wrTyping(it, () => { for (const k in layers) delete layers[k]; draw(); }, size, typing) : null;
   const draw = picEditor({
-    size, layer: () => (layers[PIC.size] ||= picTextLayer(it, PIC.size)),
+    size, layer: () => (layers[PIC.size] ||= picTextLayer(it, PIC.size)).then((l) => { if (said) said(l); return l; }),
     drawn: () => { $$("#picSize button").forEach((b) => b.classList.toggle("on", b.dataset.v === PIC.size)); $(".pic-grid").dataset.size = PIC.size; },
     file: (cv) => new Promise((done) => cv.toBlob((b) => done(b && new File([b], file(), { type: "image/png" })), "image/png")),
   });
@@ -4481,6 +4518,96 @@ function wrGoals(r) {
   r.milestones.map(wrGoal).filter(Boolean).forEach((d) => { if (!best.has(d.id) || best.get(d.id).goal < d.goal) best.set(d.id, d); });
   return [...best.values()].sort((a, b) => b.goal - a.goal);
 }
+// The comments: a few for each picture, only with numbers that are on record. The owner's own words replace them and
+// stay in this browser ("" = no comment on that picture).
+const wrSaid = () => { try { return JSON.parse(localStorage.getItem("st_wr_jokes")) || {}; } catch { return {}; } };
+const wrSay = (key, text) => { try { localStorage.setItem("st_wr_jokes", JSON.stringify({ ...wrSaid(), [key]: text })); } catch (e) { console.error(e); } };
+const wrJoke = (it) => { const own = wrSaid()[it.key]; return (own ?? it.jokes[it.first] ?? "").trim(); };
+const WR_SONG_JOKES = {
+  "Âm Thầm Bên Em": "Tên là Âm Thầm Bên Em mà số thì ồn ào quá trời.", "SUPERCAR": "SUPERCAR chạy kiểu này coi chừng bị phạt nguội.",
+  "Lạc Trôi": "Lạc Trôi mà không lạc khỏi hạng 1.", "Chúng Ta Của Hiện Tại": "Của hiện tại, mà chắc của tương lai luôn.",
+  "Nơi Này Có Anh": "Nơi này có anh, có luôn hạng 1.", "Đừng Làm Trái Tim Anh Đau": "Không nghe lại là trái tim anh đau đó.",
+  "Muộn Rồi Mà Sao Còn": "Muộn rồi mà sao còn bấm nghe lại?", "Hãy Trao Cho Anh": "Hãy trao cho anh thêm một lượt nghe nữa.",
+};
+function wrJokes(r) {
+  const when = wrYear(r) ? "Năm" : "Tháng", { streams: st, views: vw, ml, songs, mvs, releases: rel, posts, chart } = r, dm = isoDM, out = {};
+  const add = (id, ...list) => (out[id] = list.filter(Boolean));
+  add("tong-ket", `${when} này nghe Tùng bao nhiêu lần? Khỏi khai, số nó khai hết rồi.`, "Anh em mình cứ tà tà thôi, tà tà mà ra từng này số.", "Nghe chưa đủ thì nghe tiếp, có ai cản đâu 🙂");
+  const pr = r.premiere && r.premiere.peak;
+  if (rel.length > 1) add("san-pham-moi", `${rel.length} lần ra mắt là ${rel.length} lần fan quên ăn quên ngủ.`, "Danh sách phát cũ chính thức thất nghiệp.");
+  else add("san-pham-moi", pr && `${fmt(pr)} người ngồi canh công chiếu, cơm tối tính sau.`, "Ra mắt xong là hàng xóm cũng thuộc lời luôn.", "Danh sách phát cũ chính thức thất nghiệp.");
+  // Mỹ Đình holds 40.192 people; a stream counts from 30 seconds.
+  const crowd = ml && (wrYear(r) && ml.peak && (!r.partial || ml.peak.when) ? ml.peak.n : ml.value); // the number on the picture
+  if (ml) add("monthly-listeners", `Mời hết về sân Mỹ Đình thì phải hát khoảng ${fmt(Math.ceil(crowd / 40192))} đêm.`, "Đông vậy mà họp fan chắc phải thuê nguyên thành phố.");
+  const years = Math.floor(st.gain * 30 / (365.25 * 86400));
+  add("stream", years > 1 && `Mỗi stream chỉ tính 30 giây thôi, nghe liền một mạch cũng hết ${fmt(years)} năm.`, "Nút phát lại chắc mòn mất rồi.");
+  if (songs.length) add("top-bai-hat", WR_SONG_JOKES[songs[0].name], "Nghe một bài rồi thôi á? Không ai làm được đâu.", `${songs[0].name} đứng đầu, mấy bài kia bảo: “Cứ tà tà đi.”`);
+  const minutes = vw && (r.until - r.t0) / 60;
+  if (vw) add("luot-xem", vw.gain / minutes >= 2 && `Mỗi phút có thêm khoảng ${fmt(vw.gain / minutes)} lượt xem, đọc xong câu này là lại tăng rồi đó.`, "Nói là xem một lần thôi, xong sáng luôn.");
+  if (mvs.length) add("top-mv", "Mở MV để nghe nhạc thôi, chứ có ngắm ai đâu.", mvs[0].name !== (songs[0] || {}).name && WR_SONG_JOKES[mvs[0].name], "Xem tới mức thuộc luôn cả quảng cáo.");
+  if (st.best) add("ngay-dinh", "Mấy hôm đó chắc không ai làm việc.", `Ngày ${dm(st.best.date)}, cả nước hẹn nhau bấm nút phát.`);
+  if (chart) add("bxh-spotify", chart.pos === 1 ? "Số 1 rồi, giờ leo đi đâu nữa?" : `Hạng ${chart.pos} ngồi cũng êm, mà ghế số 1 chắc êm hơn.`, "Nhìn lên bảng thấy người quen.");
+  add("follower", "Đông thêm chừng này, lì xì Tết là mệt đó.", "Bấm theo dõi xong là quên lối ra luôn.");
+  add("moc", "Chưa kịp ăn mừng mốc này, mốc sau đã gõ cửa.", "Mua bánh kem theo mốc chắc hết tiền.");
+  const active = ((posts || {}).rows || []).filter((p) => p.n), least = active[active.length - 1], best = (posts || {}).best;
+  if (posts) add("bai-dang", !r.partial && best && best.n > 9 && `Riêng ngày ${dm(best.date)} đăng ${best.n} bài, nghỉ tay uống nước chút đi anh.`,
+    active.length > 1 && least.n * 2 < active[0].n && `${least.name} có ${least.n} ${least.key === "youtube" ? "video" : "bài"} thôi, fan bên đó đang hơi dỗi.`, "Đăng xong là lặn, fan lại ngồi canh thông báo.");
+  return out;
+}
+// Lines of about the same width, as few as fit; a word never stands alone on the last one. Line breaks typed stay.
+function wrWrap(text, width, room) {
+  const fill = (words, max) => words.reduce((rows, w) => {
+    const last = rows[rows.length - 1], next = last ? `${last} ${w}` : w;
+    if (last && width(next) > max) rows.push(w); else rows[rows.length ? rows.length - 1 : 0] = next;
+    return rows;
+  }, []);
+  return text.split("\n").flatMap((part) => {
+    const words = part.trim().split(/\s+/), n = fill(words, room).length;
+    if (n < 2) return [words.join(" ")];
+    let low = room / n * .8, high = room;
+    while (high - low > 4) { const m = (low + high) / 2; if (fill(words, m).length > n) low = m; else high = m; }
+    return fill(words, high);
+  });
+}
+// The comment is typed on the picture itself: a text box lies exactly over its bubble. Returns what to do with each
+// new layer (its place moves with the size and the length of the text).
+function wrTyping(it, redraw, size, focus) {
+  const view = $("#picView"), box = Object.assign(document.createElement("textarea"), { className: "wr-say", maxLength: 140, spellcheck: false });
+  box.setAttribute("aria-label", "Câu bình luận trên hình");
+  view.appendChild(box);
+  let layer = null;
+  const place = () => {
+    const j = layer && layer.joke;
+    box.hidden = !j;
+    if (!j) return;
+    // At 16px a phone does not zoom in on a text box: written at that size, then scaled to the picture's.
+    const k = view.querySelector("canvas").getBoundingClientRect().width / size().w, s = (j.px * k) / 16;
+    Object.assign(box.style, { left: `${j.x * k}px`, top: `${j.y * k}px`, width: `${(j.w * k) / s}px`, height: `${(j.h * k) / s}px`, padding: `${((j.h - Math.round((j.h - 26 * j.px / 29) / j.lh) * j.lh) / 2) * k / s}px 8px`, lineHeight: j.lh / j.px, transform: `scale(${s})` });
+  };
+  const later = debounce(() => { if (box.isConnected) redraw(); }, 120);
+  const say = (text) => { wrSay(it.key, text); wrStale(it.key); };
+  box.value = wrJoke(it);
+  box.onfocus = () => { it.typing = true; redraw(); };
+  box.oninput = () => { say(box.value); later(); };
+  box.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); box.blur(); } };
+  box.onblur = () => { it.typing = false; if (box.isConnected) redraw(); wrRedraw(); };
+  const type = () => { it.typing = true; box.hidden = false; box.focus(); };
+  $("#wrEdit").onclick = type;
+  $("#wrOther").onclick = () => {
+    const now = wrJoke(it), i = it.jokes.indexOf(now);
+    box.value = it.jokes[i < 0 ? it.first : (i + 1) % it.jokes.length];
+    say(box.value); redraw(); wrRedraw();
+  };
+  $("#wrNone").onclick = () => { box.value = ""; say(""); redraw(); wrRedraw(); };
+  it.typing = false;
+  new ResizeObserver(place).observe(view);
+  return (l) => {
+    layer = l;
+    place();
+    $("#wrNone").disabled = !wrJoke(it);
+    if (focus) { focus = false; type(); }
+  };
+}
 function wrCards(r) {
   const year = wrYear(r), head = `Wrapped ${wrName(r)}`, eyebrow = r.final ? head : `${head} · tạm tính`, cards = [];
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1), dm = isoDM, st = r.streams, vw = r.views, ml = r.ml, rel = r.releases;
@@ -4536,6 +4663,16 @@ function wrCards(r) {
     if (goals.length > 1) add("moc", `${r.milestones.length} mốc mới`, { box: `Đạt được trong ${year ? "năm" : "tháng"}`, list: goals.slice(0, 5).map((d) => ({ icon: d.site.toLowerCase(), name: d.label, value: goalText(d.goal) })), lines: [cap(wrSpan(r))], foot: foot("Spotify", "YouTube") },
       goals.slice(0, 5).map((d) => `🎉 ${d.label}: ${goalText(d.goal)} ${d.unit}`));
   }
+  const made = ((r.posts || {}).rows || []).filter((p) => p.n);
+  if (made.length) {
+    const best = whole && r.posts.best;
+    add("bai-dang", `${fmt(r.posts.total)} bài đăng`, { box: `Trên ${made.length} nền tảng`, ...part("YouTube"), pairs: made.map((p) => ({ icon: p.key, name: p.name, value: fmt(p.n) })),
+      lines: [span("YouTube"), best && `Nhiều nhất: ${best.n} bài trong ngày ${dm(best.date)}`], foot: foot("các trang chính thức") },
+    [`✍️ ${fmt(r.posts.total)} bài đăng ${wrSpan(r, "YouTube")}`, ...made.map((p) => `• ${p.name}: ${fmt(p.n)}`)]);
+  }
+  const jokes = wrJokes(r), turn = year ? 0 : Number(r.id.slice(5));
+  // The months take turns; a year says something else than its December, which is about the same songs.
+  cards.forEach((c) => { c.jokes = jokes[c.id] || []; c.first = (year && ["tong-ket", "top-bai-hat", "top-mv"].includes(c.id) ? 1 : turn) % Math.max(1, c.jokes.length); });
   // Another photo on each picture, and another first one for each edition. A list leaves no room for a close-up.
   const pool = PIC_PHOTOS.filter((p) => !p.only && p.id !== "cover-supercar.jpg"), far = pool.filter((p) => p.cut || p.dark || p.id === "photo-rain.jpg");
   let next = year ? 0 : Number(r.id.slice(5)) * 5;
@@ -4564,13 +4701,31 @@ async function wrPictures(r) {
       const [img, layer] = await Promise.all([picImage(photo.id), picTextLayer(c.item, "tall")]);
       paintPicture(cv, layer, photo, img, size, { x: 0, y: 0, z: 1 });
       const blob = await new Promise((done) => cv.toBlob(done, "image/jpeg", .92));
-      if (!c.url) { c.blob = blob; c.url = URL.createObjectURL(blob); }
+      if (seq !== WR.seq) return; // its comment may have changed meanwhile: the newer round draws it
+      if (!c.url) { c.blob = blob; c.url = URL.createObjectURL(blob); c.joke = layer.joke; }
     }
     if (seq !== WR.seq) return;
     const box = $(`[data-share="${CSS.escape(c.item.key)}"]`);
     if (box) box.innerHTML = `<img src="${c.url}" width="1080" height="1920" alt="${esc(c.item.text.filter(Boolean).join(". "))}">`;
   }
   if (all) all.disabled = false;
+}
+// After a comment changed: its picture on the page is drawn again.
+function wrStale(key) {
+  const c = WR.cards.find((x) => x.item.key === key);
+  if (c && c.url) { URL.revokeObjectURL(c.url); c.url = c.blob = null; }
+  if ($("#wrAll")) $("#wrAll").disabled = true;
+}
+async function wrRedraw() {
+  if (!$("#wrAll") || WR.cards.every((c) => c.url)) return;
+  wrPictures(wrPicked((await api("/api/wrapped")).reports)).catch((e) => console.error(e));
+}
+// Whether a click on a picture of the page landed on its comment.
+function wrOnJoke(el, e) {
+  const c = WR.cards.find((x) => x.item.key === el.dataset.share), j = c && c.joke, b = el.getBoundingClientRect();
+  if (!j || !e.clientY) return false;
+  const y = ((e.clientY - b.top) / b.height) * WR_SIZES.tall.h, x = ((e.clientX - b.left) / b.width) * WR_SIZES.tall.w;
+  return y > j.y - 20 && y < j.y + j.h + 20 && x > j.x - 20 && x < j.x + j.w + 20;
 }
 async function wrSaveAll() {
   const files = WR.cards.filter((c) => c.blob).map((c) => new File([c.blob], `${c.item.file}-doc.jpg`, { type: "image/jpeg" }));
@@ -4602,17 +4757,21 @@ async function pageWrapped() {
     </div>
     ${r.final ? "" : `<div class="card wr-wait"><b>Số tạm tính.</b> ${r.waiting ? "Đang chờ Spotify cập nhật số của ngày&nbsp;cuối." : `Tự chốt vào khoảng 13:00 ngày&nbsp;${next}.`}</div>`}
     <div class="wr-cards" style="--per:${cards.length > 6 ? Math.ceil(cards.length / 2) : cards.length}">${cards.map((c) => `<button type="button" class="wr-card" data-share="${esc(c.key)}" aria-haspopup="dialog" aria-label="Mở hình ${esc(c.name)}"><span class="faint">Đang vẽ…</span></button>`).join("")}</div>
-    <p class="faint wr-hint">Bấm vào hình để đổi ảnh nền, đổi khổ và lưu&nbsp;về.</p>
+    <p class="faint wr-hint">Bấm vào câu bình luận trên hình để sửa chữ. Bấm chỗ khác để đổi ảnh nền, đổi khổ và lưu&nbsp;về.</p>
     <div class="section"><h2 class="h3">Số chi tiết</h2>
       <div class="grid g3">${kpi("Stream Spotify", r.streams)}${kpi("Lượt xem YouTube", r.views)}${kpi("Monthly listeners", r.ml)}</div></div>
     <div class="section"><h2 class="h3">Follower</h2><div class="table-wrap"><table class="wk-table"><thead><tr><th>Nền tảng</th><th class="r">${r.final ? "Cuối kỳ" : "Hiện có"}</th><th class="r">Thay đổi</th></tr></thead>
       <tbody>${r.followers.map((f) => `<tr><td><b>${esc(f.name)}</b>${late(f)}</td><td class="r num">${f.est_value ? "≈ " : ""}${fmt(f.value)}</td><td class="r num">${wkGain(f)}</td></tr>`).join("")}</tbody></table></div></div>
+    ${r.posts ? `<div class="section"><h2 class="h3">Bài đăng</h2><div class="table-wrap"><table class="wk-table"><thead><tr><th>Nền tảng</th>${r.partial ? `<th class="r">Từ ${isoDM(r.from)}</th><th class="r">Cả năm</th>` : `<th class="r">Số bài</th>`}</tr></thead>
+      <tbody>${r.posts.rows.map((p) => `<tr><td><b>${esc(p.name)}</b>${p.read_to ? ` <small class="faint nb">đọc được đến ${vnDay(p.read_to)}</small>` : ""}</td><td class="r num">${fmt(p.n)}</td>${r.partial ? `<td class="r num">${isNum(p.all) ? fmt(p.all) : `<span class="faint">${NA}</span>`}</td>` : ""}</tr>`).join("")}</tbody></table></div></div>` : ""}
     ${goals.length ? `<div class="section"><h2 class="h3">Mốc đã đạt</h2><div class="card wr-goals"><ul>${goals.map((d) => `<li><span class="faint num">${vnDay(d.at)}</span><b>${esc(d.label)}</b><span class="num">${goalText(d.goal)} ${d.unit}</span></li>`).join("")}</ul></div></div>` : ""}
     ${methodNote("Ghi chú:", [
       ...(r.partial ? [`Trước ngày ${isoFull(r.from)}, web chưa lưu số mỗi ngày. Vì vậy hình của năm ${r.id} không ghi “nhiều nhất năm” cho stream, lượt xem hay thứ&nbsp;hạng.`, "Riêng số của các sản phẩm mới là đủ từ ngày ra mắt, vì bài mới bắt đầu từ số&nbsp;0."] : []),
       ...(year && r.ml && r.ml.peak && r.ml.peak.when ? [`Monthly listeners cao nhất năm lấy từ ${esc(r.ml.peak.source || "nguồn ngoài")} (${esc(r.ml.peak.when)}).`] : []),
       ...(r.late_start ? ["Spotify không cập nhật số vào ngày đầu kỳ, nên phần stream có thể dư một&nbsp;ngày."] : []),
       ...(r.missing_end ? ["Spotify không cập nhật số của ngày cuối kỳ, nên phần stream có thể thiếu một&nbsp;ngày."] : []),
+      ...(r.posts ? ["Số bài đăng cộng từng nền tảng, nên một nội dung đăng ở 5 nơi là 5&nbsp;bài. X không tính bài trả lời và đăng lại, Instagram tính cả bài đăng chung, YouTube không tính&nbsp;Shorts."] : []),
+      ...(r.posts && r.partial ? [`Số bài cả năm chỉ có ở TikTok và YouTube, tính theo video còn trên kênh. Bốn nền tảng kia chỉ đếm được từ&nbsp;${isoDM(r.from)}.`] : []),
       "Spotify tới hôm sau mới có số của hôm trước, nên số tạm tính của Spotify thường chậm hơn YouTube một&nbsp;ngày.",
       `Wrapped tháng và năm tự hiện trong tuần cuối, tự chốt vào ngày đầu của tháng&nbsp;sau. Đã chốt thì giữ&nbsp;nguyên.`,
       ...(r.chart && !r.partial ? ["Bảng xếp hạng Spotify Việt Nam ra chậm 1–2 ngày, nên hạng cao nhất có thể được bổ sung sau khi&nbsp;chốt."] : []),
@@ -4943,7 +5102,7 @@ document.addEventListener("click", (e) => {
     if (rival) return openStreamHistory(rival, historyButton);
   }
   const pic = e.target.closest("[data-share]");
-  if (pic) return openShare(SHARES.get(pic.dataset.share));
+  if (pic) return openShare(SHARES.get(pic.dataset.share), wrOnJoke(pic, e));
   const csv = e.target.closest("[data-csv]");
   if (csv) return downloadCsv(csv.dataset.csv, csv.dataset.metric).catch((err) => toast({ title: err.message, level: "warning" }));
   if (e.target.closest("button, a, input, textarea, select, label")) return;

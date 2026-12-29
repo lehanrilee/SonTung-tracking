@@ -146,6 +146,28 @@ class WrappedTest(unittest.TestCase):
         report = self.run_at(NEW_YEAR + 2 * DAY)[1]["2026-12"]
         self.assertEqual((report["chart"]["pos"], report["chart_done"]), (4, True))
 
+    def test_posts_on_each_network(self):
+        self.fill(NEW_YEAR + 14 * HOUR)
+        ig = {k: {"id": k, "at": at(t), "days": {}} for k, t in (("a", "31/12/2026 23:59"), ("b", "01/01/2027 00:00"), ("c", "10/02/2026 09:00"))}
+        # The same Facebook post as in posts_before.json, its date read a little later: counted once.
+        fb = {"fb1": {"id": "fb1", "at": at("28/12/2026 12:26"), "text": "Nhiễu điều phủ lấy giá gương.\nBan ngày thì nắng, hồi chiều"}}
+        self.db.set_setting("posts_instagram", ig)
+        self.db.set_setting("posts_facebook", fb)
+        self.db.set_setting("tt_listen", {"channel": {"1": {"at": at("05/03/2026 10:00")}, "2": {"at": at("02/12/2026 10:00")}}})
+        self.db.upsert_yt_video("v" * 11, channel_id="UC", tab="videos", active=1)
+        reports = self.run_at(NEW_YEAR + 14 * HOUR)[1]
+        month, year = ({r["key"]: r for r in reports[k]["posts"]["rows"]} for k in ("2026-12", "2026"))
+        self.assertEqual({k: r["n"] for k, r in month.items()}, {"facebook": 23, "instagram": 20, "x": 17, "threads": 9, "tiktok": 1, "youtube": 1})
+        self.assertEqual((year["facebook"]["n"], year["tiktok"]["n"], year["tiktok"]["all"]), (24, 1, 2))
+        self.assertNotIn("all", month["tiktok"])
+        self.assertEqual((reports["2026-12"]["posts"]["total"], reports["2026-12"]["posts"]["best"]["date"]), (71, "2026-12-03"))
+        # Instagram's list stopped being read on 20/12, its own count went on.
+        self.db.set_setting("wrapped_reports", {})
+        self.db.set_setting("social_state", {"instagram": {"posts_at": at("20/12/2026 10:00")}})
+        self.series("so:instagram", "posts", [(at("30/11/2026 20:00"), 40), (at("31/12/2026 20:00"), 65)])
+        rows = {r["key"]: r for r in self.run_at(NEW_YEAR + 14 * HOUR)[1]["2026-12"]["posts"]["rows"]}
+        self.assertEqual((rows["instagram"]["n"], "read_to" in rows["instagram"], "read_to" in rows["x"]), (25, True, False))
+
     def test_only_the_private_view_has_it(self):
         self.fill(NEW_YEAR + 14 * HOUR)
         wrapped.run(self.db, self.app.notifier, ME, "UC", NEW_YEAR + 14 * HOUR)

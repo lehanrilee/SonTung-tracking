@@ -14,6 +14,7 @@ import copy
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from . import posts
 from .analytics import daily_channel_views
 from .weekly import (DAY, FRESH, FRESH_SLOW, HOUR, KINDS, SETTLE, SOCIAL, SPOTIFY_LAST, VN, cover_id, fetch_covers,
                      growth, reading, spotify_cut)
@@ -184,6 +185,42 @@ def _premiere(db, a: date, b: date) -> Optional[Dict]:
     return {"title": top["title"], "peak": top["premiere"]["peak"]} if top else None
 
 
+def _posts(db, channel: Optional[str], a: date, t0: int, t1: int) -> Optional[Dict]:
+    """How many posts he made on each network from ``t0`` to ``t1``. TikTok and YouTube list the whole channel, so in a
+    partly counted year theirs are also known from its first day (``all``)."""
+    state = db.get_setting("social_state", {}) or {}
+    rows, days = [], {}
+    for key, name in (*SOCIAL, ("youtube", "YouTube")):
+        now, whole = state.get(key) or {}, key in ("tiktok", "youtube")
+        if key == "youtube":
+            made = [v["published_at"] for v in db.yt_videos() if v["published_at"] and v["active"] and not v["upcoming"]
+                    and v["tab"] in ("videos", "live") and v["channel_id"] == channel]
+        elif key == "tiktok":
+            made = [v["at"] for v in ((db.get_setting("tt_listen", {}) or {}).get("channel") or {}).values() if v.get("at")]
+        else:
+            made = posts.times(db, key)
+        if not made:
+            continue
+        mine = [t for t in made if t0 <= t < t1]
+        row = {"key": key, "name": name, "n": len(mine)}
+        # The list could not be read lately, the profile's own count could: what it grew by is the better number.
+        grown = growth(db.points("so:" + key, "posts"), t0, t1) if key in ("instagram", "threads", "tiktok") else None
+        if (now.get("posts_at") or t1) < t1 - DAY:
+            row["read_to"] = now["posts_at"]
+            if grown and grown["gain"] > row["n"]:
+                row["n"] = grown["gain"]
+        if whole and t0 > midnight(a):
+            row["all"] = sum(midnight(a) <= t < t1 for t in made)
+        rows.append(row)
+        for t in mine:
+            d = day_of(t).isoformat()
+            days[d] = days.get(d, 0) + 1
+    if not rows:
+        return None
+    return {"total": sum(r["n"] for r in rows), "best": _best(sorted([d, n] for d, n in days.items())),
+            "rows": sorted(rows, key=lambda r: -r["n"])}
+
+
 # ----------------------------------------------------------------- edition
 def build(db, main_id: str, channel: Optional[str], key: str, a: date, b: date, ts: int) -> Optional[Dict]:
     total = db.points("a:" + main_id, "total")
@@ -237,6 +274,7 @@ def build(db, main_id: str, channel: Optional[str], key: str, a: date, b: date, 
         "mvs": [strip(g) for g in sorted(mvs, key=lambda g: -g["gain"])[:TOP]],
         "releases": _releases(db, tracks, a, b, s1, t1), "premiere": _premiere(db, a, b),
         "followers": [strip(f) for f in followers if f.get("gain") is not None],
+        "posts": _posts(db, channel, a, t0, t1),
         "chart": _chart(db, tracks, day_of(t0).isoformat(), day_of(over - 1).isoformat()),
         "milestones": _milestones(db, main_id, tracks, t0, t1, s0, s1)}
     if report["ml"]:
