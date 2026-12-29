@@ -788,6 +788,10 @@ class App:
         limit = max(1, min(500, int(params.get("limit") or 200)))
         return {"alerts": self.db.alerts(limit), "unseen": self.db.unseen_alerts()}
 
+    def weekly(self, params: Dict, body: Dict) -> Dict:
+        from . import weekly
+        return weekly.view(self.db)
+
     def alerts_seen(self, params: Dict, body: Dict) -> Dict:
         self.db.x("UPDATE alerts SET seen=1 WHERE seen=0")
         return {"ok": True}

@@ -239,6 +239,12 @@ class Engine:
                                      tt.get("listen") or [], now(), force)
             except Exception:
                 traceback.print_exc()  # Keep the last sample if TikTok changes its markup.
+            try:
+                from . import weekly
+                if os.environ.get("GITHUB_ACTIONS"):  # one bulletin a week, from the one complete database
+                    weekly.run(self.db, self.notifier, main_id, (s.get("youtube") or {}).get("channel"), now())
+            except Exception:
+                traceback.print_exc()
             self._check_mmv(s)
             self._check_pool(s, force)
             self.evaluate(s)
