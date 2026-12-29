@@ -3514,10 +3514,18 @@ const PIC_PHOTOS = [
   { id: "photo-track.jpg", face: [.48, .2, .14] },
 ];
 // tall: apps cover the top and the bottom of a Story / TikTok, so the text ends well above the edge.
-// end: bottom of the numbers; foot: bottom of the site's name and the source; gap: extra room around the red box.
+// wide: 1.91:1 (1200 × 630, drawn 1.6 times larger to stay sharp), the text on the left and the photo on the right.
+// mid, room: the middle and the width of the text; faceX, faceY, facePx: where the face goes and its height.
+// start (wide): the text sits in the middle between start and end; end: bottom of the numbers; foot: bottom of the
+// site's name and the source; gap: extra room around the red box.
 const PIC_SIZES = {
-  tall: { w: 1080, h: 1920, label: "Dọc · Story, TikTok", faceY: 480, facePx: 350, end: 1545, foot: 1740, gap: 2.3, k: 1.22, file: "doc" },
-  square: { w: 1080, h: 1080, label: "Vuông · Facebook, IG", faceY: 215, facePx: 215, end: 970, foot: 1044, gap: 1, k: .79, file: "vuong" },
+  tall: { w: 1080, h: 1920, label: "Dọc · Story, TikTok", mid: 540, room: 940, faceX: 540, faceY: 480, facePx: 350, end: 1530, foot: 1740, gap: 2.3, k: 1.22, file: "doc" },
+  wide: { w: 1920, h: 1008, label: "Ngang · Facebook", mid: 610, room: 1000, faceX: 1470, faceY: 390, facePx: 330, start: 56, end: 806, foot: 962, gap: 1.7, k: 1.22, file: "ngang" },
+};
+// Small logos beside the numbers (Simple Icons, CC0 licence), on a 24 × 24 grid.
+const PIC_LOGOS = {
+  YouTube: "M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z",
+  Spotify: "M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z",
 };
 const picImages = new Map();
 function picImage(id) {
@@ -3528,21 +3536,20 @@ function picImage(id) {
   }
   return picImages.get(id);
 }
+// cols: one or two numbers side by side, each under its site's logo.
 function picTexts(it) {
-  const site = it.site, time = `${vnHM(it.at)} ${vnDate(it.at)}`;
-  if (it.type === "recap") return { eyebrow: "Tổng kết", box: "15 ngày đầu", value: it.value, under: `${it.unit} trên ${site}`,
-    lines: [isNum(it.plays) ? ["", `${fmt(it.plays)}`, " stream trên Spotify"] : "", it.trend === 1 ? "#1 thịnh hành YouTube Việt Nam" : "",
-      [isNum(it.spotify) ? `Spotify Việt Nam #${it.spotify}` : "", isNum(it.apple) ? `Apple Music Việt Nam #${it.apple}` : ""].filter(Boolean).join(" · ")],
-    foot: `Nguồn: YouTube, Spotify, kworb.net · Từ ${vnDate(it.from)} đến ${vnDate(it.at)}` };
-  const foot = `Nguồn: ${site} · ${it.type === "done" ? "Ghi nhận" : "Số liệu"} lúc ${time}`;
-  if (it.type === "soon") return { eyebrow: "Sắp chạm mốc", box: `${goalText(it.goal)} ${it.unit}`, value: it.value, under: `${it.unit} hiện tại trên ${site}`, bar: it.value / it.goal,
+  const time = `${vnHM(it.at)} ${vnDate(it.at)}`, col = (site, value, label) => ({ site, value, label });
+  const main = col(it.site, it.value, it.unit), foot = `Nguồn: ${it.site} · ${time}`;
+  if (it.type === "recap") return { eyebrow: "Tổng kết", box: "15 ngày đầu",
+    cols: [{ ...main, note: isNum(it.trend) ? `#${it.trend} thịnh hành` : "" }, isNum(it.plays) && { ...col("Spotify", it.plays, "stream"), note: isNum(it.spotify) ? `#${it.spotify} BXH Việt Nam` : "" }].filter(Boolean),
+    lines: [], foot: `Nguồn: YouTube, Spotify, kworb.net · ${vnDate(it.from)} – ${vnDate(it.at)}` };
+  if (it.type === "soon") return { eyebrow: "Sắp chạm mốc", box: `${goalText(it.goal)} ${it.unit}`, cols: [{ ...main, label: `${it.unit} hiện tại` }], bar: it.value / it.goal,
     lines: [["Còn ", `${fmt(it.left)} ${it.unit}`, " nữa"], it.eta ? `Dự kiến khoảng ${etaText(it.eta)} (ước tính)` : ""], foot };
-  if (it.type === "done") return { eyebrow: "Đã chạm mốc", box: `${goalText(it.goal)} ${it.unit}`, value: it.value, under: it.value ? `${it.unit} trên ${site}` : `trên ${site}`,
+  if (it.type === "done") return { eyebrow: "Đã chạm mốc", box: `${goalText(it.goal)} ${it.unit}`, cols: [it.value ? main : col(it.site, null, `trên ${it.site}`)],
     lines: [it.after ? `Chỉ ${it.after}` : ""], foot };
-  if (it.type === "year") return { eyebrow: `Kỷ niệm ${it.what === "Bài hát" ? "bài hát" : it.what} ra mắt`, box: `Tròn ${it.years} năm`, value: it.value, under: `${it.unit} trên ${site}`,
-    lines: [isNum(it.streams) ? ["và ", `${fmt(it.streams)} stream`, " trên Spotify"] : "", `${isoFull(it.released)} – ${vnDate(it.eta)}`], foot: isNum(it.streams) ? foot.replace(site, "YouTube, Spotify") : foot };
-  return { eyebrow: `Cập nhật ${vnDate(it.at)}`, box: it.label, value: it.value, under: `${it.unit}${it.unit === "stream" || it.unit === "lượt xem" ? ` trên ${site}` : ""}`,
-    lines: [it.gain > 0 ? `${signed(it.gain)} ${it.gainText}` : ""], foot };
+  if (it.type === "year") return { eyebrow: `${it.what} ra mắt ${isoFull(it.released)}`, box: `Tròn ${it.years} năm`, cols: [main, isNum(it.streams) && col("Spotify", it.streams, "stream")].filter(Boolean),
+    lines: [], foot: isNum(it.streams) ? `Nguồn: YouTube, Spotify · ${time}` : foot };
+  return { eyebrow: `Cập nhật ${vnDate(it.at)}`, box: it.label, cols: [main], lines: [it.gain > 0 ? `${signed(it.gain)} ${it.gainText}` : ""], foot };
 }
 function picCaption(it) {
   const tags = [...new Set(["SonTungMTP", it.artist ? "" : slugify(it.name).split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(""), it.site])].filter(Boolean).map((t) => `#${t}`).join(" ");
@@ -3567,11 +3574,11 @@ function picLines(text, width) {
   return splits.sort((a, b) => Math.max(...a.map(width)) - Math.max(...b.map(width)))[0];
 }
 // The text on a transparent layer, and where it starts: made once, the photo under it can then follow a finger.
-async function picTextLayer(it, sizeKey) {
-  const z = PIC_SIZES[sizeKey], { w: W, h: H, k } = z, mid = W / 2, tx = picTexts(it);
+async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
+  const z = PIC_SIZES[sizeKey], { w: W, h: H, mid, room } = z, tx = picTexts(it);
   const head = (px) => `400 ${px}px "ST Heading", "Be Vietnam Pro", sans-serif`, sub = (px) => `400 ${px}px "ST Sub", "Be Vietnam Pro", sans-serif`;
   const body = (px, weight = 500) => `${weight} ${px}px "Be Vietnam Pro", system-ui, sans-serif`;
-  const every = Object.values(tx).flat(2).join(" ") + it.name + "0123456789.,+%";
+  const every = JSON.stringify(tx) + it.name + "0123456789.,+%";
   await Promise.all([head(60), sub(40), body(40), body(40, 600), body(40, 900)].map((f) => document.fonts.load(f, every).catch(() => null)));
   const cv = Object.assign(document.createElement("canvas"), { width: W, height: H }), g = cv.getContext("2d");
   const width = (t, f) => { g.font = f; return g.measureText(t).width; };
@@ -3581,15 +3588,15 @@ async function picTextLayer(it, sizeKey) {
   const blocks = [], add = (h, draw) => blocks.push([h, draw]);
   const line = (t, font, color, h, base = .78) => add(h, (y) => { g.font = font; g.fillStyle = color; g.fillText(t, mid, y + h * base); });
   const name = it.name.toUpperCase();
-  let lines = [name], px = fit(name, head, 112 * k, 940);
+  let lines = [name], px = fit(name, head, 112 * k, room);
   if (px < 80 * k) {
     lines = picLines(name, (t) => width(t, head(100)));
-    px = Math.min(100 * k, ...lines.map((l) => fit(l, head, 100 * k, 940)));
+    px = Math.min(100 * k, ...lines.map((l) => fit(l, head, 100 * k, room)));
   }
   add(46 * k, (y) => {
     g.save();
     g.shadowColor = "rgba(0,0,0,.95)"; g.shadowBlur = 16;
-    g.font = sub(36 * k); g.fillStyle = "#ff4152";
+    g.font = sub(34 * k); g.fillStyle = "#ff4152";
     for (let i = 0; i < 2; i++) g.fillText(tx.eyebrow.toUpperCase(), mid, y + 34 * k);
     g.restore();
   });
@@ -3597,7 +3604,7 @@ async function picTextLayer(it, sizeKey) {
   lines.forEach((l) => line(l, head(px), "#fff", px * 1.1, .84));
   add(14 * k * Math.min(1.6, z.gap));
   // The capitals sit in the middle of the box, which is tall enough to keep the marks (Ỷ, Ệ) off its edges.
-  const box = tx.box.toUpperCase(), bpx = fit(box, head, 84 * k, 860);
+  const box = tx.box.toUpperCase(), bpx = fit(box, head, 78 * k, room * .92);
   g.font = head(bpx);
   const cap = g.measureText("H").actualBoundingBoxAscent, ink = g.measureText(box);
   const bh = cap + 2 * Math.max(bpx * .27, Math.max(ink.actualBoundingBoxAscent - cap, ink.actualBoundingBoxDescent) + bpx * .1);
@@ -3610,15 +3617,31 @@ async function picTextLayer(it, sizeKey) {
     g.fillText(box, mid, y + (bh + cap) / 2);
   });
   add(20 * k * z.gap);
-  if (tx.value) {
-    const v = fmt(tx.value), vpx = fit(v, (p) => body(p, 900), 124 * k, 940);
-    line(v, body(vpx, 900), "#fff", vpx * 1.02, .86);
+  // Logo, number, label; two sites get two equal columns with a thin line between them.
+  const two = tx.cols.length > 1, cw = two ? room / 2 : room, at = (i) => mid + (two ? (i ? 1 : -1) * cw / 2 : 0);
+  const vals = tx.cols.map((c) => (c.value ? fmt(c.value) : "")), num = (p) => body(p, 900), vpx = Math.min(...vals.filter(Boolean).map((v) => fit(v, num, 96 * k, two ? cw - 80 : cw)));
+  const row = (h, draw) => add(h, (y) => tx.cols.forEach((c, i) => draw(c, at(i), y, i)));
+  const colsTop = blocks.length, logo = 38 * k;
+  row(logo + 10 * k, (c, x, y) => {
+    if (!PIC_LOGOS[c.site]) return;
+    g.save();
+    g.translate(x - logo / 2, y); g.scale(logo / 24, logo / 24);
+    if (c.site === "YouTube") { g.fillStyle = "#fff"; g.fillRect(8, 7, 9, 10); }
+    g.fillStyle = SO[c.site.toLowerCase()].color; g.fill(new Path2D(PIC_LOGOS[c.site]));
+    g.restore();
+  });
+  const cell = (px, font, color, h, get) => row(h, (c, x, y, i) => { g.font = font(px); g.fillStyle = color; g.fillText(get(c, i), x, y + h * .8); });
+  if (vals.some(Boolean)) cell(vpx, num, "#fff", vpx * 1.08, (c, i) => vals[i]);
+  cell(28 * k, body, "#c4c4cb", 42 * k, (c) => c.label);
+  if (tx.cols.some((c) => c.note)) cell(26 * k, (p) => body(p, 600), "#fff", 42 * k, (c) => c.note || "");
+  if (two) {
+    const h = blocks.slice(colsTop).reduce((n, b) => n + b[0], 0), first = blocks[colsTop], draw = first[1];
+    first[1] = (y) => { draw(y); g.fillStyle = "rgba(255,255,255,.22)"; g.fillRect(mid - 1, y + 4 * k, 2, h - 8 * k); };
   }
-  line(tx.under, body(30 * k), "#c4c4cb", 44 * k);
   if (tx.bar) {
     add(18 * k);
     add(20 * k, (y) => {
-      const x = 120, bw = W - 240, bh2 = 20 * k, fill = bw * Math.min(1, tx.bar);
+      const x = mid - room * .45, bw = room * .9, bh2 = 20 * k, fill = bw * Math.min(1, tx.bar);
       g.fillStyle = "rgba(255,255,255,.14)";
       g.fillRect(x, y, bw, bh2);
       const lg = g.createLinearGradient(x, 0, x + bw, 0);
@@ -3633,11 +3656,12 @@ async function picTextLayer(it, sizeKey) {
     });
     add(14 * k);
   }
+  if (!tx.bar) add(12 * k);
   tx.lines.filter(Boolean).forEach((l, i) => {
-    if (!Array.isArray(l)) return line(l, body(Math.min((i ? 28 : 33) * k, fit(l, body, 33 * k, 940)), i ? 500 : 600), i ? "#c4c4cb" : "#fff", (i ? 40 : 46) * k);
+    if (!Array.isArray(l)) return line(l, body(Math.min((i ? 26 : 32) * k, fit(l, body, 33 * k, room)), i ? 500 : 600), i ? "#c4c4cb" : "#fff", (i ? 40 : 46) * k);
     // [before, the number, after]: the number stands out
     add(54 * k, (y) => {
-      const fonts = [body(32 * k), body(40 * k, 900), body(32 * k)], w = l.map((t, n) => width(t, fonts[n]));
+      const fonts = [body(30 * k), body(37 * k, 900), body(30 * k)], w = l.map((t, n) => width(t, fonts[n]));
       let x = mid - (w[0] + w[1] + w[2]) / 2;
       g.textAlign = "left";
       l.forEach((t, n) => { g.font = fonts[n]; g.fillStyle = n === 1 ? "#fff" : "#c4c4cb"; g.fillText(t, x, y + 40 * k); x += w[n]; });
@@ -3645,36 +3669,38 @@ async function picTextLayer(it, sizeKey) {
     });
   });
   const numbers = blocks.length;
-  add(34 * k, (y) => {
+  add(30 * k, (y) => {
     const a = "SƠN TÙNG M-TP's ", b = "DATA TRACKING";
-    g.font = head(30 * k);
+    g.font = head(21 * k);
     const wa = g.measureText(a).width, x = mid - (wa + g.measureText(b).width) / 2;
     g.textAlign = "left";
-    g.fillStyle = "#fff"; g.fillText(a, x, y + 27 * k);
-    g.fillStyle = "#ff2a3d"; g.fillText(b, x + wa, y + 27 * k);
+    g.fillStyle = "#fff"; g.fillText(a, x, y + 22 * k);
+    g.fillStyle = "#ff2a3d"; g.fillText(b, x + wa, y + 22 * k);
     g.textAlign = "center";
   });
-  line(tx.foot, body(21 * k), "#a1a1aa", 34 * k);
-  const tall = (list) => list.reduce((s, b) => s + b[0], 0), foot = blocks.splice(numbers), top = z.end - tall(blocks);
+  line(tx.foot, body(17 * k), "#a1a1aa", 24 * k);
+  const tall = (list) => list.reduce((s, b) => s + b[0], 0), foot = blocks.splice(numbers), h = tall(blocks), space = z.end - (z.start || 0);
+  if (z.start && h > space && k > .7) return picTextLayer(it, sizeKey, k * Math.max(.8, space / h * .99));
+  const top = z.start ? z.start + (space - h) / 2 : z.end - h;
   g.textAlign = "center";
   [[blocks, top], [foot, z.foot - tall(foot)]].forEach(([list, y]) => list.forEach(([h, draw]) => { if (draw) draw(y); y += h; }));
   return { cv, top };
 }
 // Where the photo goes before anyone moves it: {x, y, w, h} of its usable part.
 function picPlace(photo, img, sizeKey, top) {
-  const { w: W, k, faceY, facePx } = PIC_SIZES[sizeKey], mid = W / 2, iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  const { w: W, h: H, k, faceX: mid, faceY, facePx, start } = PIC_SIZES[sizeKey], iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   if (photo.cut) {
-    const bottom = top + 150 * k, room = bottom - (sizeKey === "tall" ? 170 : 24), s = Math.min(room / ih, 980 / iw);
+    const bottom = start ? H : top + 150 * k, room = bottom - (start ? 40 : 170), s = Math.min(room / ih, 980 / iw);
     return { sx: 0, x: mid - iw * s * photo.mid, y: bottom - ih * s, w: iw * s, h: ih * s };
   }
-  const [fx, fy, fh] = photo.face, sx = (photo.from || 0) * iw, need = top + 170 * k;
+  const [fx, fy, fh] = photo.face, sx = (photo.from || 0) * iw, need = start ? H : top + 170 * k; // how far down the photo has to reach
   const wide = photo.dark || photo.from ? 0 : mid / (Math.min(fx, 1 - fx) * iw); // wide enough to fill both sides with him in the middle
-  const s = Math.max(wide, need / ih, fh ? facePx / (fh * ih) : 0);
+  const s = Math.max(start ? wide * (W - mid) / mid : wide, need / ih, fh ? facePx / (fh * ih) : 0);
   return { sx, x: mid - fx * iw * s + sx * s, y: Math.min(0, Math.max(faceY - fy * ih * s, need - ih * s)), w: (iw - sx) * s, h: ih * s };
 }
 const picMoved = (b, v) => { const w = b.w * v.z, h = b.h * v.z; return { ...b, x: b.x + b.w / 2 + v.x - w / 2, y: b.y + b.h / 2 + v.y - h / 2, w, h }; };
 function paintPicture(cv, layer, photo, img, sizeKey, view) {
-  const { w: W, h: H, k } = PIC_SIZES[sizeKey], mid = W / 2, top = layer.top, g = cv.getContext("2d");
+  const { w: W, h: H, k, mid, room, start } = PIC_SIZES[sizeKey], top = layer.top, g = cv.getContext("2d");
   const p = picMoved(picPlace(photo, img, sizeKey, top), view), iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   g.fillStyle = "#050505";
   g.fillRect(0, 0, W, H);
@@ -3695,13 +3721,21 @@ function paintPicture(cv, layer, photo, img, sizeKey, view) {
     if (p.x + p.w < W) melt(p.x + p.w, 0, p.x + p.w - soft, 0);
     if (p.y > 0) melt(0, p.y, 0, p.y + soft);
   }
-  const fadeEnd = Math.min(p.y + p.h - 4, top + 170 * k), fadeTop = Math.min(top - 250 * k, fadeEnd - 200);
-  const fade = g.createLinearGradient(0, fadeTop, 0, fadeEnd);
-  [[0, 0], [.3, .32], [.58, .76], [.8, .93], [1, 1]].forEach(([p, a]) => fade.addColorStop(p, `rgba(5,5,5,${a})`));
-  g.fillStyle = fade;
-  g.fillRect(0, fadeTop, W, fadeEnd - fadeTop);
-  g.fillStyle = "#050505";
-  g.fillRect(0, fadeEnd - 1, W, H - fadeEnd + 1);
+  const shade = (x0, y0, x1, y1) => {
+    const fade = g.createLinearGradient(x0, y0, x1, y1);
+    [[0, 0], [.3, .32], [.58, .76], [.8, .93], [1, 1]].forEach(([p, a]) => fade.addColorStop(p, `rgba(5,5,5,${a})`));
+    g.fillStyle = fade;
+  };
+  if (start) { // the photo fades to black towards the text on its left
+    if (!photo.cut && p.y + p.h < H) { shade(0, p.y + p.h - 200, 0, p.y + p.h - 2); g.fillRect(0, p.y + p.h - 200, W, H); }
+    const x1 = mid + room / 2 - 60, x0 = x1 + 330;
+    shade(x0, 0, x1, 0);
+    g.fillRect(0, 0, x0, H);
+  } else {
+    const fadeEnd = Math.min(p.y + p.h - 4, top + 170 * k), fadeTop = Math.min(top - 250 * k, fadeEnd - 200);
+    shade(0, fadeTop, 0, fadeEnd);
+    g.fillRect(0, fadeTop, W, H - fadeTop);
+  }
   glow(mid, H + 160, H * .42, "rgba(229,9,20,.34)");
   g.drawImage(layer.cv, 0, 0);
 }
@@ -3786,15 +3820,15 @@ function openShare(it) {
   // Move by (dx, dy) and zoom by r around the point (fx, fy), all in picture pixels; part of the photo always stays in view.
   const adjust = (dx, dy, r = 1, fx = null, fy = null) => {
     if (!now) return;
-    const v = view(), { w: W } = PIC_SIZES[PIC.size], base = picPlace(now.photo, now.img, PIC.size, now.layer.top);
+    const v = view(), { w: W, h: H, faceX, faceY, mid, room, start } = PIC_SIZES[PIC.size], base = picPlace(now.photo, now.img, PIC.size, now.layer.top);
     const cx = base.x + base.w / 2, cy = base.y + base.h / 2, z = Math.min(4, Math.max(.5, v.z * r)), q = z / v.z;
-    if (fx == null) { fx = W / 2; fy = PIC_SIZES[PIC.size].faceY; }
+    if (fx == null) { fx = faceX; fy = faceY; }
     v.x = fx + (cx + v.x - fx) * q + dx - cx;
     v.y = fy + (cy + v.y - fy) * q + dy - cy;
     v.z = z;
-    const p = picMoved(base, v), keep = 220;
-    v.x += Math.max(0, keep - (p.x + p.w)) - Math.max(0, p.x - (W - keep));
-    v.y += Math.max(0, keep - (p.y + p.h)) - Math.max(0, p.y - (now.layer.top - keep));
+    const p = picMoved(base, v), keep = 220, left = start ? mid + room / 2 : 0, low = start ? H : now.layer.top;
+    v.x += Math.max(0, left + keep - (p.x + p.w)) - Math.max(0, p.x - (W - keep));
+    v.y += Math.max(0, keep - (p.y + p.h)) - Math.max(0, p.y - (low - keep));
     changed();
   };
   const setMoving = (on) => {
@@ -3813,7 +3847,7 @@ function openShare(it) {
     $("#picMine").classList.toggle("on", PIC.photo === "own");
     if (PIC.own) $("#picMine img").src = PIC.own.thumb;
     $("#picPick").textContent = PIC.own ? "Đổi ảnh khác" : "↑ Tải ảnh của bạn lên";
-    $("#picView").classList.toggle("square", PIC.size === "square");
+    $(".pic-grid").classList.toggle("wide", PIC.size === "wide");
     $("#picSave").disabled = $("#picSend").disabled = true;
     try {
       const photo = PIC.photo === "own" ? PIC.own : PIC_PHOTOS.find((p) => p.id === PIC.photo);
