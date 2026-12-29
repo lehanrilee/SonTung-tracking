@@ -67,7 +67,7 @@ def _special(conf: Dict, today: date) -> List[Dict]:
         since = e.get("since")
         first = date.fromisoformat("%d-%s" % (since or 2000, e["day"]))  # 2000: any leap year
         nxt = _next(first, today)
-        out.append({"id": "special:%s" % e["day"], "title": e["title"], "what": SPECIAL, "special": True,
+        out.append({"id": "special:%s" % e["day"], "title": e["title"], "what": SPECIAL, "special": True, "photo": e.get("photo"),
                     "released": first.isoformat() if since else None, "next": nxt.isoformat(),
                     "next_at": int(datetime(nxt.year, nxt.month, nxt.day, tzinfo=VN).timestamp()),
                     "days": (nxt - today).days, "years": nxt.year - since if since else 0})
@@ -96,6 +96,9 @@ def upcoming(db, main_id: str, ts: int, conf: Optional[Dict] = None) -> List[Dic
         if years < 1 or (nxt - today).days > AHEAD_DAYS:
             continue
         t, v = tracks.get(e.get("track")) or {}, videos.get(e.get("video")) or {}
+        own = e.get("cover")  # a picture of ours, or the track whose cover it borrows
+        if own and not own.startswith("assets/"):
+            own = (tracks.get(own) or {}).get("cover")
         out.append({
             "id": "%s:%s" % (e.get("video") or e.get("track") or e["title"], e["date"].isoformat()), "title": e["title"],
             "what": e["what"], "released": e["date"].isoformat(), "next": nxt.isoformat(),
@@ -103,7 +106,7 @@ def upcoming(db, main_id: str, ts: int, conf: Optional[Dict] = None) -> List[Dic
             "days": (nxt - today).days, "years": years,
             "track": t.get("id"), "streams": t.get("playcount"), "streams_at": t.get("last_checked_at"),
             "video": v.get("id"), "views": v.get("views"), "views_at": v.get("last_checked_at"),
-            "cover": v.get("thumb") or t.get("cover"), "wide": bool(v.get("thumb")),
+            "cover": own or v.get("thumb") or t.get("cover"), "wide": bool(v.get("thumb") and not own),
         })
     return sorted(out, key=lambda a: (a["next"], not a.get("special"), -a["years"], a["title"]))
 
