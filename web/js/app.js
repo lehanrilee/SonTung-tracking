@@ -3594,7 +3594,7 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
   const head = (px) => `400 ${px}px "ST Heading", "Be Vietnam Pro", sans-serif`, sub = (px) => `400 ${px}px "ST Sub", "Be Vietnam Pro", sans-serif`;
   const body = (px, weight = 500) => `${weight} ${px}px "Be Vietnam Pro", system-ui, sans-serif`;
   const every = JSON.stringify(tx) + it.name + (it.type === "wrap" ? wrJoke(it) : "") + "0123456789.,+%";
-  await Promise.all([head(60), sub(40), body(40), body(40, 600), body(40, 900)].map((f) => document.fonts.load(f, every).catch(() => null)));
+  await Promise.all([head(60), sub(40), body(40), body(40, 600), body(40, 900), `italic ${body(40)}`].map((f) => document.fonts.load(f, every).catch(() => null)));
   const cv = Object.assign(document.createElement("canvas"), { width: W, height: H }), g = cv.getContext("2d");
   // Wrapped: a list with covers, and the owner's cloud in the corner.
   const pen = pdfPen(cv), [cloud, ...pics] = it.type === "wrap" ? await Promise.all([pdfImage("assets/logo-be-may.png"), ...(tx.list || []).map((s) => pdfImage(s.pic))]) : [];
@@ -3727,23 +3727,6 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
       g.textAlign = "center";
     });
   });
-  // Wrapped: the comment in its own bubble; where it is, so that it can be edited on the picture (openShare).
-  let joke = null;
-  const said = it.type === "wrap" ? wrJoke(it) : "";
-  if (said || it.typing) {
-    const jpx = 29 * k, lh = jpx * 1.36, jf = body(jpx, 600), rowsOf = wrWrap(said || " ", (t) => width(t, jf), room - 60 * k);
-    const jw = Math.max(260 * k, ...rowsOf.map((l) => width(l, jf))) + 52 * k, jh = rowsOf.length * lh + 26 * k;
-    add(14 * k);
-    add(jh, (y) => {
-      joke = { x: mid - jw / 2, y, w: jw, h: jh, px: jpx, lh };
-      g.fillStyle = "rgba(255,255,255,.13)";
-      g.beginPath(); g.roundRect(joke.x, y, jw, jh, 20 * k); g.fill();
-      if (it.typing) return; // the text box over it shows the words
-      g.font = jf; g.fillStyle = "#fff";
-      rowsOf.forEach((l, i) => g.fillText(l, mid, y + 13 * k + lh * i + lh * .74));
-    });
-    add(10 * k);
-  }
   const numbers = blocks.length;
   add(30 * k, (y) => {
     const a = "SƠN TÙNG M-TP's ", b = "DATA TRACKING";
@@ -3755,9 +3738,14 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
     g.textAlign = "center";
   });
   line(tx.foot, body(17 * k), "#a1a1aa", 24 * k);
-  const tall = (list) => list.reduce((s, b) => s + b[0], 0), foot = blocks.splice(numbers), h = tall(blocks), space = z.end - (z.start || 0);
-  if (z.start && h > space && k > .7) return picTextLayer(it, sizeKey, k * Math.max(.8, space / h * .99));
-  const top = z.start ? z.start + (space - h) / 2 : z.end - h;
+  const tall = (list) => list.reduce((s, b) => s + b[0], 0), foot = blocks.splice(numbers), h = tall(blocks), footTop = z.foot - tall(foot);
+  // Wrapped: the comment, in italics, halfway between the last line above it and the site's name; the text above moves
+  // up when the room is short. joke: where it is, so that it can be edited on the picture (openShare).
+  const said = it.type === "wrap" ? wrJoke(it) : "", jpx = 31 * k, lh = jpx * 1.34, jf = `italic ${body(jpx)}`;
+  const rowsOf = said || it.typing ? wrWrap(said || " ", (t) => width(t, jf), room - 40 * k) : [], jh = rowsOf.length * lh;
+  const end = rowsOf.length ? Math.min(z.end, footTop - jh - (z.start ? 44 : 62) * k) : z.end, space = end - (z.start || 0);
+  if (z.start && h > space && k > .6) return picTextLayer(it, sizeKey, k * Math.max(.8, space / h * .99));
+  const top = z.start ? z.start + (space - h) / 2 : end - h;
   if (cloud) {
     const cw = z.logo[0];
     g.save();
@@ -3767,6 +3755,15 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
   }
   g.textAlign = "center";
   [[blocks, top], [foot, z.foot - tall(foot)]].forEach(([list, y]) => list.forEach(([h, draw]) => { if (draw) draw(y); y += h; }));
+  let joke = null;
+  if (rowsOf.length) {
+    // Between what the eye sees: the last baseline above and the top of the capitals below.
+    const last = tx.lines.filter(Boolean).pop(), above = top + h - (!last ? (tx.pairs ? 46 : 12) : Array.isArray(last) ? 14 : 9) * k, below = footTop + 7 * k;
+    const inkTop = lh * .74 - jpx * .72, inkEnd = jh - lh * .26, y = (above + below - inkTop - inkEnd) / 2, jw = Math.max(260 * k, ...rowsOf.map((l) => width(l, jf))) + 40 * k;
+    joke = { x: mid - jw / 2, y, w: jw, h: jh, px: jpx, lh };
+    g.font = jf; g.fillStyle = "#fff";
+    if (!it.typing) rowsOf.forEach((l, i) => g.fillText(l, mid, y + lh * i + lh * .74)); // else the text box over it shows the words
+  }
   return { cv, top, joke };
 }
 // Where the photo goes before anyone moves it: {x, y, w, h} of its usable part.
@@ -4569,7 +4566,7 @@ function wrWrap(text, width, room) {
     return fill(words, high);
   });
 }
-// The comment is typed on the picture itself: a text box lies exactly over its bubble. Returns what to do with each
+// The comment is typed on the picture itself: a text box lies exactly over it. Returns what to do with each
 // new layer (its place moves with the size and the length of the text).
 function wrTyping(it, redraw, size, focus) {
   const view = $("#picView"), box = Object.assign(document.createElement("textarea"), { className: "wr-say", maxLength: 140, spellcheck: false });
@@ -4582,7 +4579,7 @@ function wrTyping(it, redraw, size, focus) {
     if (!j) return;
     // At 16px a phone does not zoom in on a text box: written at that size, then scaled to the picture's.
     const k = view.querySelector("canvas").getBoundingClientRect().width / size().w, s = (j.px * k) / 16;
-    Object.assign(box.style, { left: `${j.x * k}px`, top: `${j.y * k}px`, width: `${(j.w * k) / s}px`, height: `${(j.h * k) / s}px`, padding: `${((j.h - Math.round((j.h - 26 * j.px / 29) / j.lh) * j.lh) / 2) * k / s}px 8px`, lineHeight: j.lh / j.px, transform: `scale(${s})` });
+    Object.assign(box.style, { left: `${j.x * k}px`, top: `${j.y * k}px`, width: `${(j.w * k) / s}px`, height: `${(j.h * k) / s}px`, padding: "0 6px", lineHeight: j.lh / j.px, transform: `scale(${s})` });
   };
   const later = debounce(() => { if (box.isConnected) redraw(); }, 120);
   const say = (text) => { wrSay(it.key, text); wrStale(it.key); };
@@ -4624,8 +4621,8 @@ function wrCards(r) {
   // What a year only partly counted can say about all of it: where the totals stand, what came out, the best on record.
   add("tong-ket", r.name, { eyebrow: r.final ? "Nhìn lại" : "Nhìn lại · tạm tính", box: head,
     cols: (whole ? [col("Spotify", st.gain, "stream mới"), col("YouTube", vw && vw.gain, "lượt xem mới")] : [col("Spotify", st.value, "tổng stream"), col("YouTube", vw && vw.value, "tổng lượt xem")]).filter(Boolean),
-    lines: whole ? [r.songs[0] && `Bài hát số 1: ${r.songs[0].name}`, r.mvs[0] && `MV số 1: ${r.mvs[0].name}`] : [rel.length ? `${rel.length} sản phẩm mới trong năm` : ""], foot: foot("Spotify", "YouTube") },
-  whole ? [`🎧 ${fmt(st.gain)} stream mới trên Spotify`, vw && `▶️ ${fmt(vw.gain)} lượt xem mới trên YouTube`, r.songs[0] && `🏆 Bài hát số 1: ${r.songs[0].name}`, r.mvs[0] && `🎬 MV số 1: ${r.mvs[0].name}`]
+    lines: whole ? [r.songs[0] && `Bài hát TOP 1: ${r.songs[0].name}`, r.mvs[0] && `MV TOP 1: ${r.mvs[0].name}`] : [rel.length ? `${rel.length} sản phẩm mới trong năm` : ""], foot: foot("Spotify", "YouTube") },
+  whole ? [`🎧 ${fmt(st.gain)} stream mới trên Spotify`, vw && `▶️ ${fmt(vw.gain)} lượt xem mới trên YouTube`, r.songs[0] && `🏆 Bài hát TOP 1: ${r.songs[0].name}`, r.mvs[0] && `🎬 MV TOP 1: ${r.mvs[0].name}`]
     : [`🎧 ${fmt(st.value)} tổng stream trên Spotify`, vw && `▶️ ${fmt(vw.value)} tổng lượt xem trên YouTube`, rel.length && `🎁 ${rel.length} sản phẩm mới trong năm`]);
   if (rel.length === 1) {
     const x = rel[0], pr = r.premiere && r.premiere.title === x.title ? r.premiere.peak : null;
