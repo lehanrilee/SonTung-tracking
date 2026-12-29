@@ -16,6 +16,7 @@ from .spotify import _http
 
 TOTALS_URL = "https://kworb.net/spotify/country/vn_daily_totals.html"
 TRACK_URL = "https://kworb.net/spotify/track/%s.html"
+CHART_URL = "https://kworb.net/spotify/country/vn_daily.html"
 
 
 class KworbError(Exception):
@@ -53,6 +54,42 @@ def parse_totals(page: str) -> Tuple[Optional[str], List[Dict]]:
     if not rows:
         raise KworbError("Bảng xếp hạng trên kworb trống")
     return ("%s-%s-%s" % m.groups() if m else None), rows
+
+
+def parse_chart(page: str, artist_id: str) -> Dict:
+    """An artist's songs (own and featured) on the latest Vietnam Top 200: {"date": "YYYY-MM-DD", "size": rows on
+    the chart, "songs": [...]}. Columns are found by their names, so a new column does not shift the numbers."""
+    day = re.search(r"Spotify Daily Chart\s*-\s*Vietnam\s*-\s*(\d{4})/(\d\d)/(\d\d)", page)
+    head = re.search(r"<thead>(.*?)</thead>", page, re.S)
+    body = re.search(r"<tbody>(.*?)</tbody>", page, re.S)
+    if not (day and head and body):
+        raise KworbError("BXH Spotify Việt Nam trên kworb đã đổi cấu trúc")
+    names = [_text(h) for h in re.findall(r"<th[^>]*>(.*?)</th>", head.group(1), re.S)]
+    try:
+        col = {k: names.index(k) for k in ("Pos", "P+", "Artist and Title", "Days", "Pk", "Streams")}
+    except ValueError:
+        raise KworbError("BXH Spotify Việt Nam trên kworb đã đổi cột")
+    size, songs = 0, []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", body.group(1), re.S):
+        cells = re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
+        if len(cells) != len(names):
+            continue
+        name = cells[col["Artist and Title"]]
+        track = re.search(r'href="[^"]*track/(\w+)\.html">(.*?)</a>', name, re.S)
+        if not track or not _num(cells[col["Pos"]]):
+            continue
+        size += 1
+        if artist_id in re.findall(r'href="[^"]*artist/(\w+)\.html"', name):
+            songs.append({"track_id": track.group(1), "title": _text(track.group(2)), "pos": _num(cells[col["Pos"]]),
+                          "change": _text(cells[col["P+"]]), "days": _num(cells[col["Days"]]),
+                          "peak_pos": _num(cells[col["Pk"]]), "streams": _num(cells[col["Streams"]])})
+    if size < 100:  # a half-loaded page must not look like "he dropped off the chart"
+        raise KworbError("BXH Spotify Việt Nam trên kworb thiếu bài")
+    return {"date": "-".join(day.groups()), "size": size, "songs": songs}
+
+
+def fetch_chart(artist_id: str) -> Dict:
+    return parse_chart(_get(CHART_URL), artist_id)
 
 
 def parse_track_daily(page: str, country: str = "VN") -> List[Tuple[str, int]]:

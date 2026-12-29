@@ -103,6 +103,13 @@ jobs:
           tree=$(printf '100644 blob %s\ttracker.db.enc\n' "$blob" | git mktree)
           commit=$(git commit-tree "$tree" -m "Dữ liệu lúc $(date '+%H:%M %d/%m/%Y')")
           git push --force origin "$commit:refs/heads/data"
+          echo "DATA_COMMIT=$commit" >> "$GITHUB_ENV"
+
+      # The data branch only ever holds the latest copy: once a day the same (encrypted) copy also gets a branch of
+      # its own, backup/YYYY-MM-DD. Restoring one: see README, "Sao lưu dữ liệu".
+      - name: Sao lưu dữ liệu mỗi ngày (nhánh backup/…)
+        continue-on-error: true
+        run: bash scripts/backup-data.sh "$DATA_COMMIT"
 
       - name: Đăng website (nhánh gh-pages)
         run: bash scripts/push-site.sh site

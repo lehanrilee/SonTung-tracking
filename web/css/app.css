@@ -719,6 +719,7 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .so-table td { font-size: 14px; }
 .so-table th { letter-spacing: .05em; }
 .so-sub { font-size: 12px; }
+.so-old { font-size: 12px; font-weight: 700; color: #ffb020; }
 /* metrics not counted yet: "N/A" in the boxes and tables; notes and sources underneath in small grey text */
 .ns-notes { margin-top: 10px; font-size: 12px; line-height: 1.6; color: var(--faint); }
 .ns-notes ul { list-style: none; margin: 0; padding: 0; }
