@@ -3291,21 +3291,22 @@ function afterMilestones() {
 }
 
 /* ------------------------------------------------ pictures to post (private view) */
-// Drawn on a canvas in the browser, from the photos already on the website. face: its middle and height, as shares of
-// the photo; from: where the usable part starts (left of it the SUPERCAR cover has lettering); dark: a black
-// background, so it may be narrower than the picture; cut: background removed.
+// Drawn on a canvas in the browser, from the photos already on the website or one from the device (never sent anywhere).
+// face: the middle of Sơn Tùng (between head and shoulders) and the height of the face, as shares of the photo; from:
+// where the usable part starts (left of it the SUPERCAR cover has lettering); dark: a black background, so it may be
+// narrower than the picture; cut: background removed, mid: the middle of the figure.
 const PIC_PHOTOS = [
-  { id: "newsong-wait.jpg", face: [.53, .21, .22], dark: true },
-  { id: "photo-rain.jpg", face: [.755, .25, .16] },
-  { id: "newsong-end.jpg", face: [.49, .4, .3] },
-  { id: "cover-supercar.jpg", face: [.535, .32, .34], from: .43 },
-  { id: "Tung3.webp", cut: true },
-  { id: "tung-cutout-1.png", cut: true },
-  { id: "tung-cutout-2.png", cut: true },
-  { id: "photo-social.jpg", face: [.57, .4, .46] },
-  { id: "photo-cardigan.jpg", face: [.56, .43, .32] },
-  { id: "photo-cap.jpg", face: [.58, .43, .5] },
-  { id: "photo-night.jpg", face: [.73, .36, .34] },
+  { id: "newsong-wait.jpg", face: [.505, .21, .22], dark: true },
+  { id: "photo-rain.jpg", face: [.757, .25, .16] },
+  { id: "newsong-end.jpg", face: [.485, .4, .3] },
+  { id: "cover-supercar.jpg", face: [.515, .32, .34], from: .43 },
+  { id: "Tung3.webp", cut: true, mid: .512 },
+  { id: "tung-cutout-1.png", cut: true, mid: .52 },
+  { id: "tung-cutout-2.png", cut: true, mid: .505 },
+  { id: "photo-social.jpg", face: [.555, .4, .46] },
+  { id: "photo-cardigan.jpg", face: [.54, .43, .32] },
+  { id: "photo-cap.jpg", face: [.45, .43, .5] },
+  { id: "photo-night.jpg", face: [.745, .36, .34], dark: true },
   { id: "photo-track.jpg", face: [.48, .2, .14] },
 ];
 // tall: apps cover the top and the bottom of a Story / TikTok, so the text ends well above the edge.
@@ -3349,12 +3350,13 @@ function picLines(text, width) {
   for (let i = 2; i <= words.length - 2; i++) splits.push([words.slice(0, i).join(" "), words.slice(i).join(" ")]);
   return splits.sort((a, b) => Math.max(...a.map(width)) - Math.max(...b.map(width)))[0];
 }
-async function drawPicture(it, sizeKey, photoId) {
+// The text on a transparent layer, and where it starts: made once, the photo under it can then follow a finger.
+async function picTextLayer(it, sizeKey) {
   const z = PIC_SIZES[sizeKey], { w: W, h: H, k } = z, mid = W / 2, tx = picTexts(it);
   const head = (px) => `400 ${px}px "ST Heading", "Be Vietnam Pro", sans-serif`, sub = (px) => `400 ${px}px "ST Sub", "Be Vietnam Pro", sans-serif`;
   const body = (px, weight = 500) => `${weight} ${px}px "Be Vietnam Pro", system-ui, sans-serif`;
   const every = Object.values(tx).flat().join(" ") + it.name + "0123456789.,+%";
-  const [img] = await Promise.all([picImage(photoId), ...[head(60), sub(40), body(40), body(40, 600), body(40, 900)].map((f) => document.fonts.load(f, every).catch(() => null))]);
+  await Promise.all([head(60), sub(40), body(40), body(40, 600), body(40, 900)].map((f) => document.fonts.load(f, every).catch(() => null)));
   const cv = Object.assign(document.createElement("canvas"), { width: W, height: H }), g = cv.getContext("2d");
   const width = (t, f) => { g.font = f; return g.measureText(t).width; };
   const fit = (t, font, max, room) => Math.min(max, Math.floor((max * room) / width(t, font(max))));
@@ -3424,38 +3426,47 @@ async function drawPicture(it, sizeKey, photoId) {
   });
   line(tx.foot, body(21 * k), "#a1a1aa", 34 * k);
   const top = z.end - blocks.reduce((s, b) => s + b[0], 0);
-
-  // The photo, then a fade to black behind the text.
-  const photo = PIC_PHOTOS.find((p) => p.id === photoId), iw = img.naturalWidth, ih = img.naturalHeight;
+  g.textAlign = "center";
+  let y = top;
+  blocks.forEach(([h, draw]) => { if (draw) draw(y); y += h; });
+  return { cv, top };
+}
+// Where the photo goes before anyone moves it: {x, y, w, h} of its usable part.
+function picPlace(photo, img, sizeKey, top) {
+  const { w: W, k, faceY, facePx } = PIC_SIZES[sizeKey], mid = W / 2, iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  if (photo.cut) {
+    const bottom = top + 150 * k, room = bottom - (sizeKey === "tall" ? 170 : 24), s = Math.min(room / ih, 980 / iw);
+    return { sx: 0, x: mid - iw * s * photo.mid, y: bottom - ih * s, w: iw * s, h: ih * s };
+  }
+  const [fx, fy, fh] = photo.face, sx = (photo.from || 0) * iw, need = top + 170 * k;
+  const wide = photo.dark || photo.from ? 0 : mid / (Math.min(fx, 1 - fx) * iw); // wide enough to fill both sides with him in the middle
+  const s = Math.max(wide, need / ih, fh ? facePx / (fh * ih) : 0);
+  return { sx, x: mid - fx * iw * s + sx * s, y: Math.min(0, Math.max(faceY - fy * ih * s, need - ih * s)), w: (iw - sx) * s, h: ih * s };
+}
+const picMoved = (b, v) => { const w = b.w * v.z, h = b.h * v.z; return { ...b, x: b.x + b.w / 2 + v.x - w / 2, y: b.y + b.h / 2 + v.y - h / 2, w, h }; };
+function paintPicture(cv, layer, photo, img, sizeKey, view) {
+  const { w: W, h: H, k } = PIC_SIZES[sizeKey], mid = W / 2, top = layer.top, g = cv.getContext("2d");
+  const p = picMoved(picPlace(photo, img, sizeKey, top), view), iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   g.fillStyle = "#050505";
   g.fillRect(0, 0, W, H);
   g.imageSmoothingQuality = "high";
   const glow = (x, y, r, c) => { const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, c); rg.addColorStop(1, "rgba(229,9,20,0)"); g.fillStyle = rg; g.fillRect(0, 0, W, H); };
-  let bottom;
-  if (photo.cut) {
-    bottom = top + 150 * k;
-    const room = bottom - (sizeKey === "tall" ? 170 : 24), s = Math.min(room / ih, 980 / iw);
-    glow(mid, bottom - room * .45, room * .75, "rgba(229,9,20,.62)");
-    g.drawImage(img, mid - (iw * s) / 2, bottom - ih * s, iw * s, ih * s);
-  } else {
-    const [fx, fy, fh] = photo.face, from = (photo.from || 0) * iw, usable = iw - from;
-    const s = Math.max(photo.dark ? 0 : W / usable, (top + 170 * k) / ih, z.facePx / (fh * ih));
-    let x = mid - fx * iw * s, y = z.faceY - fy * ih * s;
-    if (!photo.dark || iw * s >= W) x = photo.from ? Math.max(x, W - iw * s) : Math.min(0, Math.max(x, W - iw * s));
-    y = Math.min(0, Math.max(y, top + 170 * k - ih * s));
-    const x0 = x + from * s;
-    g.drawImage(img, from, 0, usable, ih, x0, y, usable * s, ih * s);
-    const side = (edge, to) => { // the photo stops inside the picture: let that edge melt into the black
-      const lg = g.createLinearGradient(edge, 0, to, 0);
+  if (photo.cut) glow(p.x + p.w * photo.mid, p.y + p.h * .55, p.h * .75, "rgba(229,9,20,.62)");
+  g.drawImage(img, p.sx, 0, iw - p.sx, ih, p.x, p.y, p.w, p.h);
+  if (!photo.cut) {
+    const melt = (x0, y0, x1, y1) => { // the photo stops inside the picture: let that edge melt into the black
+      const lg = g.createLinearGradient(x0, y0, x1, y1);
       lg.addColorStop(0, "#050505"); lg.addColorStop(1, "rgba(5,5,5,0)");
       g.fillStyle = lg;
-      g.fillRect(Math.min(edge, to) - 1, 0, Math.abs(to - edge) + 2, H);
+      if (y0 === y1) g.fillRect(Math.min(x0, x1) - 1, 0, Math.abs(x1 - x0) + 2, H);
+      else g.fillRect(0, y0 - 1, W, y1 - y0 + 2);
     };
-    if (x0 > 0) side(x0, x0 + 170);
-    if (x0 + usable * s < W) side(x0 + usable * s, x0 + usable * s - 170);
-    bottom = Math.min(H, y + ih * s);
+    const soft = Math.min(170, p.w / 4);
+    if (p.x > 0) melt(p.x, 0, p.x + soft, 0);
+    if (p.x + p.w < W) melt(p.x + p.w, 0, p.x + p.w - soft, 0);
+    if (p.y > 0) melt(0, p.y, 0, p.y + soft);
   }
-  const fadeEnd = Math.min(bottom - 4, top + 170 * k), fadeTop = top - 250 * k;
+  const fadeEnd = Math.min(p.y + p.h - 4, top + 170 * k), fadeTop = Math.min(top - 250 * k, fadeEnd - 200);
   const fade = g.createLinearGradient(0, fadeTop, 0, fadeEnd);
   [[0, 0], [.3, .32], [.58, .76], [.8, .93], [1, 1]].forEach(([p, a]) => fade.addColorStop(p, `rgba(5,5,5,${a})`));
   g.fillStyle = fade;
@@ -3463,23 +3474,49 @@ async function drawPicture(it, sizeKey, photoId) {
   g.fillStyle = "#050505";
   g.fillRect(0, fadeEnd - 1, W, H - fadeEnd + 1);
   glow(mid, H + 160, H * .42, "rgba(229,9,20,.34)");
-
-  g.textAlign = "center";
-  let y = top;
-  blocks.forEach(([h, draw]) => { if (draw) draw(y); y += h; });
-  return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error("Không tạo được ảnh"))), "image/png"));
+  g.drawImage(layer.cv, 0, 0);
 }
-const PIC = { size: "tall", photo: null, url: null, blob: null, seq: 0 };
+// own: the photo picked on this device; it lives in this page's memory only and is gone when the page closes.
+const PIC = { size: "tall", photo: null, own: null, views: {}, url: null, blob: null, seq: 0 };
+async function picOwnPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    // Phone photos are far larger than the picture: a smaller copy keeps dragging smooth.
+    const s = Math.min(1, 2600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = Object.assign(document.createElement("canvas"), { width: Math.round(img.naturalWidth * s), height: Math.round(img.naturalHeight * s) });
+    const g = cv.getContext("2d");
+    g.imageSmoothingQuality = "high";
+    g.fillStyle = "#050505"; // under a transparent PNG
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.drawImage(img, 0, 0, cv.width, cv.height);
+    const t = 116 / Math.min(cv.width, cv.height), th = Object.assign(document.createElement("canvas"), { width: cv.width * t, height: cv.height * t });
+    th.getContext("2d").drawImage(cv, 0, 0, th.width, th.height);
+    return { id: "own", face: [.5, .38, 0], img: cv, thumb: th.toDataURL("image/jpeg", .8) };
+  } finally { URL.revokeObjectURL(url); }
+}
 function openShare(it) {
   const songPhoto = /supercar/i.test(it.name) ? "cover-supercar.jpg" : null;
   PIC.photo = songPhoto || PIC_PHOTOS[it.artist ? 0 : [...it.key].reduce((s, c) => s + c.charCodeAt(0), 0) % 3].id;
+  PIC.views = {};
   openModal(`<div class="pic">
     <h2 class="h2">Tạo ảnh <span class="hl">để đăng.</span></h2>
     <div class="pic-grid">
-      <div class="pic-view" id="picView"><img id="picImg" alt="Ảnh xem trước" hidden><span class="muted" id="picWait">Đang vẽ ảnh…</span></div>
+      <div class="pic-left">
+        <div class="pic-view" id="picView"><canvas id="picCanvas" role="img" aria-label="Ảnh xem trước"></canvas><span class="muted" id="picWait">Đang vẽ ảnh…</span></div>
+        <div class="pic-tools"><button type="button" class="btn ghost sm" id="picMove" aria-pressed="false">Chỉnh hình</button>
+          <label>Thu phóng <input type="range" id="picZoom" min="-100" max="200" value="0"></label>
+          <button type="button" class="btn ghost sm" id="picReset">Đặt lại</button></div>
+        <p class="faint pic-hint" id="picHint"></p>
+      </div>
       <div class="pic-side">
         <div class="field"><label>Khổ ảnh</label><div class="seg" id="picSize">${Object.entries(PIC_SIZES).map(([k, z]) => `<button type="button" data-v="${k}">${z.label}</button>`).join("")}</div></div>
-        <div class="field"><label>Hình nền</label><div class="pic-photos" id="picPhotos">${PIC_PHOTOS.map((p, i) => `<button type="button" data-v="${p.id}" class="${p.cut ? "cut" : ""}" aria-label="Hình nền ${i + 1}"><img src="assets/${p.id}" alt="" loading="lazy" ${p.face ? `style="object-position:${p.face[0] * 100}% ${p.face[1] * 100}%"` : ""}></button>`).join("")}</div></div>
+        <div class="field"><label>Hình nền</label>
+          <div class="pic-own"><button type="button" class="btn ghost mine" id="picMine" aria-label="Ảnh của bạn" hidden><img alt=""></button><button type="button" class="btn ghost" id="picPick">Dùng ảnh trong máy</button><input type="file" id="picFile" accept="image/*" hidden></div>
+          <p class="faint pic-hint">Ảnh chỉ mở trên máy bạn, không gửi đi và không lưu&nbsp;lại.</p>
+          <div class="pic-photos" id="picPhotos">${PIC_PHOTOS.map((p, i) => `<button type="button" data-v="${p.id}" class="${p.cut ? "cut" : ""}" aria-label="Hình nền ${i + 1}"><img src="assets/${p.id}" alt="" loading="lazy" ${p.face ? `style="object-position:${p.face[0] * 100}% ${p.face[1] * 100}%"` : ""}></button>`).join("")}</div></div>
         <div class="row pic-do"><button type="button" class="btn" id="picSave" disabled>Tải ảnh</button><button type="button" class="btn ghost" id="picSend" hidden>Chia sẻ</button></div>
         <div class="field"><label for="picCaption">Caption (sửa được)</label><textarea class="input" id="picCaption" rows="9">${esc(picCaption(it))}</textarea></div>
         <button type="button" class="btn ghost" id="picCopy">Sao chép caption</button>
@@ -3487,30 +3524,124 @@ function openShare(it) {
       </div>
     </div></div>`);
   const file = () => `${slugify(it.name)}-${it.type === "soon" ? "sap-cham-" : it.type === "done" ? "da-cham-" : ""}${it.goal || slugify(it.label)}-${PIC_SIZES[PIC.size].file}.png`;
-  const draw = async () => {
-    const seq = ++PIC.seq;
-    PIC.blob = null;
-    $$("#picSize button").forEach((b) => b.classList.toggle("on", b.dataset.v === PIC.size));
-    $$("#picPhotos button").forEach((b) => b.classList.toggle("on", b.dataset.v === PIC.photo));
-    $("#picView").className = `pic-view ${PIC.size}`;
-    $("#picSave").disabled = $("#picSend").disabled = true;
-    try {
-      const blob = await drawPicture(it, PIC.size, PIC.photo);
-      if (seq !== PIC.seq || !$("#picImg")) return;
+  const cv = $("#picCanvas"), zoom = $("#picZoom"), layers = {}, touch = matchMedia("(pointer: coarse)").matches;
+  const view = () => (PIC.views[`${PIC.photo}:${PIC.size}`] ||= { x: 0, y: 0, z: 1 });
+  let now = null, frame = 0, moving = false; // now: what is on the canvas {layer, photo, img}
+  const paint = () => {
+    frame = 0;
+    if (!now) return;
+    paintPicture(cv, now.layer, now.photo, now.img, PIC.size, view());
+    zoom.value = Math.round(Math.log2(view().z) * 100);
+  };
+  // The file is made once the picture has been still for a moment.
+  const makeFile = debounce(() => {
+    const seq = PIC.seq;
+    if (!cv.isConnected || !now) return;
+    if (frame) { cancelAnimationFrame(frame); paint(); }
+    cv.toBlob((blob) => {
+      if (seq !== PIC.seq || !cv.isConnected || !blob) return;
       if (PIC.url) URL.revokeObjectURL(PIC.url);
       PIC.blob = blob;
-      PIC.url = $("#picImg").src = URL.createObjectURL(blob);
-      $("#picImg").hidden = false;
-      $("#picWait").hidden = true;
+      PIC.url = URL.createObjectURL(blob);
       $("#picSave").disabled = $("#picSend").disabled = false;
-      const f = new File([blob], file(), { type: "image/png" });
-      $("#picSend").hidden = !(navigator.canShare && navigator.canShare({ files: [f] }));
+      $("#picSend").hidden = !(navigator.canShare && navigator.canShare({ files: [new File([blob], file(), { type: "image/png" })] }));
+    }, "image/png");
+  }, 250);
+  const changed = () => {
+    PIC.seq++;
+    $("#picSave").disabled = $("#picSend").disabled = true;
+    frame ||= requestAnimationFrame(paint);
+    makeFile();
+  };
+  // Move by (dx, dy) and zoom by r around the point (fx, fy), all in picture pixels; part of the photo always stays in view.
+  const adjust = (dx, dy, r = 1, fx = null, fy = null) => {
+    if (!now) return;
+    const v = view(), { w: W } = PIC_SIZES[PIC.size], base = picPlace(now.photo, now.img, PIC.size, now.layer.top);
+    const cx = base.x + base.w / 2, cy = base.y + base.h / 2, z = Math.min(4, Math.max(.5, v.z * r)), q = z / v.z;
+    if (fx == null) { fx = W / 2; fy = PIC_SIZES[PIC.size].faceY; }
+    v.x = fx + (cx + v.x - fx) * q + dx - cx;
+    v.y = fy + (cy + v.y - fy) * q + dy - cy;
+    v.z = z;
+    const p = picMoved(base, v), keep = 220;
+    v.x += Math.max(0, keep - (p.x + p.w)) - Math.max(0, p.x - (W - keep));
+    v.y += Math.max(0, keep - (p.y + p.h)) - Math.max(0, p.y - (now.layer.top - keep));
+    changed();
+  };
+  const setMoving = (on) => {
+    moving = on;
+    $("#picView").classList.toggle("moving", on);
+    $("#picMove").textContent = on ? "Xong" : "Chỉnh hình";
+    $("#picMove").setAttribute("aria-pressed", String(on));
+    $("#picHint").textContent = !touch ? "Kéo hình để di chuyển, dùng thanh trượt để thu phóng." : on ? "Kéo để di chuyển, chụm hai ngón để thu phóng." : "Bấm Chỉnh hình để kéo và thu phóng bằng tay.";
+  };
+  const draw = async () => {
+    const seq = ++PIC.seq;
+    now = null;
+    $$("#picSize button").forEach((b) => b.classList.toggle("on", b.dataset.v === PIC.size));
+    $$("#picPhotos button").forEach((b) => b.classList.toggle("on", b.dataset.v === PIC.photo));
+    $("#picMine").hidden = !PIC.own;
+    $("#picMine").classList.toggle("on", PIC.photo === "own");
+    if (PIC.own) $("#picMine img").src = PIC.own.thumb;
+    $("#picPick").textContent = PIC.own ? "Đổi ảnh khác" : "Dùng ảnh trong máy";
+    $("#picView").classList.toggle("square", PIC.size === "square");
+    $("#picSave").disabled = $("#picSend").disabled = true;
+    try {
+      const photo = PIC.photo === "own" ? PIC.own : PIC_PHOTOS.find((p) => p.id === PIC.photo);
+      const [img, layer] = await Promise.all([photo.img || picImage(photo.id), (layers[PIC.size] ||= picTextLayer(it, PIC.size))]);
+      if (seq !== PIC.seq || !cv.isConnected) return;
+      cv.width = PIC_SIZES[PIC.size].w;
+      cv.height = PIC_SIZES[PIC.size].h;
+      now = { photo, img, layer };
+      paint();
+      $("#picWait").hidden = true;
+      makeFile();
     } catch (e) {
       if (seq === PIC.seq) toast({ title: "Chưa vẽ được ảnh", body: "Kiểm tra mạng rồi chọn lại hình nền.", level: "warning" });
     }
   };
+  // One finger (or the mouse) moves, two fingers move and zoom. On a touch screen only after "Chỉnh hình", so that
+  // scrolling past the picture never moves it by accident.
+  const fingers = new Map();
+  const at = (e) => { const b = cv.getBoundingClientRect(), k = cv.width / b.width; return [(e.clientX - b.left) * k, (e.clientY - b.top) * k]; };
+  const grip = () => { const p = [...fingers.values()], n = p.length; return { n, x: p.reduce((s, a) => s + a[0], 0) / n, y: p.reduce((s, a) => s + a[1], 0) / n, d: n > 1 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0 }; };
+  cv.onpointerdown = (e) => {
+    if ((e.pointerType === "touch" && !moving) || e.button || fingers.size > 1) return;
+    e.preventDefault();
+    cv.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, at(e));
+  };
+  cv.onpointermove = (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    const a = grip();
+    fingers.set(e.pointerId, at(e));
+    const b = grip();
+    adjust(b.x - a.x, b.y - a.y, a.d > 20 && b.d > 20 ? b.d / a.d : 1, a.x, a.y);
+  };
+  cv.onpointerup = cv.onpointercancel = cv.onlostpointercapture = (e) => fingers.delete(e.pointerId);
+  cv.addEventListener("wheel", (e) => { // trackpad pinch, or Ctrl + wheel; a plain wheel still scrolls
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    adjust(0, 0, Math.exp(-e.deltaY / 200), ...at(e));
+  }, { passive: false });
+  zoom.oninput = () => adjust(0, 0, 2 ** (zoom.value / 100) / view().z);
+  $("#picReset").onclick = () => { delete PIC.views[`${PIC.photo}:${PIC.size}`]; if (now) changed(); };
+  $("#picMove").onclick = () => setMoving(!moving);
   $$("#picSize button").forEach((b) => (b.onclick = () => { PIC.size = b.dataset.v; draw(); }));
   $$("#picPhotos button").forEach((b) => (b.onclick = () => { PIC.photo = b.dataset.v; draw(); }));
+  $("#picMine").onclick = () => { PIC.photo = "own"; draw(); };
+  $("#picPick").onclick = () => $("#picFile").click();
+  $("#picFile").onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = ""; // the same photo can be picked again
+    if (!f) return;
+    try { PIC.own = await picOwnPhoto(f); }
+    catch (err) { return toast({ title: "Không mở được ảnh này", body: "Bạn thử ảnh JPG hoặc PNG nhé.", level: "warning" }); }
+    if (!cv.isConnected) return;
+    PIC.photo = "own";
+    Object.keys(PIC.views).filter((k) => k.startsWith("own:")).forEach((k) => delete PIC.views[k]);
+    setMoving(touch);
+    draw();
+  };
   $("#picSave").onclick = () => {
     const a = Object.assign(document.createElement("a"), { href: PIC.url, download: file() });
     document.body.appendChild(a);
@@ -3523,6 +3654,7 @@ function openShare(it) {
     try { await navigator.clipboard.writeText(box.value); } catch (e) { box.select(); document.execCommand("copy"); }
     toast({ title: "Đã sao chép caption", level: "success" });
   };
+  setMoving(false);
   draw();
 }
 
