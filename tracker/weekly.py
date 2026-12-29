@@ -1,6 +1,8 @@
 """The weekly bulletin (private view, tab "Bản tin tuần"): what grew from one Monday 08:00 (Vietnam) to the next.
 
-Written once, by the first update after Monday 08:00, and then kept as it was sent (setting ``weekly_reports``).
+Written by the first update after Monday 08:00, so it is ready before 9, and then kept as it was sent (setting
+``weekly_reports``). Only its Spotify part is completed once when Spotify's count comes later that morning, whole or in
+part, with a second notification.
 Every number is a reading the tracker already has; only the covers of the songs and MVs it names are downloaded, once
 each, because the PDF drawn in the browser may only use pictures the website serves itself. A start or end that falls in
 a hole of the history is worked out between the readings around it and marked ``est`` (the page and the text show ≈).
@@ -19,7 +21,8 @@ from .analytics import interpolate
 VN = timezone(timedelta(hours=7))
 HOUR, DAY, WEEK = 3600, 86400, 7 * 86400
 OPEN = 8 * HOUR              # Monday 08:00: the week's numbers are taken here
-SPOTIFY_WAIT = 11 * HOUR     # Spotify's daily count is late: the bulletin waits for it until 11:00
+SPOTIFY_LAST = 13 * HOUR     # a count that comes later on Monday, until 13:00, still belongs to the week that ended
+SETTLE = 15 * 60             # the songs and the monthly listeners follow the total within minutes
 FRESH = 12 * HOUR            # an older reading does not stand for the number at that moment …
 FRESH_SLOW = 48 * HOUR       # … except for counts that change about once a day, or hardly at all (X)
 KEEP_REPORTS, SHOWN_REPORTS = 53, 12
@@ -85,11 +88,11 @@ def growth(pts: Sequence, t0: int, t1: int, fresh: int = FRESH) -> Optional[Dict
 
 
 def spotify_cut(total: Sequence, start: int) -> Tuple[int, bool]:
-    """(when to read Spotify's counts on the Monday starting at ``start``, whether that day's count was in)."""
-    news = [t for t, _, kind in total if kind == "change" and start <= t <= start + SPOTIFY_WAIT]
-    if not news:
-        return start + OPEN, False
-    return (start + OPEN if news[0] <= start + OPEN else news[0] + 15 * 60), True
+    """(when to read Spotify's counts on the Monday starting at ``start``, whether that day's count was in).
+
+    The same Monday ends one week and starts the next, so both read it here: nothing is lost or counted twice."""
+    news = [t for t, _, kind in total if kind == "change" and start <= t <= start + SPOTIFY_LAST]
+    return (start + OPEN if not news or news[-1] <= start + OPEN else news[-1] + SETTLE), bool(news)
 
 
 def daily(total: Sequence, start: int, gain: int) -> Optional[List[int]]:
@@ -219,22 +222,55 @@ def covers(db, reports: List[Dict]) -> None:
 
 
 # ------------------------------------------------------------------- report
-def build(db, main_id: str, channel: Optional[str], start: int, ts: int) -> Optional[Dict]:
-    """The bulletin of the week that ended on the Monday starting at ``start``."""
+def _spotify(db, main_id: str, tracks: Dict[str, Dict], start: int, ts: int) -> Optional[Dict]:
+    """The part of a bulletin that comes from Spotify, as known at ``ts``."""
     total = db.points("a:" + main_id, "total")
-    t1, t0 = start + OPEN, start + OPEN - WEEK
     (s1, in1), (s0, in0) = spotify_cut(total, start), spotify_cut(total, start - WEEK)
-    spotify = {m: growth(pts, s0, s1, FRESH_SLOW) for m, pts in (("total", total), ("ml", db.points("a:" + main_id, "ml")),
-                                                               ("followers", db.points("a:" + main_id, "followers")))}
+    spotify = {"total": growth(total, s0, s1, FRESH_SLOW), "ml": growth(db.points("a:" + main_id, "ml"), s0, s1, FRESH_SLOW),
+               # Followers change around noon: always read at 08:00, or a late count could bring an eighth day.
+               "followers": growth(db.points("a:" + main_id, "followers"), start + OPEN - WEEK, start + OPEN, FRESH_SLOW)}
     if not spotify["total"]:
         return None
-    artist, tracks = db.artist(main_id), {t["id"]: t for t in db.tracks_of(main_id)}
     plays = db.points_many(["t:" + t for t in tracks], "plays")
     songs = []
     for tid, t in tracks.items():
         g = growth(plays["t:" + tid], s0, s1, FRESH_SLOW)
         if g and g["gain"] > 0 and not g.get("est"):
             songs.append(dict(g, id=tid, name=t["name"], cover=t["cover"]))
+    return {"spotify": spotify, "days": daily(total, start, spotify["total"]["gain"]),
+            "spotify_missing": [d for d, ok in (("start", in0), ("end", in1)) if not ok],
+            "spotify_cut": s1, "spotify_read": ts, "songs": sorted(songs, key=lambda s: -s["gain"])[:TOP],
+            "chart": _chart(db, tracks, datetime.fromtimestamp(start, VN).date() - timedelta(days=1))}
+
+
+def _complete(db, notifier, main_id: str, start: int, ts: int, r: Dict) -> bool:
+    """Spotify's count came, or went on, after the bulletin was written: redo its Spotify part, leave the rest as it is.
+    Returns whether the bulletin changed."""
+    cut, _ = spotify_cut(db.points("a:" + main_id, "total"), start)
+    if r.get("spotify_cut") == cut and r.get("spotify_read", 0) >= min(cut, ts):
+        return False
+    new = _spotify(db, main_id, {t["id"]: t for t in db.tracks_of(main_id)}, start, ts)
+    if not new:
+        return False
+    was, now = r["spotify"]["total"], new["spotify"]["total"]
+    r.update(new)
+    if was["value"] != now["value"]:
+        r["completed_at"] = ts
+        notifier.alert("weekly", "info", "📰 Bản tin tuần %s đã bổ sung số Spotify" % week_name(r),
+                       "Stream Spotify: %s (bản đầu: %s)\nCác số khác giữ nguyên. Nếu đã lưu PDF, bạn tạo lại nhé: %s"
+                       % (_s(now["gain"]), _s(was["gain"]), PAGE), dedupe="weekly-full:" + r["id"])
+    r["notes"] = notes(r)
+    r["text"] = text(r)
+    return True
+
+
+def build(db, main_id: str, channel: Optional[str], start: int, ts: int) -> Optional[Dict]:
+    """The bulletin of the week that ended on the Monday starting at ``start``."""
+    t1, t0 = start + OPEN, start + OPEN - WEEK
+    artist, tracks = db.artist(main_id), {t["id"]: t for t in db.tracks_of(main_id)}
+    spotify = _spotify(db, main_id, tracks, start, ts)
+    if not spotify:
+        return None
     videos = {v["id"]: v for v in db.yt_videos(music_only=True) if v["active"]}
     views = db.points_many(["y:" + v for v in videos], "views")
     mvs = []
@@ -257,14 +293,10 @@ def build(db, main_id: str, channel: Optional[str], start: int, ts: int) -> Opti
             reached.append({"ts": a["ts"], "title": a["title"]})
     first = datetime.fromtimestamp(start - WEEK, VN).date()
     report = {"id": first.isoformat(), "from": first.isoformat(), "to": (first + timedelta(days=6)).isoformat(),
-              "t0": t0, "t1": t1, "made_at": ts, "name": artist["name"], "spotify": spotify,
-              "days": daily(total, start, spotify["total"]["gain"]),
-              "spotify_missing": [d for d, ok in (("start", in0), ("end", in1)) if not ok],
-              "songs": sorted(songs, key=lambda s: -s["gain"])[:TOP],
-              "chart": _chart(db, tracks, first + timedelta(days=6)),
+              "t0": t0, "t1": t1, "made_at": ts, "name": artist["name"],
               "youtube": growth(db.points("yc:%s" % channel, "views"), t0, t1),
               "mvs": sorted(mvs, key=lambda s: -s["gain"])[:TOP], "subs": subs, "followers": followers,
-              "tiktok": _tiktok(db, t0, t1), "milestones": reached}
+              "tiktok": _tiktok(db, t0, t1), "milestones": reached, **spotify}
     report["notes"] = notes(report)
     report["text"] = text(report)
     return report
@@ -297,7 +329,7 @@ def notes(r: Dict) -> List[str]:
     """What is missing or worked out this week, in plain words."""
     out = []
     if "end" in r["spotify_missing"]:
-        out.append("Spotify chưa cập nhật số vào sáng thứ Hai cuối tuần này, nên phần stream có thể thiếu một ngày.")
+        out.append("Spotify chưa cập nhật số của Chủ nhật, nên phần stream có thể thiếu một ngày.")
     if "start" in r["spotify_missing"]:
         out.append("Spotify không cập nhật số vào sáng thứ Hai đầu tuần này, nên phần stream có thể dư một ngày.")
     for f in r["followers"]:
@@ -382,6 +414,9 @@ def message(r: Dict) -> str:
     """The private notification: the main numbers, then where to read the rest."""
     sp, y = r["spotify"], r["youtube"]
     lines = ["Stream Spotify: %s" % _s(sp["total"]["gain"])]
+    if "end" in r["spotify_missing"]:
+        wait = r["made_at"] < r["t1"] - OPEN + SPOTIFY_LAST
+        lines[0] += " (chưa có số Chủ nhật%s)" % (", app sẽ bổ sung và báo lại khi Spotify cập nhật" if wait else "")
     if sp["ml"]:
         lines.append("Monthly listeners: %s" % _s(sp["ml"]["gain"]))
     if y:
@@ -394,7 +429,7 @@ def message(r: Dict) -> str:
 
 # ---------------------------------------------------------------------- run
 def run(db, notifier, main_id: str, channel: Optional[str], ts: int) -> Optional[Dict]:
-    """Every update: keep the week's clips; once the week is over, write its bulletin and tell the owner."""
+    """Every update: keep the week's clips; once the week is over, write its bulletin (or complete it) and tell the owner."""
     collect(db, ts)
     report = _write(db, notifier, main_id, channel, ts)
     reports = db.get_setting("weekly_reports", []) or []
@@ -411,9 +446,10 @@ def _write(db, notifier, main_id: str, channel: Optional[str], ts: int) -> Optio
     start = monday(ts - OPEN)  # the latest Monday 08:00 that has passed
     reports = db.get_setting("weekly_reports", []) or []
     key = datetime.fromtimestamp(start - WEEK, VN).date().isoformat()
-    if any(r["id"] == key for r in reports):
-        return None
-    if ts < start + SPOTIFY_WAIT and not spotify_cut(db.points("a:" + main_id, "total"), start)[1]:
+    done = next((r for r in reports if r["id"] == key), None)
+    if done:
+        if _complete(db, notifier, main_id, start, ts, done):
+            db.set_setting("weekly_reports", reports)
         return None
     report = build(db, main_id, channel, start, ts)
     if not report:

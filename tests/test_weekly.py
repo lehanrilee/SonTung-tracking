@@ -77,20 +77,51 @@ class WeeklyTest(unittest.TestCase):
         self.assertIn("Tuần 21/12 – 27/12/2026", r["text"])
         self.assertEqual([x["id"] for x in weekly.view(self.db)["reports"]], ["2026-12-21", "2026-12-14"])
 
-    def test_waits_for_a_late_spotify_update(self):
+    def test_ready_before_nine_then_completed_when_spotify_is_late(self):
         self.daily(MONDAY - DAY)  # nothing on Monday morning yet
         n = Notes()
-        self.db.set_setting("weekly_reports", [])
-        self.assertIsNone(weekly.run(self.db, n, ME, "UC", MONDAY + weekly.OPEN + 60))
-        self.db.record("a:" + ME, "total", 10_100, MONDAY + 9 * HOUR)
-        r = weekly.run(self.db, n, ME, "UC", MONDAY + 9 * HOUR + 60)
-        self.assertEqual((r["spotify"]["total"]["gain"], r["spotify_missing"]), (700, []))
-
-    def test_no_spotify_update_by_eleven_is_said(self):
-        self.daily(MONDAY - DAY)
-        r = weekly.run(self.db, Notes(), ME, "UC", MONDAY + weekly.SPOTIFY_WAIT)
-        self.assertEqual((r["spotify"]["total"]["gain"], r["spotify_missing"]), (600, ["end"]))
+        run = lambda t: weekly.run(self.db, n, ME, "UC", t)
+        r = run(MONDAY + weekly.OPEN + 60)
+        self.assertEqual((r["spotify"]["total"]["gain"], r["spotify_missing"], r["days"]), (600, ["end"], None))
         self.assertTrue(any("thiếu một ngày" in x for x in r["notes"]))
+        self.assertIn("chưa có số Chủ nhật", n.sent[0][2])
+        run(MONDAY + 9 * HOUR)
+        self.assertEqual((len(n.sent), self.db.get_setting("weekly_reports")), (1, [r]))  # still nothing: left alone
+        self.db.record("a:" + ME, "total", 10_100, MONDAY + 11 * HOUR)
+        self.db.record("t:" + SONG, "plays", 1_010, MONDAY + 11 * HOUR + 300)  # the song follows in the next update
+        run(MONDAY + 11 * HOUR + 60)
+        run(MONDAY + 11 * HOUR + 16 * 60)
+        full = self.db.get_setting("weekly_reports")[0]
+        self.assertEqual((full["spotify"]["total"]["gain"], full["spotify_missing"], full["days"]), (700, [], [100] * 7))
+        self.assertEqual((full["songs"][0]["gain"], full["completed_at"]), (70, MONDAY + 11 * HOUR + 60))
+        self.assertFalse(any("thiếu một ngày" in x for x in full["notes"]))
+        self.assertIn("+700", full["text"])
+        self.assertEqual((full["made_at"], full["youtube"], full["tiktok"]), (r["made_at"], r["youtube"], r["tiktok"]))
+        self.assertEqual([s[3] for s in n.sent], ["weekly:2026-12-21", "weekly-full:2026-12-21"])
+
+    def test_a_count_in_two_steps_ends_in_the_week_it_belongs_to(self):
+        self.daily()  # 10.000 on Monday 04:00 …
+        n = Notes()
+        run = lambda t: weekly.run(self.db, n, ME, "UC", t)
+        self.assertEqual(run(MONDAY + weekly.OPEN + 60)["spotify"]["total"]["gain"], 700)
+        self.db.record("a:" + ME, "total", 10_040, MONDAY + 10 * HOUR)  # … and the rest of Sunday at 10:00
+        run(MONDAY + 10 * HOUR + 60)
+        self.assertEqual(self.db.get_setting("weekly_reports")[0]["spotify"]["total"]["gain"], 740)
+        for d in range(1, 8):
+            self.db.record("a:" + ME, "total", 10_040 + 100 * d, MONDAY + d * DAY + 4 * HOUR)
+        r = run(MONDAY + WEEK + weekly.OPEN + 60)
+        self.assertEqual((r["spotify"]["total"]["gain"], r["spotify"]["total"]["prev"], r["days"]), (700, 740, [100] * 7))
+
+    def test_a_bulletin_from_before_this_rule_is_completed(self):
+        self.daily()
+        n = Notes()
+        r = weekly.run(self.db, n, ME, "UC", MONDAY + 9 * HOUR)
+        self.db.record("a:" + ME, "total", 10_040, MONDAY + 10 * HOUR)
+        self.db.set_setting("weekly_reports", [{k: v for k, v in r.items() if k not in ("spotify_cut", "spotify_read")}])
+        for t in (DAY, DAY + HOUR):
+            weekly.run(self.db, n, ME, "UC", MONDAY + t)
+        self.assertEqual(self.db.get_setting("weekly_reports")[0]["spotify"]["total"]["gain"], 740)
+        self.assertEqual(len(n.sent), 2)
 
     def test_growth_across_a_hole_is_an_estimate(self):
         t0, t1 = MONDAY + 8 * HOUR, MONDAY + 8 * HOUR + WEEK
