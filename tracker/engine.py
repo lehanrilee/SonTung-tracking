@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
 
-from . import kworb, mmv, posts, social, viberate
+from . import kworb, mmv, posts, recap, social, viberate
 from .analytics import ZONE_LABEL, ZONE_RANK, classify_gap, crossed_milestones
 from .catalog import build_catalog
 from .seeds import RIVAL_COLORS, VN_PEAK_DATES
@@ -899,6 +899,9 @@ class Engine:
         rel = release_ts(up)
         if only is None and rel is not None and now() > rel + NEW_SONG_DAYS * 86400:
             self._end_campaign(up, rel)
+            recap.keep(self.db, up, rel)
+        if only is None:
+            recap.settle(self.db, kworb.fetch_track_countries)
         if only is None and rel is not None and now() < rel - WATCH_LEAD:
             self._undo_early_release(up)
         if rel is None or not rel <= now() <= rel + NEW_SONG_DAYS * 86400:
@@ -928,6 +931,15 @@ class Engine:
                         new.update(best=new["pos"], best_at=new.get("at") or now())
                     else:
                         new.update(best=prev.get("best"), best_at=prev.get("best_at"))
+                if key == "yt_world":  # the most countries it trended in at the same time
+                    prev = (old.get("data") or {}) if old.get("ref") == ref else {}
+                    new["most"] = max(new.get("countries") or 0, prev.get("most") or prev.get("countries") or 0) or None
+                if key == "yt_trending":  # the best place so far in each country, for the recap (tracker/recap.py)
+                    prev = ((old.get("data") or {}) if old.get("ref") == ref else {}).get("best") or {}
+                    new["best"] = {k: dict(prev.get(k) or {}) for k in ("overall", "music")}
+                    for k, best in new["best"].items():
+                        for r in new[k]:
+                            best[r["code"]] = min(r["pos"], best.get(r["code"]) or r["pos"])
                 if key == "am_charts":
                     prev = old.get("data") if old.get("ref") == ref else None
                     new["countries"] = self._apple_best(new["countries"], prev)
