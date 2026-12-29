@@ -3312,7 +3312,7 @@ const PIC_PHOTOS = [
 // tall: apps cover the top and the bottom of a Story / TikTok, so the text ends well above the edge.
 // end: bottom of the numbers; foot: bottom of the site's name and the source; gap: extra room around the red box.
 const PIC_SIZES = {
-  tall: { w: 1080, h: 1920, label: "Dọc · Story, TikTok", faceY: 520, facePx: 380, end: 1600, foot: 1850, gap: 2.3, k: 1.22, file: "doc" },
+  tall: { w: 1080, h: 1920, label: "Dọc · Story, TikTok", faceY: 480, facePx: 350, end: 1545, foot: 1740, gap: 2.3, k: 1.22, file: "doc" },
   square: { w: 1080, h: 1080, label: "Vuông · Facebook, IG", faceY: 215, facePx: 215, end: 970, foot: 1044, gap: 1, k: .79, file: "vuong" },
 };
 const picImages = new Map();
