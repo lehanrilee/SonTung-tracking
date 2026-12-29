@@ -3310,9 +3310,10 @@ const PIC_PHOTOS = [
   { id: "photo-track.jpg", face: [.48, .2, .14] },
 ];
 // tall: apps cover the top and the bottom of a Story / TikTok, so the text ends well above the edge.
+// end: bottom of the numbers; foot: bottom of the site's name and the source; gap: extra room around the red box.
 const PIC_SIZES = {
-  tall: { w: 1080, h: 1920, label: "Dọc · Story, TikTok", faceY: 520, facePx: 380, end: 1640, k: 1.22, file: "doc" },
-  square: { w: 1080, h: 1080, label: "Vuông · Facebook, IG", faceY: 215, facePx: 215, end: 1044, k: .79, file: "vuong" },
+  tall: { w: 1080, h: 1920, label: "Dọc · Story, TikTok", faceY: 520, facePx: 380, end: 1600, foot: 1850, gap: 2.3, k: 1.22, file: "doc" },
+  square: { w: 1080, h: 1080, label: "Vuông · Facebook, IG", faceY: 215, facePx: 215, end: 970, foot: 1044, gap: 1, k: .79, file: "vuong" },
 };
 const picImages = new Map();
 function picImage(id) {
@@ -3327,7 +3328,7 @@ function picTexts(it) {
   const site = it.site, time = `${vnHM(it.at)} ${vnDate(it.at)}`;
   const foot = `Nguồn: ${site} · ${it.type === "done" ? "Ghi nhận" : "Số liệu"} lúc ${time}`;
   if (it.type === "soon") return { eyebrow: "Sắp chạm mốc", box: `${goalText(it.goal)} ${it.unit}`, value: it.value, under: `${it.unit} hiện tại trên ${site}`, bar: it.value / it.goal,
-    lines: [`Còn ${fmt(it.left)} ${it.unit} nữa`, it.eta ? `Dự kiến khoảng ${etaText(it.eta)} (ước tính)` : ""], foot };
+    lines: [["Còn ", `${fmt(it.left)} ${it.unit}`, " nữa"], it.eta ? `Dự kiến khoảng ${etaText(it.eta)} (ước tính)` : ""], foot };
   if (it.type === "done") return { eyebrow: "Đã chạm mốc", box: `${goalText(it.goal)} ${it.unit}`, value: it.value, under: it.value ? `${it.unit} trên ${site}` : `trên ${site}`,
     lines: [it.after ? `Chỉ ${it.after}` : ""], foot };
   return { eyebrow: `Cập nhật ${vnDate(it.at)}`, box: it.label, value: it.value, under: `${it.unit}${it.unit === "stream" || it.unit === "lượt xem" ? ` trên ${site}` : ""}`,
@@ -3355,7 +3356,7 @@ async function picTextLayer(it, sizeKey) {
   const z = PIC_SIZES[sizeKey], { w: W, h: H, k } = z, mid = W / 2, tx = picTexts(it);
   const head = (px) => `400 ${px}px "ST Heading", "Be Vietnam Pro", sans-serif`, sub = (px) => `400 ${px}px "ST Sub", "Be Vietnam Pro", sans-serif`;
   const body = (px, weight = 500) => `${weight} ${px}px "Be Vietnam Pro", system-ui, sans-serif`;
-  const every = Object.values(tx).flat().join(" ") + it.name + "0123456789.,+%";
+  const every = Object.values(tx).flat(2).join(" ") + it.name + "0123456789.,+%";
   await Promise.all([head(60), sub(40), body(40), body(40, 600), body(40, 900)].map((f) => document.fonts.load(f, every).catch(() => null)));
   const cv = Object.assign(document.createElement("canvas"), { width: W, height: H }), g = cv.getContext("2d");
   const width = (t, f) => { g.font = f; return g.measureText(t).width; };
@@ -3379,17 +3380,21 @@ async function picTextLayer(it, sizeKey) {
   });
   add(8 * k);
   lines.forEach((l) => line(l, head(px), "#fff", px * 1.1, .84));
-  add(14 * k);
-  const box = tx.box.toUpperCase(), bpx = fit(box, head, 84 * k, 860), bh = bpx * 1.24;
+  add(14 * k * Math.min(1.6, z.gap));
+  // The capitals sit in the middle of the box, which is tall enough to keep the marks (Ỷ, Ệ) off its edges.
+  const box = tx.box.toUpperCase(), bpx = fit(box, head, 84 * k, 860);
+  g.font = head(bpx);
+  const cap = g.measureText("H").actualBoundingBoxAscent, ink = g.measureText(box);
+  const bh = cap + 2 * Math.max(bpx * .27, Math.max(ink.actualBoundingBoxAscent - cap, ink.actualBoundingBoxDescent) + bpx * .1);
   add(bh, (y) => {
     g.font = head(bpx);
-    const m = g.measureText(box), bw = m.width + bpx * .62;
+    const bw = ink.width + bpx * .62;
     g.fillStyle = "#e50914";
     g.fillRect(mid - bw / 2, y, bw, bh);
     g.fillStyle = "#fff";
-    g.fillText(box, mid, y + (bh + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+    g.fillText(box, mid, y + (bh + cap) / 2);
   });
-  add(20 * k);
+  add(20 * k * z.gap);
   if (tx.value) {
     const v = fmt(tx.value), vpx = fit(v, (p) => body(p, 900), 124 * k, 940);
     line(v, body(vpx, 900), "#fff", vpx * 1.02, .86);
@@ -3413,8 +3418,18 @@ async function picTextLayer(it, sizeKey) {
     });
     add(14 * k);
   }
-  tx.lines.filter(Boolean).forEach((l, i) => line(l, body(Math.min((i ? 28 : 33) * k, fit(l, body, 33 * k, 940)), i ? 500 : 600), i ? "#c4c4cb" : "#fff", (i ? 40 : 46) * k));
-  add(26 * k);
+  tx.lines.filter(Boolean).forEach((l, i) => {
+    if (!Array.isArray(l)) return line(l, body(Math.min((i ? 28 : 33) * k, fit(l, body, 33 * k, 940)), i ? 500 : 600), i ? "#c4c4cb" : "#fff", (i ? 40 : 46) * k);
+    // [before, the number, after]: the number stands out
+    add(54 * k, (y) => {
+      const fonts = [body(32 * k), body(40 * k, 900), body(32 * k)], w = l.map((t, n) => width(t, fonts[n]));
+      let x = mid - (w[0] + w[1] + w[2]) / 2;
+      g.textAlign = "left";
+      l.forEach((t, n) => { g.font = fonts[n]; g.fillStyle = n === 1 ? "#fff" : "#c4c4cb"; g.fillText(t, x, y + 40 * k); x += w[n]; });
+      g.textAlign = "center";
+    });
+  });
+  const numbers = blocks.length;
   add(34 * k, (y) => {
     const a = "SƠN TÙNG M-TP's ", b = "DATA TRACKING";
     g.font = head(30 * k);
@@ -3425,10 +3440,9 @@ async function picTextLayer(it, sizeKey) {
     g.textAlign = "center";
   });
   line(tx.foot, body(21 * k), "#a1a1aa", 34 * k);
-  const top = z.end - blocks.reduce((s, b) => s + b[0], 0);
+  const tall = (list) => list.reduce((s, b) => s + b[0], 0), foot = blocks.splice(numbers), top = z.end - tall(blocks);
   g.textAlign = "center";
-  let y = top;
-  blocks.forEach(([h, draw]) => { if (draw) draw(y); y += h; });
+  [[blocks, top], [foot, z.foot - tall(foot)]].forEach(([list, y]) => list.forEach(([h, draw]) => { if (draw) draw(y); y += h; }));
   return { cv, top };
 }
 // Where the photo goes before anyone moves it: {x, y, w, h} of its usable part.
