@@ -106,6 +106,7 @@ Instagram và X chỉ cho người **đã đăng nhập** xem số follower chí
 - `IG_SESSION`, `X_SESSION`: cookie đăng nhập (dạng JSON `{"cookie": "…", "ua": "…"}`; X kèm `"bearer"` — khoá công khai của website X). Không được ghi vào website, cơ sở dữ liệu hay thông báo lỗi; GitHub tự che secret trong log.
 - Mỗi lần chạy gửi rất ít yêu cầu, đúng như website của Instagram/X tự gửi: Instagram 3 yêu cầu/lần chạy, X 1 yêu cầu/30 phút.
 - Khi Instagram/X từ chối phiên đăng nhập: số liệu giữ nguyên (ghi rõ giờ đọc), app tạm nghỉ 3 giờ rồi thử lại (cập nhật secret đăng nhập mới thì thử lại ngay lần chạy kế tiếp) và gửi 1 **thông báo riêng** mỗi ngày ("🔑 Instagram/X: chưa đọc được…"). Cách xử lý: mở app Instagram/X của tài khoản phụ, xác nhận "Đây là tôi"; nếu vẫn lỗi, đăng nhập lại để lấy cookie mới và cập nhật secret. Instagram: chạy `python3 scripts/ig-login.py` (cần Google Chrome và `gh` đã đăng nhập GitHub) — script mở một cửa sổ Chrome riêng, bạn đăng nhập tài khoản phụ rồi bấm Enter; script tự kiểm tra đăng nhập đọc được Instagram rồi lưu vào secret `IG_SESSION` (không in cookie ra đâu cả).
+- **Lịch sử từng bài đăng** (Facebook, Instagram, X, Threads; `tracker/posts.py`): mọi bài app từng đọc được giữ lại kèm số cuối mỗi ngày, kể cả khi đã rớt khỏi 5 bài gần nhất. Mạng không còn liệt kê bài thì số dừng ở lần đọc cuối. TikTok: tab TikTok đã giữ cả kênh.
 - Hơn 12 giờ chưa đọc được số mới (mọi nền tảng): mức tăng 24 giờ, 7 ngày hiện **N/A** kèm “Số cũ từ …”.
 - Không có `IG_SESSION`: Instagram dùng khung nhúng công khai (số bài chính xác, follower làm tròn như "8.1M"). Không có `X_SESSION`: X vẫn có follower và số bài (qua FxTwitter), chỉ thiếu bài gần đây.
 
@@ -204,6 +205,7 @@ tracker/               backend (Python thuần)
   social.py            Facebook, Instagram, TikTok, X, Threads; BXH Apple Music
   tiktok.py            tab TikTok: video của kênh, hashtag, sound, video nhắc tới Sơn Tùng
   stance.py            video TikTok khen, chê hay chỉ đưa tin về Sơn Tùng
+  posts.py             lịch sử tương tác từng bài đăng (tab Social)
   tags.py              tag chủ web tự đổi trên bản riêng
   catalog.py           gộp bài trùng, tính tổng stream
   engine.py            vòng cập nhật, mốc, thông báo

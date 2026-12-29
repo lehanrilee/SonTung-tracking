@@ -41,6 +41,7 @@ def _routes() -> List[Route]:
         ("GET", r"/api/newsong", "new_song"),
         ("GET", r"/api/tiktok", "tiktok"),
         ("GET", r"/api/social", "social"),
+        ("GET", r"/api/posts/(?P<network>[a-z]+)", "social_posts"),
         ("GET", r"/api/artists", "artists"),
         ("POST", r"/api/artists", "add_artists"),
         ("GET", r"/api/artists/(?P<artist_id>[A-Za-z0-9]{22})", "artist_detail"),

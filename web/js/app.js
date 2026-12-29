@@ -132,6 +132,7 @@ const STATIC_FILES = [
   [/^\/api\/newsong$/, () => "data/newsong.json"],
   [/^\/api\/tiktok$/, () => "data/tiktok.json"],
   [/^\/api\/social$/, () => "data/social.json"],
+  [/^\/api\/posts\/([a-z]+)$/, (m) => `data/posts/${m[1]}.json`],
   [/^\/api\/artists\/([A-Za-z0-9]{22})$/, (m) => `data/artists/${m[1]}.json`],
   [/^\/api\/leaderboard$/, () => "data/leaderboard.json"],
   [/^\/api\/records$/, () => "data/records.json"],
@@ -2036,7 +2037,42 @@ function soSection(n) {
       ${soNotes(n)}
       ${nsSrc([[`${SO[n.key].name} · @${n.handle}`, n.url]])}
     </div>
+    ${n.key === "tiktok" ? `<p class="faint" style="margin-top:14px">Mọi video của kênh có ở <a class="src-link" href="#/tiktok">tab TikTok</a>.</p>` : soHistory(n, S.soPosts && S.soPosts.network === n.key ? S.soPosts : null)}
   </div>`;
+}
+// Every post kept so far, also those that dropped out of the latest five (tracker/posts.py).
+const SO_KEEP_PAGE = 10;
+const soPostTitle = (p) => String(p.text || "").split("\n").map((s) => s.trim()).filter(Boolean)[0] || "";
+function soHistory(n, h) {
+  if (!h) return "";
+  const cols = SO_COLS[n.key], all = h.posts || [], shown = all.slice(0, S.soMore || SO_KEEP_PAGE);
+  const rows = shown.map((p) => `<tr class="clickable" data-post="${esc(p.id)}">
+      <td class="num">${n.key === "facebook" ? "≈ " : ""}${fmtDate(p.at)}</td>
+      <td class="so-post">${soPostTags(n, p)}<div class="cap">${esc(soPostTitle(p)) || `<span class="faint">(không có chú thích)</span>`}</div></td>
+      ${cols.map(([f]) => `<td class="r num">${soNum(p[f], p.rounded)}</td>`).join("")}
+      <td class="r num"><b>${isNum(p.interactions) ? `${cols.some(([f]) => isApprox(p[f], p.rounded)) ? "≈ " : ""}${fmt(p.interactions)}` : NA}</b></td>
+      <td class="r num">${isNum(p.er) ? pct(p.er, 2) : NA}</td>
+      <td class="num" style="white-space:nowrap">${fmtDT(p.seen)}</td></tr>`).join("");
+  return `<div class="card" id="soHistory" style="margin-top:18px">
+    <h3 class="card-title">Lịch sử tương tác từng bài <span class="faint">${fmt(all.length)} bài đã lưu</span></h3>
+    ${all.length ? `<div class="table-wrap so-table"><table><thead><tr><th>Đăng ngày</th><th>Bài đăng</th>${cols.map(([, label]) => `<th class="r">${label}</th>`).join("")}<th class="r">Tương tác</th><th class="r">ER</th><th>Đọc lần cuối</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="chart-hint">↔ Kéo ngang để xem hết</div>
+    ${all.length > shown.length ? `<div class="row" style="margin-top:12px"><button class="btn ghost sm" id="soMore">Xem thêm ${fmt(Math.min(SO_KEEP_PAGE, all.length - shown.length))} bài</button></div>` : ""}` : nsEmpty("Bài đăng sẽ được lưu từ lần cập nhật kế tiếp.")}
+    ${nsNotes([`Bài không còn trong danh sách gần nhất mà ${SO[n.key].name} hiện ra thì giữ số của lần đọc cuối, không tăng thêm.`, "Bấm vào một bài để xem số từng ngày. ER tính theo số follower lúc đọc lần cuối."])}
+  </div>`;
+}
+function openPost(key, p) {
+  const cols = SO_COLS[key], order = S.soPosts.fields, at = (row, f) => row[order.indexOf(f) + 1];
+  const days = p.days.slice().reverse();
+  const rows = days.map((d, i) => `<tr><td>${isoDate(d[0])}</td>${cols.map(([f]) => {
+    const v = at(d, f), prev = days[i + 1] ? at(days[i + 1], f) : null;
+    return `<td class="r num"><b>${soNum(v, p.rounded)}</b>${isNum(v) && isNum(prev) && v !== prev ? `<div class="${v > prev ? "up" : "down"}" style="font-size:12px">${signed(v - prev)}</div>` : ""}</td>`;
+  }).join("")}</tr>`).join("");
+  openModal(`<div class="eyebrow" style="margin:0">${SO[key].name} · đăng ${key === "facebook" ? "≈ " : ""}${fmtDate(p.at)}</div>
+    <h3 class="h3" style="margin:8px 0 14px;overflow-wrap:anywhere">${esc(soPostTitle(p)) || "(không có chú thích)"}</h3>
+    <div class="table-wrap"><table><thead><tr><th>Ngày</th>${cols.map(([, label]) => `<th class="r">${label}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="faint" style="font-size:12.5px">Số cuối cùng đọc được trong mỗi ngày (giờ Việt Nam). Dòng nhỏ là chênh lệch so với lần ghi trước. App bắt đầu lưu từ ${isoDate(p.days[0][0])}.${p.rounded ? " ≈: số nền tảng đã làm tròn, nên chênh lệch chỉ là gần đúng." : ""}</p>
+    ${p.url ? `<a class="btn ghost sm" href="${esc(p.url)}" target="_blank" rel="noopener">Xem bài ↗</a>` : ""}`);
 }
 function soApple(a) {
   const rows = a.songs || [];
@@ -2065,6 +2101,7 @@ async function pageSocial() {
   const nets = d.networks || [];
   const keys = nets.map((n) => n.key).concat("apple");
   const sel = keys.includes(S.soNet) ? S.soNet : keys[0];
+  S.soPosts = sel === "apple" || sel === "tiktok" ? null : await api(`/api/posts/${sel}`).catch(() => null);
   const sumRow = (n) => {
     const [g24] = soGain(n.gain_24h, n.span_24h, 86400, n), [g7] = soGain(n.gain_7d, n.span_7d, 7 * 86400, n);
     return `<tr class="clickable" data-so="${n.key}"><td><b>${soWord(n.key)}</b> <span class="faint">@${esc(n.handle)}</span></td>
@@ -2114,6 +2151,7 @@ function afterSocial() {
   // A logo (or a row of the overview) shows that platform's numbers below the logos.
   const pick = (key, scroll) => {
     S.soNet = key;
+    S.soMore = 0;
     render(true).then(() => {
       const el = $(".so-switch"), nav = $("#tabs");
       if (scroll && el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (nav ? nav.getBoundingClientRect().height : 0) - 14, behavior: "smooth" });
@@ -2121,6 +2159,12 @@ function afterSocial() {
   };
   $$(".so-logo").forEach((b) => (b.onclick = () => { if (!b.classList.contains("on")) pick(b.dataset.net, false); }));
   $$("[data-so]").forEach((tr) => (tr.onclick = () => pick(tr.dataset.so, true)));
+  const more = $("#soMore");
+  if (more) more.onclick = () => { S.soMore = (S.soMore || SO_KEEP_PAGE) + SO_KEEP_PAGE; render(true); };
+  $$("[data-post]").forEach((tr) => (tr.onclick = () => {
+    const p = S.soPosts && S.soPosts.posts.find((x) => x.id === tr.dataset.post);
+    if (p) openPost(S.soPosts.network, p);
+  }));
   const rows = (d.summary || []).map((r) => ({ key: r.key, value: isNum(r.followers) ? r.followers : shortNum(r.text) }))
     .filter((r) => isNum(r.value)).sort((a, b) => b.value - a.value)
     .map((r) => ({ name: SO[r.key].name, value: r.value, color: SO[r.key].color }));
