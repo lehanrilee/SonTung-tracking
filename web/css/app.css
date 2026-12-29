@@ -1031,6 +1031,9 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .cal-row.year { grid-template-columns: 128px 84px minmax(0, 1fr) 190px auto; border-left: 3px solid var(--red); }
 .cal-row.year .cal-left span { display: block; white-space: nowrap; color: var(--muted); }
 .cal-row.year .cal-left b { color: var(--text); }
+.cal-row.special { background: linear-gradient(100deg, rgba(229, 9, 20, .22), transparent 65%), var(--card); }
+.cal-star { justify-self: center; font-style: normal; font-size: 26px; color: var(--red-2); }
+.cal-more { margin-top: 22px; text-align: center; }
 .cal-when { text-align: center; }
 .cal-when b { display: block; font-family: var(--f-sub); font-weight: 400; font-size: 25px; line-height: 1.15; color: var(--red-2); white-space: nowrap; }
 .cal-when small, .cal-left small { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; }
