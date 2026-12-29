@@ -196,16 +196,16 @@ def _covers(r: Dict) -> List[Tuple[Dict, str]]:
             + [(v, "https://i.ytimg.com/vi/%s/hqdefault.jpg" % v["id"]) for v in r["mvs"]])
 
 
-def _cover_id(url: str) -> str:
-    return "wk:" + hashlib.sha256(url.encode()).hexdigest()[:16]
+def cover_id(prefix: str, url: str) -> str:
+    return prefix + hashlib.sha256(url.encode()).hexdigest()[:16]
 
 
-def covers(db, reports: List[Dict]) -> None:
-    """Download the covers the shown bulletins still miss; drop those of older ones."""
+def fetch_covers(db, prefix: str, setting: str, urls: List[str]) -> None:
+    """Download the covers still missing under ``prefix``; drop those no longer in ``urls``."""
     from . import social
-    wanted = {_cover_id(url): url for r in reports[-SHOWN_REPORTS:] for _, url in _covers(r)}
-    have = {p["id"] for p in db.pictures("wk:")}
-    kept = db.get_setting("weekly_covers", {}) or {}
+    wanted = {cover_id(prefix, url): url for url in urls}
+    have = {p["id"] for p in db.pictures(prefix)}
+    kept = db.get_setting(setting, {}) or {}
     tries = {k: n for k, n in kept.items() if k in wanted and k not in have}
     for key in [k for k in wanted if k not in have and tries.get(k, 0) < COVER_TRIES][:COVERS_RUN]:
         try:
@@ -218,9 +218,14 @@ def covers(db, reports: List[Dict]) -> None:
         else:
             tries[key] = tries.get(key, 0) + 1
     if tries != kept:
-        db.set_setting("weekly_covers", tries)
+        db.set_setting(setting, tries)
     if have - set(wanted):
-        db.keep_pictures("wk:", wanted)
+        db.keep_pictures(prefix, wanted)
+
+
+def covers(db, reports: List[Dict]) -> None:
+    """The covers of the bulletins shown."""
+    fetch_covers(db, "wk:", "weekly_covers", [url for r in reports[-SHOWN_REPORTS:] for _, url in _covers(r)])
 
 
 # ------------------------------------------------------------------- report
@@ -476,6 +481,6 @@ def view(db) -> Dict:
     have = {p["id"] for p in db.pictures("wk:")}
     for r in reports:
         for row, url in _covers(r):
-            if _cover_id(url) in have:
-                row["pic"] = "data/wk/%s.jpg" % _cover_id(url)[3:]
+            if cover_id("wk:", url) in have:
+                row["pic"] = "data/wk/%s.jpg" % cover_id("wk:", url)[3:]
     return {"reports": reports}

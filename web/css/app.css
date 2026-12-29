@@ -1232,3 +1232,28 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 @media (max-width: 560px) {
   .wk-pages { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Wrapped (private view) */
+.wr-tools { justify-content: center; margin-bottom: 20px; }
+.wr-wait { margin-bottom: 18px; border-color: #f5a524; text-align: center; text-wrap: balance; }
+.wr-cards { --gap: 14px; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--gap); }
+.wr-card { flex: 0 0 min(280px, calc((100% - var(--gap) * (var(--per) - 1)) / var(--per) - .1px)); min-width: 0; display: grid; place-items: center; padding: 0; aspect-ratio: 9 / 16; border: 1px solid var(--line-2); border-radius: var(--radius); overflow: hidden; background: #050505; color: #a1a1aa; font: inherit; cursor: pointer; transition: transform .2s, border-color .2s; }
+.wr-card:is(:hover, :focus-visible) { border-color: var(--red); transform: translateY(-3px); }
+.wr-card img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.wr-hint { margin: 14px 0 0; text-align: center; font-size: 13px; text-wrap: balance; }
+.wr .section > .h3 { text-align: center; margin-bottom: 14px; }
+.wr .kpi .d b { color: var(--text); white-space: nowrap; }
+.wr .method { margin-top: 24px; }
+.wr .method li { text-wrap: pretty; }
+.wr-goals ul { list-style: none; margin: 0; padding: 0; }
+.wr-goals li { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--line); }
+.wr-goals li:first-child { border-top: 0; }
+.wr-goals li b { text-wrap: balance; }
+@media (max-width: 1000px) { .wr-cards { --per: 3 !important; } }
+@media (max-width: 640px) {
+  /* One picture at a time, swiped like a Story; the next one shows at the edge. */
+  .wr-cards { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; margin-inline: -14px; padding: 4px 14px 10px; }
+  .wr-card { flex: 0 0 74%; scroll-snap-align: center; }
+  .wr-tools > * { flex: 1 1 100%; }
+  .wr-tools .seg button { flex: 1; text-align: center; justify-content: center; }
+}
