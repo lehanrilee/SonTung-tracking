@@ -3932,8 +3932,9 @@ async function pageWeekly() {
     ${head(`Tuần ${wkName(r)}.<br>Tính từ 08:00 thứ Hai ${vnDay(r.t0)} đến 08:00 thứ&nbsp;Hai&nbsp;${vnDay(r.t1)}.`)}
     <div class="row toolbar wk-tools">
       ${reports.length > 1 ? `<select class="input" id="wkPick" aria-label="Chọn tuần">${reports.map((x) => `<option value="${esc(x.id)}" ${x === r ? "selected" : ""}>Tuần ${wkName(x)}</option>`).join("")}</select>` : ""}
-      <button class="btn" id="wkCopy">Sao chép bản tin</button>
-      ${navigator.share ? `<button class="btn ghost" id="wkSend">Gửi đi</button>` : ""}
+      <button class="btn" id="wkPdf">Tạo PDF</button>
+      <button class="btn ghost" id="wkCopy">Sao chép bản chữ</button>
+      ${navigator.share ? `<button class="btn ghost" id="wkSend">Gửi bản chữ</button>` : ""}
     </div>
     <div class="grid g4 wk-kpis">${wkKpi("Stream Spotify", sp.total)}${wkKpi("Lượt xem YouTube", r.youtube)}${wkKpi("Monthly listeners", sp.ml)}${wkKpi("Followers Spotify", sp.followers)}</div>
     ${r.milestones.length ? `<div class="card card-red wk-done"><h3 class="card-title">Mốc đạt trong tuần</h3><ul>${r.milestones.map((m) => `<li><b>${esc(m.title)}</b> <span class="faint">${vnDay(m.ts)}</span></li>`).join("")}</ul></div>` : ""}
@@ -3944,7 +3945,7 @@ async function pageWeekly() {
       ${isNum(r.subs) ? `<tr><td><b>YouTube</b></td><td class="r num">≈ ${fmt(r.subs)}</td><td class="r faint">${NA}</td><td class="r faint">${NA}</td></tr>` : ""}</tbody></table></div></div>
     <div class="section"><h2 class="h3">Clip TikTok nổi bật về Sơn Tùng</h2>${tt.clips.length ? `<div class="wk-clips">${tt.clips.map((v) => wkClip(v, false)).join("")}</div>` : `<div class="card"><div class="empty">Chưa có clip nào được lưu trong tuần này.</div></div>`}</div>
     ${tt.own.length ? `<div class="section"><h2 class="h3">Video TikTok của Sơn Tùng</h2><div class="wk-clips own">${tt.own.map((v) => wkClip(v, true)).join("")}</div></div>` : ""}
-    <div class="section"><h2 class="h3">Nội dung để gửi</h2>
+    <div class="section"><h2 class="h3">Bản chữ để gửi</h2>
       <textarea class="input wk-text" id="wkText" rows="14" aria-label="Nội dung bản tin, sửa được trước khi sao chép">${esc(r.text)}</textarea>
       <p class="faint wk-hint">Bạn có thể sửa ở đây trước khi sao&nbsp;chép.</p></div>
     ${methodNote("Ghi chú:", [...r.notes.map(esc),
@@ -3961,12 +3962,361 @@ function afterWeekly() {
   const box = $("#wkText");
   if (!box) return;
   if ($("#wkPick")) $("#wkPick").onchange = (e) => { S.week = e.target.value; e.target.blur(); render(true); };
+  $("#wkPdf").onclick = async () => {
+    const { reports } = await api("/api/weekly");
+    openPdf(reports.find((x) => x.id === S.week) || reports[0]);
+  };
   $("#wkCopy").onclick = async () => {
     try { await navigator.clipboard.writeText(box.value); } catch (e) { box.select(); document.execCommand("copy"); }
-    toast({ title: "Đã sao chép bản tin", level: "success" });
+    toast({ title: "Đã sao chép bản chữ", level: "success" });
   };
   if ($("#wkSend")) $("#wkSend").onclick = () => navigator.share({ text: box.value }).catch(() => {});
   $$(".wk-poster img").forEach((img) => (img.onerror = () => img.remove()));
+}
+
+/* ---- the bulletin as a PDF: four pages drawn on a canvas in the browser, saved as pictures in one file */
+const PG = { w: 1240, h: 1754, x: 70, z: 1.6, green: "#2bd576", red: "#ff2a3d", soft: "#b4b4bd", dim: "#85858f" };
+const pgHead = (px) => `400 ${px}px "ST Heading", "Be Vietnam Pro", sans-serif`, pgSub = (px) => `400 ${px}px "ST Sub", "Be Vietnam Pro", sans-serif`;
+const pgBody = (px, weight = 500) => `${weight} ${px}px "Be Vietnam Pro", system-ui, sans-serif`;
+const PDF_PHOTOS = ["newsong-wait.jpg", "newsong-end.jpg", "photo-rain.jpg"]; // the first page's photo: another one each week
+async function pdfImage(...urls) {
+  for (const url of urls.filter(Boolean)) {
+    const img = new Image();
+    if (/^https:/.test(url)) img.crossOrigin = "anonymous"; // a picture that may not be copied is refused here, not in the file
+    img.src = url;
+    try { await img.decode(); return img; } catch (e) { /* the next one */ }
+  }
+  return null;
+}
+// Drawing helpers around one page's canvas.
+function pdfPen(cv) {
+  const g = cv.getContext("2d");
+  const o = { g, links: [] };
+  o.width = (t, font) => { g.font = font; return g.measureText(t).width; };
+  o.fit = (t, font, max, room) => { const w = o.width(t, font(max)); return w > room ? Math.floor((max * room * 10) / w) / 10 : max; };
+  o.cut = (t, font, room) => {
+    if (o.width(t, font) <= room) return t;
+    let s = [...t];
+    while (s.length && o.width(`${s.join("").trim()}…`, font) > room) s.pop();
+    return `${s.join("").trim()}…`;
+  };
+  o.text = (t, x, y, font, color = "#fff", align = "left") => { g.font = font; g.fillStyle = color; g.textAlign = align; g.fillText(t, x, y); return g.measureText(t).width; };
+  // [[text, font, color], …] on one line
+  o.run = (parts, x, y, align = "left") => {
+    const w = parts.map(([t, f]) => o.width(t, f)), all = w.reduce((a, b) => a + b, 0);
+    let at = align === "right" ? x - all : align === "center" ? x - all / 2 : x;
+    parts.forEach(([t, f, c], i) => { o.text(t, at, y, f, c); at += w[i]; });
+    return all;
+  };
+  // Lines no wider than room; a word is never left alone on the last one.
+  o.wrap = (t, font, room) => {
+    const lines = [];
+    t.split(/\s+/).forEach((word) => {
+      const last = lines[lines.length - 1];
+      if (last && o.width([...last, word].join(" "), font) <= room) last.push(word); else lines.push([word]);
+    });
+    const end = lines[lines.length - 1], before = lines[lines.length - 2];
+    if (before && end.length === 1 && before.length > 2) end.unshift(before.pop());
+    return lines.map((l) => l.join(" "));
+  };
+  o.box = (x, y, w, h, { r = 18, fill = "#111114", line = "rgba(255,255,255,.1)" } = {}) => {
+    g.beginPath(); g.roundRect(x, y, w, h, r);
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (line) { g.strokeStyle = line; g.lineWidth = 1.5; g.stroke(); }
+  };
+  // The picture fills the box (cropped around fy); without one, a red tile with the first letter.
+  o.pic = (img, x, y, w, h, r = 12, letter = "♪", fy = .5) => {
+    g.save();
+    g.beginPath(); g.roundRect(x, y, w, h, r); g.clip();
+    if (img) {
+      const s = Math.max(w / img.naturalWidth, h / img.naturalHeight), iw = img.naturalWidth * s, ih = img.naturalHeight * s;
+      g.imageSmoothingQuality = "high";
+      g.drawImage(img, x - (iw - w) / 2, y - (ih - h) * fy, iw, ih);
+    } else {
+      const lg = g.createLinearGradient(x, y, x + w, y + h);
+      lg.addColorStop(0, "#8f0010"); lg.addColorStop(1, "#2a0509");
+      g.fillStyle = lg; g.fillRect(x, y, w, h);
+      o.text(letter, x + w / 2, y + h / 2 + h * .15, pgBody(Math.min(w, h) * .42, 800), "rgba(255,255,255,.75)", "center");
+    }
+    g.restore();
+  };
+  o.bar = (x, y, w, h, part, color = "#e50914") => {
+    g.fillStyle = "rgba(255,255,255,.1)"; g.beginPath(); g.roundRect(x, y, w, h, h / 2); g.fill();
+    if (part > 0) { g.fillStyle = color; g.beginPath(); g.roundRect(x, y, Math.max(h, w * Math.min(1, part)), h, h / 2); g.fill(); }
+  };
+  o.icon = (d, x, y, size, color) => { g.save(); g.translate(x, y); g.scale(size / 24, size / 24); g.fillStyle = color; g.fill(new Path2D(d)); g.restore(); };
+  o.section = (t, y, note = "") => {
+    g.fillStyle = "#e50914"; g.fillRect(PG.x, y - 27, 9, 34);
+    o.text(t, PG.x + 26, y, pgSub(35));
+    if (note) o.text(note, PG.w - PG.x, y, pgBody(20), PG.dim, "right");
+  };
+  return o;
+}
+const pdfGain = (g) => (g && isNum(g.gain) ? `${g.est ? "≈ " : ""}${signed(g.gain)}` : NA);
+const pdfColor = (n) => (n > 0 ? PG.green : n < 0 ? PG.red : PG.soft);
+
+function pdfBase(p, r, title, n, pages) {
+  const { g } = p, { w: W, h: H, x: X } = PG;
+  g.fillStyle = "#050505"; g.fillRect(0, 0, W, H);
+  const glow = g.createRadialGradient(W, H, 0, W, H, 900);
+  glow.addColorStop(0, "rgba(229,9,20,.2)"); glow.addColorStop(1, "rgba(229,9,20,0)");
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  if (title) {
+    const [a, b] = title, px = Math.min(62, p.fit(`${a}  ${b}`, pgHead, 62, W - 2 * X - 60));
+    const wa = a ? p.text(a, X, 128, pgHead(px)) + 26 : 0, wb = p.width(b, pgHead(px));
+    g.fillStyle = "#e50914"; g.fillRect(X + wa, 128 - px * 1.02, wb + 44, px * 1.3);
+    p.text(b, X + wa + 22, 128, pgHead(px));
+  }
+  g.fillStyle = "rgba(255,255,255,.14)"; g.fillRect(X, H - 84, W - 2 * X, 1.5);
+  p.run([["SƠN TÙNG M-TP's ", pgHead(20), "#fff"], ["DATA TRACKING", pgHead(20), PG.red]], X, H - 44);
+  p.text(`Tuần ${wkName(r)}  ·  ${n}/${pages}`, W - X, H - 44, pgBody(20), PG.dim, "right");
+}
+function pdfCover(p, r, img) {
+  const { g } = p, { w: W, x: X } = PG, sp = r.spotify, done = r.milestones.slice(0, 4);
+  // Few milestones: a taller photo, the rest moves down.
+  const down = Math.min(150, Math.round((1640 - (done.length ? 1474 + done.length * 42 : 1378)) * .8)), edge = 800 + down;
+  g.save();
+  g.beginPath(); g.rect(0, 0, W, edge); g.clip();
+  if (img) {
+    const [fx, fy, fh] = img.photo.face, iw = img.naturalWidth, ih = img.naturalHeight;
+    const s = Math.max(W / 2 / (Math.min(fx, 1 - fx) * iw) * (img.photo.dark ? 0 : 1), edge / ih, 185 / (fh * ih));
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, W / 2 - fx * iw * s, Math.min(0, Math.max(270 + down / 2 - fy * ih * s, edge - ih * s)), iw * s, ih * s);
+  }
+  const fade = g.createLinearGradient(0, 330 + down, 0, edge);
+  [[0, 0], [.35, .4], [.65, .85], [1, 1]].forEach(([at, a]) => fade.addColorStop(at, `rgba(5,5,5,${a})`));
+  g.fillStyle = fade; g.fillRect(0, 330 + down, W, edge - 330 - down);
+  g.restore();
+  p.text("BẢN TIN SỐ LIỆU", W / 2, 606 + down, pgSub(38), "#ff4152", "center");
+  const name = r.name.toUpperCase(), week = wkName(r);
+  p.text(name, W / 2, 690 + down, pgHead(p.fit(name, pgHead, 82, W - 2 * X)), "#fff", "center");
+  const bw = p.width(week, pgHead(46)) + 60;
+  g.fillStyle = "#e50914"; g.fillRect(W / 2 - bw / 2, 722 + down, bw, 74);
+  p.text(week, W / 2, 776 + down, pgHead(46), "#fff", "center");
+
+  const cw = (W - 2 * X - 24) / 2, tile = (label, v, x, y, h, big) => {
+    p.box(x, y, cw, h);
+    p.text(label, x + 30, y + 46, pgBody(23, 600), PG.soft);
+    const t = pdfGain(v), px = p.fit(t, (n) => pgBody(n, 900), big ? 74 : 54, cw - 60);
+    p.text(t, x + 30, y + (big ? 126 : 108), pgBody(px, 900), v ? pdfColor(v.gain) : PG.soft);
+    if (!v) return;
+    if (isNum(v.value)) p.run([["Hiện có ", pgBody(22), PG.soft], [`${v.est_value ? "≈ " : ""}${fmt(v.value)}`, pgBody(22, 700), "#fff"]], x + 30, y + (big ? 170 : 148));
+    if (!big || !isNum(v.prev)) {
+      if (isNum(v.prev)) p.run([["Tuần trước ", pgBody(22), PG.soft], [signed(v.prev), pgBody(22, 700), "#fff"]], x + 30, y + 180);
+      return;
+    }
+    const top = Math.max(v.gain, v.prev, 1);
+    [["Tuần này", v.gain, "#e50914"], ["Tuần trước", v.prev, "#77777f"]].forEach(([l, n, c], i) => {
+      const yy = y + 222 + i * 42;
+      p.text(l, x + 30, yy, pgBody(20), PG.soft);
+      p.bar(x + 146, yy - 15, cw - 330, 16, n / top, c);
+      p.text(signed(n), x + cw - 30, yy, pgBody(20, 700), "#fff", "right");
+    });
+  };
+  tile("Stream Spotify", sp.total, X, 850 + down, 296, true);
+  tile("Lượt xem YouTube", r.youtube, X + cw + 24, 850 + down, 296, true);
+  tile("Monthly listeners Spotify", sp.ml, X, 1170 + down, 208, false);
+  tile("Followers Spotify", sp.followers, X + cw + 24, 1170 + down, 208, false);
+  if (done.length) {
+    const h = 72 + done.length * 42;
+    p.box(X, 1402 + down, W - 2 * X, h, { fill: "#21070b", line: "rgba(229,9,20,.6)" });
+    p.text("Mốc đạt trong tuần", X + 30, 1446 + down, pgSub(27));
+    done.forEach((m, i) => {
+      p.text(p.cut(m.title.replace(/^\S+ /, ""), pgBody(24, 700), W - 2 * X - 170), X + 30, 1490 + down + i * 42, pgBody(24, 700));
+      p.text(vnDay(m.ts), W - X - 30, 1490 + down + i * 42, pgBody(22), PG.soft, "right");
+    });
+  }
+}
+// Five rows with a picture, a name, this week's gain and a bar next to last week's.
+function pdfTop(p, rows, imgs, y, wide) {
+  const { g } = p, { w: W, x: X } = PG, top = Math.max(1, ...rows.flatMap((s) => [s.gain, s.prev || 0])), pw = wide ? 142 : 80, rh = 98;
+  rows.forEach((s, i) => {
+    const yy = y + i * rh, x = X + 62 + pw + 24, right = W - X;
+    p.text(String(i + 1), X + 22, yy + 53, pgHead(32), i < 3 ? PG.red : PG.soft, "center");
+    p.pic(imgs.get(s), X + 56, yy, pw, 80, 10, [...s.name][0]);
+    p.text(p.cut(s.name + (s.kind ? ` (${s.kind})` : ""), pgBody(26, 700), right - x - 240), x, yy + 29, pgBody(26, 700));
+    p.text(pdfGain(s), right, yy + 29, pgBody(27, 800), pdfColor(s.gain), "right");
+    p.bar(x, yy + 44, right - x - 236, 13, s.gain / top);
+    if (isNum(s.prev)) {
+      p.bar(x, yy + 63, right - x - 236, 8, s.prev / top, "#77777f");
+      p.text(`tuần trước ${signed(s.prev)}`, right, yy + 65, pgBody(19), PG.dim, "right");
+    }
+  });
+  if (!rows.length) p.text("Chưa có số của tuần này.", X, y + 40, pgBody(24), PG.soft);
+  return y + Math.max(1, rows.length) * rh;
+}
+function pdfSpotify(p, r, imgs) {
+  const { g } = p, { w: W, x: X } = PG;
+  let y = 216;
+  if (r.days) {
+    p.section("Stream mỗi ngày", y, "mọi bài cộng lại, toàn cầu");
+    const top = Math.max(...r.days), best = r.days.indexOf(top), cw = (W - 2 * X) / 7, base = y + 262;
+    r.days.forEach((n, i) => {
+      const h = Math.max(4, (n / top) * 178), x = X + i * cw + 14, w = cw - 28;
+      g.fillStyle = i === best ? "#e50914" : "#5a1016";
+      g.beginPath(); g.roundRect(x, base - h, w, h, [10, 10, 0, 0]); g.fill();
+      p.text(fmt(n), x + w / 2, base - h - 13, pgBody(21, 700), i === best ? "#fff" : PG.soft, "center");
+      p.text(`${i === 6 ? "CN" : `T${i + 2}`} ${vnDay(r.t0 + i * 86400)}`, x + w / 2, base + 32, pgBody(20), PG.soft, "center");
+    });
+    g.fillStyle = "rgba(255,255,255,.2)"; g.fillRect(X, base, W - 2 * X, 1.5);
+    y = base + 100;
+  }
+  p.section("Bài hát tăng nhiều stream nhất", y, "xám: tuần trước");
+  y = pdfTop(p, r.songs, imgs, y + 32, false) + 50;
+  const c = r.chart;
+  p.section("Hạng Spotify Việt Nam", y, c && c.base ? `${wkDay(c.date)} so với ${wkDay(c.base)}` : c ? wkDay(c.date) : "");
+  y += 28;
+  if (!c || !(c.rows.length + c.left.length)) return p.text(c ? "Tuần này không có bài nào trong Top 200." : "Chưa có bảng xếp hạng của tuần này.", X, y + 34, pgBody(24), PG.soft);
+  // Those that rose first, then the others by rank.
+  const step = (s) => (c.base ? (s.was || 201) - s.pos : 0), all = [...c.rows].sort((a, b) => Math.max(0, step(b)) - Math.max(0, step(a)) || a.pos - b.pos).concat(c.left);
+  const room = Math.floor((PG.h - 100 - y) / 108) * 2, cw = (W - 2 * X - 20) / 2, more = all.length > room ? all.length - room + 1 : 0;
+  all.slice(0, more ? room - 1 : room).forEach((s, i) => {
+    const x = X + (i % 2) * (cw + 20), yy = y + Math.floor(i / 2) * 108, n = step(s), out = !s.pos;
+    p.box(x, yy, cw, 94, { fill: n > 0 ? "#0c1c13" : "#111114", line: n > 0 ? "rgba(43,213,118,.4)" : undefined });
+    p.pic(imgs.get(s), x + 12, yy + 12, 70, 70, 8, [...s.name][0]);
+    const mark = out ? "Rời bảng" : !c.base ? "" : !s.was ? "Mới vào" : n > 0 ? `▲ ${n}` : n < 0 ? `▼ ${-n}` : "giữ hạng", mc = out || n < 0 ? PG.red : n > 0 ? PG.green : PG.soft;
+    p.text(p.cut(s.name, pgBody(22, 700), cw - 116), x + 98, yy + 38, pgBody(22, 700));
+    p.run([[c.base ? `${s.was ? `#${s.was}` : "ngoài Top 200"} → ` : "", pgBody(21), PG.soft], [out ? "ngoài Top 200" : `#${s.pos}`, pgBody(out ? 21 : 26, 800), "#fff"]], x + 98, yy + 72);
+    p.text(mark, x + cw - 18, yy + 72, pgBody(22, 800), mc, "right");
+  });
+  if (more) p.text(`và ${more} bài khác, xem trên web`, X + cw + 40, y + (room / 2 - 1) * 108 + 56, pgBody(21), PG.soft);
+}
+function pdfYoutube(p, r, imgs) {
+  const { w: W, x: X } = PG;
+  let y = 216;
+  p.section("MV tăng nhiều lượt xem nhất", y, "xám: tuần trước");
+  y = pdfTop(p, r.mvs, imgs, y + 32, true) + 62;
+  p.section("Follower mạng xã hội", y, "tăng, giảm trong tuần");
+  y += 32;
+  const all = [...r.followers, ...(isNum(r.subs) ? [{ key: "youtube", name: "YouTube", value: r.subs, est_value: true, none: true }] : [])], cw = (W - 2 * X - 20) / 2, h = 214;
+  all.forEach((f, i) => {
+    const x = X + (i % 2) * (cw + 20), yy = y + Math.floor(i / 2) * (h + 20), color = (SO[f.key] || {}).color || "#fff";
+    p.box(x, yy, cw, h);
+    if (SO_ICON[f.key]) p.icon(SO_ICON[f.key], x + 28, yy + 27, 36, color);
+    else { p.g.fillStyle = color; p.g.beginPath(); p.g.roundRect(x + 27, yy + 31, 40, 28, 8); p.g.fill(); p.g.fillStyle = "#fff"; p.g.beginPath(); p.g.moveTo(x + 42, yy + 38); p.g.lineTo(x + 54, yy + 45); p.g.lineTo(x + 42, yy + 52); p.g.fill(); }
+    p.text(f.name, x + 80, yy + 54, pgBody(25, 700));
+    p.text(f.none ? "Không tính được" : pdfGain(f), x + 28, yy + 121, pgBody(f.none ? 32 : 48, f.none ? 700 : 900), f.none ? PG.soft : pdfColor(f.gain));
+    p.run([["Hiện có ", pgBody(21), PG.soft], [isNum(f.value) ? `${f.est_value ? "≈ " : ""}${fmt(f.value)}` : NA, pgBody(21, 700), "#fff"]], x + 28, yy + 159);
+    p.text(f.none ? "YouTube chỉ công bố số làm tròn" : f.est ? "Ước tính, vì thiếu số một thời gian" : f.from || f.to ? "Chưa đủ số cả tuần" : isNum(f.prev) ? `Tuần trước ${signed(f.prev)}` : "", x + 28, yy + 189, pgBody(19), f.est || f.from || f.to ? "#ffb020" : PG.dim);
+  });
+}
+function pdfTiktok(p, r, imgs) {
+  const { g } = p, { w: W, h: H, x: X } = PG, tt = r.tiktok, url = (v) => `${TT_ROOT}/@${v.handle}/video/${v.id}`;
+  let y = 216;
+  p.section("Clip nổi bật về Sơn Tùng", y, tt.clips.length ? "bấm vào clip để mở TikTok" : "");
+  y += 32;
+  const cw = (W - 2 * X - 40) / 3, ph = tt.own.length ? 346 : 410, ch = ph + 112;
+  tt.clips.slice(0, 6).forEach((v, i) => {
+    const x = X + (i % 3) * (cw + 20), yy = y + Math.floor(i / 3) * (ch + 18);
+    p.box(x, yy, cw, ch);
+    p.pic(imgs.get(v), x + 10, yy + 10, cw - 20, ph, 12, "▶", .4);
+    p.run([[wkViews(v), pgBody(27, 900), "#fff"], ["  lượt xem", pgBody(19), PG.soft]], x + 18, yy + ph + 50);
+    p.text(p.cut(`@${v.handle}`, pgBody(21, 600), cw - 36), x + 18, yy + ph + 84, pgBody(21, 600), PG.soft);
+    p.links.push([x, yy, cw, ch, url(v)]);
+  });
+  if (!tt.clips.length) p.text("Chưa có clip nào được lưu trong tuần này.", X, y + 34, pgBody(24), PG.soft);
+  y += (tt.clips.length ? Math.ceil(Math.min(6, tt.clips.length) / 3) * (ch + 18) : 60) + 44;
+  if (tt.own.length) {
+    p.section("Video của Sơn Tùng", y);
+    y += 26;
+    tt.own.forEach((v, i) => {
+      const x = X + i * (cw + 20);
+      p.box(x, y, cw, 112);
+      p.pic(imgs.get(v), x + 10, y + 10, 70, 92, 8, "▶", .4);
+      p.text(`${v.rounded ? "≈ " : ""}${signed(v.gain)}`, x + 96, y + 45, pgBody(25, 900), pdfColor(v.gain));
+      p.text(v.new ? "lượt xem, video mới" : "lượt xem trong tuần", x + 96, y + 73, pgBody(18), PG.soft);
+      if (!v.new) p.text(`đăng ${vnDate(v.at)}`, x + 96, y + 97, pgBody(17), PG.dim);
+      p.links.push([x, y, cw, 112, url(v)]);
+    });
+    y += 112 + 40;
+  }
+  const notes = [`Số liệu tính từ 08:00 thứ Hai ${vnDay(r.t0)} đến 08:00 thứ Hai ${vnDay(r.t1)}. Dấu ≈ là số ước tính hoặc đã làm tròn.`, ...r.notes, "Nguồn: Spotify, YouTube, kworb.net, Facebook, Instagram, TikTok, Threads, X."];
+  // As large as the space left allows.
+  for (let px = 20; px >= 11; px -= .5) {
+    const lines = notes.map((n) => p.wrap(n, pgBody(px), W - 2 * X - 24)), h = lines.flat().length * px * 1.5 + notes.length * px * .3;
+    if (y + h > H - 108 && px > 11) continue;
+    lines.forEach((l) => { g.fillStyle = "#e50914"; g.fillRect(X, y - px * .45, 7, 7); l.forEach((t) => { p.text(t, X + 24, y, pgBody(px), PG.soft); y += px * 1.5; }); y += px * .3; });
+    break;
+  }
+}
+// Pictures (JPEG bytes) → one PDF, a picture per page, with links over it: [{jpeg, w, h, links: [[x, y, w, h, url]]}].
+function pdfFile(pages, title) {
+  const te = new TextEncoder(), parts = [], at = [], PW = 595.28, PH = 841.89, k = PW / PG.w;
+  let size = 0, n = 2;
+  const put = (d) => { const b = typeof d === "string" ? te.encode(d) : d; parts.push(b); size += b.length; };
+  const obj = (id, dict, data) => { at[id] = size; put(`${id} 0 obj\n${dict}`); if (data) { put("\nstream\n"); put(data); put("\nendstream"); } put("\nendobj\n"); };
+  const hex = (s) => `<FEFF${[...Array(s.length)].map((_, i) => s.charCodeAt(i).toString(16).padStart(4, "0")).join("")}>`;
+  put("%PDF-1.4\n"); put(new Uint8Array([37, 226, 227, 207, 211, 10]));
+  const kids = [];
+  pages.forEach((p) => {
+    const page = ++n, pic = ++n, draw = ++n, body = te.encode(`q ${PW} 0 0 ${PH} 0 0 cm /I Do Q`);
+    const links = p.links.map(([x, y, w, h, url]) => `<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[${[x * k, PH - (y + h) * k, (x + w) * k, PH - y * k].map((v) => v.toFixed(2)).join(" ")}]/A<</S/URI/URI(${encodeURI(url).replace(/[()\\]/g, "\\$&")})>>>>`);
+    kids.push(`${page} 0 R`);
+    obj(page, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PW} ${PH}]/Resources<</XObject<</I ${pic} 0 R>>>>/Contents ${draw} 0 R/Annots[${links.join("")}]>>`);
+    obj(pic, `<</Type/XObject/Subtype/Image/Width ${p.w}/Height ${p.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${p.jpeg.length}>>`, p.jpeg);
+    obj(draw, `<</Length ${body.length}>>`, body);
+  });
+  obj(1, "<</Type/Catalog/Pages 2 0 R/ViewerPreferences<</DisplayDocTitle true>>>>");
+  obj(2, `<</Type/Pages/Kids[${kids.join(" ")}]/Count ${pages.length}>>`);
+  obj(++n, `<</Title${hex(title)}>>`);
+  const xref = size;
+  put(`xref\n0 ${n + 1}\n0000000000 65535 f \n${Array.from({ length: n }, (_, i) => `${String(at[i + 1]).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<</Size ${n + 1}/Root 1 0 R/Info ${n} 0 R>>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(parts, { type: "application/pdf" });
+}
+async function pdfPages(r) {
+  const every = `${r.text} ${r.name} ${r.name.toUpperCase()} BẢN TIN SỐ LIỆU NHẠC TRÊN SPOTIFY YOUTUBE & MẠNG XÃ HỘI TIKTOK Mốc đạt Stream mỗi ngày Bài hát tăng nhiều Hạng Follower Clip nổi bật Video của ≈▲▼`;
+  await Promise.all([pgHead(60), pgSub(35), pgBody(20), pgBody(20, 600), pgBody(20, 700), pgBody(20, 800), pgBody(20, 900)].map((f) => document.fonts.load(f, every).catch(() => null)));
+  const photo = PIC_PHOTOS.find((x) => x.id === PDF_PHOTOS[Math.floor(r.t0 / (7 * 86400)) % PDF_PHOTOS.length]);
+  const c = r.chart || { rows: [], left: [] }, imgs = new Map();
+  await Promise.all([...[...r.songs, ...c.rows, ...c.left].map(async (s) => imgs.set(s, await pdfImage(s.pic, s.cover))),
+    ...r.mvs.map(async (v) => imgs.set(v, await pdfImage(v.pic, `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`))),
+    ...[...r.tiktok.clips, ...r.tiktok.own].map(async (v) => imgs.set(v, await pdfImage(`data/tt/${encodeURIComponent(v.id)}.jpg`)))]);
+  const cover = await pdfImage(`assets/${photo.id}`);
+  if (cover) cover.photo = photo;
+  const pages = [[null, (p) => pdfCover(p, r, cover)], [["NHẠC TRÊN", "SPOTIFY"], (p) => pdfSpotify(p, r, imgs)],
+    [["YOUTUBE &", "MẠNG XÃ HỘI"], (p) => pdfYoutube(p, r, imgs)], [["", "TIKTOK"], (p) => pdfTiktok(p, r, imgs)]];
+  const cv = document.createElement("canvas"), out = [];
+  cv.width = PG.w * PG.z; cv.height = Math.round(PG.h * PG.z);
+  for (const [i, [title, draw]] of pages.entries()) {
+    const p = pdfPen(cv);
+    p.g.setTransform(PG.z, 0, 0, PG.z, 0, 0);
+    pdfBase(p, r, title, i + 1, pages.length);
+    draw(p);
+    const blob = await new Promise((done) => cv.toBlob(done, "image/jpeg", .9));
+    if (!blob) throw new Error("toBlob");
+    out.push({ blob, jpeg: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height, links: p.links });
+  }
+  cv.width = cv.height = 0; // phones: give the memory back at once
+  return out;
+}
+let pdfUrls = [];
+async function openPdf(r) {
+  pdfUrls.forEach((u) => URL.revokeObjectURL(u));
+  pdfUrls = [];
+  openModal(`<div class="wk-pdf"><h2 class="h2">Bản tin <span class="hl">PDF.</span></h2>
+    <div class="row wk-pdf-do"><button type="button" class="btn" id="pdfSave" disabled>Lưu PDF về máy</button><button type="button" class="btn ghost" id="pdfSend" hidden>Gửi PDF</button></div>
+    <div class="wk-pages" id="pdfPages"><p class="muted">Đang vẽ bản tin…</p></div></div>`);
+  const box = $("#pdfPages"), name = `ban-tin-tuan-${r.from}-${r.to}.pdf`;
+  const link = (blob) => { const u = URL.createObjectURL(blob); pdfUrls.push(u); return u; };
+  try {
+    const pages = await pdfPages(r);
+    if (!box.isConnected) return;
+    const blob = pdfFile(pages, `Bản tin số liệu ${r.name}, tuần ${wkName(r)}`), url = link(blob);
+    box.innerHTML = pages.map((p, i) => `<img src="${link(p.blob)}" alt="Trang ${i + 1}" width="${PG.w}" height="${PG.h}">`).join("");
+    $("#pdfSave").disabled = false;
+    $("#pdfSave").onclick = () => {
+      const a = Object.assign(document.createElement("a"), { href: url, download: name });
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    };
+    const files = [new File([blob], name, { type: "application/pdf" })];
+    $("#pdfSend").hidden = !(navigator.canShare && navigator.canShare({ files }));
+    $("#pdfSend").onclick = () => navigator.share({ files }).catch(() => {});
+  } catch (e) {
+    console.error(e);
+    if (box.isConnected) box.innerHTML = `<p class="muted">Chưa tạo được PDF. Bạn đóng cửa sổ này rồi thử&nbsp;lại nhé.</p>`;
+  }
 }
 
 /* ======================================================= chrome & render */
