@@ -3520,6 +3520,7 @@ const PIC_PHOTOS = [
   { id: "photo-birthday.jpg", face: [.5, .56, .25], only: true, wide: { face: [.37, .5, 0], dark: true } },
 ];
 // tall: apps cover the top and the bottom of a Story / TikTok, so the text ends well above the edge.
+// corner (bulletin only): the red light sits in the corner, this wide.
 // post: 4:5, the upright size of a Facebook / Instagram post.
 // wide: 1.91:1 (1200 × 630, drawn 1.6 times larger to stay sharp), the text on the left and the photo on the right.
 // mid, room: the middle and the width of the text; faceX, faceY, facePx: where the face goes and its height.
@@ -3530,6 +3531,7 @@ const PIC_SIZES = {
   post: { w: 1440, h: 1800, label: ["Đứng 4:5", "Facebook, IG"], sky: 50, chin: true, mid: 720, room: 1250, faceX: 720, faceY: 350, facePx: 380, end: 1570, foot: 1736, gap: 1.7, k: 1.36, file: "dung-4x5" },
   wide: { w: 1920, h: 1008, label: ["Ngang", "Facebook"], sky: 40, mid: 610, room: 1000, faceX: 1470, faceY: 390, facePx: 330, start: 56, end: 806, foot: 962, gap: 1.7, k: 1.22, file: "ngang" },
 };
+Object.entries(PIC_SIZES).forEach(([key, z]) => (z.key = key));
 // Small logos beside the numbers (Simple Icons, CC0 licence), on a 24 × 24 grid.
 const PIC_LOGOS = {
   YouTube: "M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z",
@@ -3697,9 +3699,9 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
   return { cv, top };
 }
 // Where the photo goes before anyone moves it: {x, y, w, h} of its usable part.
-function picPlace(photo, img, sizeKey, top) {
-  photo = { ...photo, ...photo[sizeKey] };
-  const { w: W, h: H, k, faceX: mid, start, sky, chin, ...z } = PIC_SIZES[sizeKey], iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+function picPlace(photo, img, size, top) {
+  photo = { ...photo, ...photo[size.key] };
+  const { w: W, h: H, k, faceX: mid, start, sky, chin, ...z } = size, iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   if (photo.cut) {
     const bottom = start ? H : top + 150 * k, room = bottom - sky, s = Math.min(room / ih, (start ? 980 : W * .9) / iw);
     return { sx: 0, x: mid - iw * s * photo.mid, y: bottom - ih * s, w: iw * s, h: ih * s };
@@ -3711,9 +3713,9 @@ function picPlace(photo, img, sizeKey, top) {
   return { sx, x: mid - fx * iw * s + sx * s, y: Math.min(0, Math.max(faceY - fy * ih * s, need - ih * s)), w: (iw - sx) * s, h: ih * s };
 }
 const picMoved = (b, v) => { const w = b.w * v.z, h = b.h * v.z; return { ...b, x: b.x + b.w / 2 + v.x - w / 2, y: b.y + b.h / 2 + v.y - h / 2, w, h }; };
-function paintPicture(cv, layer, photo, img, sizeKey, view) {
-  const { w: W, h: H, k, mid, room, start } = PIC_SIZES[sizeKey], top = layer.top, g = cv.getContext("2d");
-  const p = picMoved(picPlace(photo, img, sizeKey, top), view), iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+function paintPicture(cv, layer, photo, img, size, view) {
+  const { w: W, h: H, k, mid, room, start } = size, top = layer.top, g = cv.getContext("2d");
+  const p = picMoved(picPlace(photo, img, size, top), view), iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   g.fillStyle = "#050505";
   g.fillRect(0, 0, W, H);
   g.imageSmoothingQuality = "high";
@@ -3748,11 +3750,12 @@ function paintPicture(cv, layer, photo, img, sizeKey, view) {
     shade(0, fadeTop, 0, fadeEnd);
     g.fillRect(0, fadeTop, W, H - fadeTop);
   }
-  glow(mid, H + 160, H * .42, "rgba(229,9,20,.34)");
+  if (size.corner) glow(W, H, size.corner, "rgba(229,9,20,.2)"); // the bulletin
+  else glow(mid, H + 160, H * .42, "rgba(229,9,20,.34)");
   g.drawImage(layer.cv, 0, 0);
 }
 // own: the photo picked on this device; it lives in this page's memory only and is gone when the page closes.
-const PIC = { size: "tall", photo: null, own: null, views: {}, url: null, blob: null, seq: 0 };
+const PIC = { size: "tall", photo: null, own: null, views: {}, url: null, file: null, seq: 0 };
 async function picOwnPhoto(file) {
   const url = URL.createObjectURL(file);
   try {
@@ -3772,57 +3775,45 @@ async function picOwnPhoto(file) {
     return { id: "own", face: [.5, .38, 0], img: cv, thumb: th.toDataURL("image/jpeg", .8) };
   } finally { URL.revokeObjectURL(url); }
 }
-function openShare(it) {
-  const photos = PIC_PHOTOS.filter((p) => !p.only || p.id === it.photo);
-  const songPhoto = it.photo && photos.some((p) => p.id === it.photo) ? it.photo : /supercar/i.test(it.name) ? "cover-supercar.jpg" : null;
-  PIC.photo = songPhoto || PIC_PHOTOS[it.artist ? 0 : [...it.key].reduce((s, c) => s + c.charCodeAt(0), 0) % 3].id;
-  PIC.views = {};
-  openModal(`<div class="pic">
-    <h2 class="h2">Tạo ảnh <span class="hl">để đăng.</span></h2>
-    <div class="pic-grid">
-      <div class="pic-left">
+// The parts of the window that every picture shares: the preview to drag, the background photos, the buttons.
+const PIC_LEFT = `<div class="pic-left">
         <div class="pic-view" id="picView"><canvas id="picCanvas" role="img" aria-label="Ảnh xem trước"></canvas><span class="muted" id="picWait">Đang vẽ ảnh…</span></div>
         <div class="pic-tools"><button type="button" class="btn ghost sm" id="picMove" aria-pressed="false">Chỉnh hình</button>
           <label>Thu phóng <input type="range" id="picZoom" min="-100" max="200" value="0"></label>
           <button type="button" class="btn ghost sm" id="picReset">Đặt lại</button></div>
         <p class="faint pic-hint" id="picHint"></p>
-      </div>
-      <div class="pic-side">
-        <div class="field"><label>Khổ ảnh</label><div class="seg" id="picSize">${Object.entries(PIC_SIZES).map(([k, z]) => `<button type="button" data-v="${k}">${z.label[0]}<small>${z.label[1]}</small></button>`).join("")}</div></div>
-        <div class="field"><label>Hình nền</label>
+      </div>`;
+const picBackgrounds = (photos) => `<div class="field"><label>Hình nền</label>
           <div class="pic-own"><button type="button" class="btn ghost mine" id="picMine" aria-label="Ảnh của bạn" hidden><img alt=""></button><button type="button" class="btn ghost" id="picPick">↑ Tải ảnh của bạn lên</button><input type="file" id="picFile" accept="image/*" hidden></div>
           <p class="faint pic-hint">Ảnh chỉ mở trên máy bạn, không gửi đi và không lưu&nbsp;lại.</p>
-          <div class="pic-photos" id="picPhotos">${photos.map((p, i) => `<button type="button" data-v="${p.id}" class="${p.cut ? "cut" : ""}" aria-label="Hình nền ${i + 1}"><img src="assets/${p.id}" alt="" loading="lazy" ${p.face ? `style="object-position:${p.face[0] * 100}% ${p.face[1] * 100}%"` : ""}></button>`).join("")}</div></div>
-        <div class="row pic-do"><button type="button" class="btn" id="picSave" disabled>Lưu ảnh về máy</button><button type="button" class="btn ghost" id="picSend" hidden>Chia sẻ</button></div>
-        <div class="field"><label for="picCaption">Caption (sửa được)</label><textarea class="input" id="picCaption" rows="9">${esc(picCaption(it))}</textarea></div>
-        <button type="button" class="btn ghost" id="picCopy">Sao chép caption</button>
-        ${it.type === "soon" ? `<p class="faint pic-note">Mốc này chưa đạt, nên ảnh ghi “Sắp chạm mốc” và ngày ước&nbsp;tính. Khi đạt rồi, ảnh “Đã chạm mốc” nằm ở mục Vừa đạt trong tab Lịch&nbsp;mốc.</p>` : ""}
-        ${it.type === "year" && isNum(it.value) ? `<p class="faint pic-note">Số trên ảnh là số lúc này. Gần đến ngày đăng, bạn mở lại để lấy số mới&nbsp;nhất.</p>` : ""}
-      </div>
-    </div></div>`);
-  const file = () => `${slugify(it.name)}-${it.type === "soon" ? "sap-cham-" : it.type === "done" ? "da-cham-" : ""}${it.type === "year" ? (it.years ? `${it.years}-nam` : vnDate(it.eta).replace(/\//g, "-")) : it.goal || slugify(it.label)}-${PIC_SIZES[PIC.size].file}.png`;
-  const cv = $("#picCanvas"), zoom = $("#picZoom"), layers = {}, touch = matchMedia("(pointer: coarse)").matches;
-  const view = () => (PIC.views[`${PIC.photo}:${PIC.size}`] ||= { x: 0, y: 0, z: 1 });
+          <div class="pic-photos" id="picPhotos">${photos.map((p, i) => `<button type="button" data-v="${p.id}" class="${p.cut ? "cut" : ""}" aria-label="Hình nền ${i + 1}"><img src="assets/${p.id}" alt="" loading="lazy" ${p.face ? `style="object-position:${p.face[0] * 100}% ${p.face[1] * 100}%"` : ""}></button>`).join("")}</div></div>`;
+const picButtons = (what) => `<div class="row pic-do"><button type="button" class="btn" id="picSave" disabled>Lưu ${what} về máy</button><button type="button" class="btn ghost" id="picSend" hidden>Chia sẻ</button></div>`;
+// Makes the preview work: choosing, dragging and zooming the photo, saving and sending. o: size() and layer() of the
+// picture on show, file(canvas) → the File to save, drawn() after another photo or size is chosen. Returns draw().
+function picEditor(o) {
+  const cv = $("#picCanvas"), zoom = $("#picZoom"), touch = matchMedia("(pointer: coarse)").matches;
+  const view = () => (PIC.views[`${PIC.photo}:${o.size().key}`] ||= { x: 0, y: 0, z: 1 });
   let now = null, frame = 0, moving = false; // now: what is on the canvas {layer, photo, img}
   const paint = () => {
     frame = 0;
     if (!now) return;
-    paintPicture(cv, now.layer, now.photo, now.img, PIC.size, view());
+    paintPicture(cv, now.layer, now.photo, now.img, o.size(), view());
     zoom.value = Math.round(Math.log2(view().z) * 100);
   };
   // The file is made once the picture has been still for a moment.
-  const makeFile = debounce(() => {
+  const makeFile = debounce(async () => {
     const seq = PIC.seq;
     if (!cv.isConnected || !now) return;
     if (frame) { cancelAnimationFrame(frame); paint(); }
-    cv.toBlob((blob) => {
-      if (seq !== PIC.seq || !cv.isConnected || !blob) return;
-      if (PIC.url) URL.revokeObjectURL(PIC.url);
-      PIC.blob = blob;
-      PIC.url = URL.createObjectURL(blob);
-      $("#picSave").disabled = $("#picSend").disabled = false;
-      $("#picSend").hidden = !(navigator.canShare && navigator.canShare({ files: [new File([blob], file(), { type: "image/png" })] }));
-    }, "image/png");
+    let f = null;
+    try { f = await o.file(cv); } catch (e) { console.error(e); }
+    if (seq !== PIC.seq || !cv.isConnected) return;
+    if (!f) return toast({ title: "Chưa tạo được file", body: "Bạn đóng cửa sổ này rồi thử lại nhé.", level: "warning" });
+    if (PIC.url) URL.revokeObjectURL(PIC.url);
+    PIC.file = f;
+    PIC.url = URL.createObjectURL(f);
+    $("#picSave").disabled = $("#picSend").disabled = false;
+    $("#picSend").hidden = !(navigator.canShare && navigator.canShare({ files: [f] }));
   }, 250);
   const changed = () => {
     PIC.seq++;
@@ -3833,7 +3824,7 @@ function openShare(it) {
   // Move by (dx, dy) and zoom by r around the point (fx, fy), all in picture pixels; part of the photo always stays in view.
   const adjust = (dx, dy, r = 1, fx = null, fy = null) => {
     if (!now) return;
-    const v = view(), { w: W, h: H, faceX, faceY, mid, room, start } = PIC_SIZES[PIC.size], base = picPlace(now.photo, now.img, PIC.size, now.layer.top);
+    const v = view(), { w: W, h: H, faceX, faceY, mid, room, start } = o.size(), base = picPlace(now.photo, now.img, o.size(), now.layer.top);
     const cx = base.x + base.w / 2, cy = base.y + base.h / 2, z = Math.min(4, Math.max(.5, v.z * r)), q = z / v.z;
     if (fx == null) { fx = faceX; fy = faceY; }
     v.x = fx + (cx + v.x - fx) * q + dx - cx;
@@ -3854,20 +3845,19 @@ function openShare(it) {
   const draw = async () => {
     const seq = ++PIC.seq;
     now = null;
-    $$("#picSize button").forEach((b) => b.classList.toggle("on", b.dataset.v === PIC.size));
     $$("#picPhotos button").forEach((b) => b.classList.toggle("on", b.dataset.v === PIC.photo));
     $("#picMine").hidden = !PIC.own;
     $("#picMine").classList.toggle("on", PIC.photo === "own");
     if (PIC.own) $("#picMine img").src = PIC.own.thumb;
     $("#picPick").textContent = PIC.own ? "Đổi ảnh khác" : "↑ Tải ảnh của bạn lên";
-    $(".pic-grid").dataset.size = PIC.size;
+    if (o.drawn) o.drawn();
     $("#picSave").disabled = $("#picSend").disabled = true;
     try {
       const photo = PIC.photo === "own" ? PIC.own : PIC_PHOTOS.find((p) => p.id === PIC.photo);
-      const [img, layer] = await Promise.all([photo.img || picImage(photo.id), (layers[PIC.size] ||= picTextLayer(it, PIC.size))]);
+      const [img, layer] = await Promise.all([photo.img || picImage(photo.id), o.layer()]);
       if (seq !== PIC.seq || !cv.isConnected) return;
-      cv.width = PIC_SIZES[PIC.size].w;
-      cv.height = PIC_SIZES[PIC.size].h;
+      cv.width = o.size().w;
+      cv.height = o.size().h;
       now = { photo, img, layer };
       paint();
       $("#picWait").hidden = true;
@@ -3901,9 +3891,8 @@ function openShare(it) {
     adjust(0, 0, Math.exp(-e.deltaY / 200), ...at(e));
   }, { passive: false });
   zoom.oninput = () => adjust(0, 0, 2 ** (zoom.value / 100) / view().z);
-  $("#picReset").onclick = () => { delete PIC.views[`${PIC.photo}:${PIC.size}`]; if (now) changed(); };
+  $("#picReset").onclick = () => { delete PIC.views[`${PIC.photo}:${o.size().key}`]; if (now) changed(); };
   $("#picMove").onclick = () => setMoving(!moving);
-  $$("#picSize button").forEach((b) => (b.onclick = () => { PIC.size = b.dataset.v; draw(); }));
   $$("#picPhotos button").forEach((b) => (b.onclick = () => { PIC.photo = b.dataset.v; draw(); }));
   $("#picMine").onclick = () => { PIC.photo = "own"; draw(); };
   $("#picPick").onclick = () => $("#picFile").click();
@@ -3920,19 +3909,48 @@ function openShare(it) {
     draw();
   };
   $("#picSave").onclick = () => {
-    const a = Object.assign(document.createElement("a"), { href: PIC.url, download: file() });
+    const a = Object.assign(document.createElement("a"), { href: PIC.url, download: PIC.file.name });
     document.body.appendChild(a);
     a.click();
     a.remove();
   };
-  $("#picSend").onclick = () => navigator.share({ files: [new File([PIC.blob], file(), { type: "image/png" })] }).catch(() => {});
+  $("#picSend").onclick = () => navigator.share({ files: [PIC.file] }).catch(() => {});
+  setMoving(false);
+  draw();
+  return draw;
+}
+function openShare(it) {
+  const photos = PIC_PHOTOS.filter((p) => !p.only || p.id === it.photo);
+  const songPhoto = it.photo && photos.some((p) => p.id === it.photo) ? it.photo : /supercar/i.test(it.name) ? "cover-supercar.jpg" : null;
+  PIC.photo = songPhoto || PIC_PHOTOS[it.artist ? 0 : [...it.key].reduce((s, c) => s + c.charCodeAt(0), 0) % 3].id;
+  PIC.views = {};
+  openModal(`<div class="pic">
+    <h2 class="h2">Tạo ảnh <span class="hl">để đăng.</span></h2>
+    <div class="pic-grid">
+      ${PIC_LEFT}
+      <div class="pic-side">
+        <div class="field"><label>Khổ ảnh</label><div class="seg" id="picSize">${Object.entries(PIC_SIZES).map(([k, z]) => `<button type="button" data-v="${k}">${z.label[0]}<small>${z.label[1]}</small></button>`).join("")}</div></div>
+        ${picBackgrounds(photos)}
+        ${picButtons("ảnh")}
+        <div class="field"><label for="picCaption">Caption (sửa được)</label><textarea class="input" id="picCaption" rows="9">${esc(picCaption(it))}</textarea></div>
+        <button type="button" class="btn ghost" id="picCopy">Sao chép caption</button>
+        ${it.type === "soon" ? `<p class="faint pic-note">Mốc này chưa đạt, nên ảnh ghi “Sắp chạm mốc” và ngày ước&nbsp;tính. Khi đạt rồi, ảnh “Đã chạm mốc” nằm ở mục Vừa đạt trong tab Lịch&nbsp;mốc.</p>` : ""}
+        ${it.type === "year" && isNum(it.value) ? `<p class="faint pic-note">Số trên ảnh là số lúc này. Gần đến ngày đăng, bạn mở lại để lấy số mới&nbsp;nhất.</p>` : ""}
+      </div>
+    </div></div>`);
+  const file = () => `${slugify(it.name)}-${it.type === "soon" ? "sap-cham-" : it.type === "done" ? "da-cham-" : ""}${it.type === "year" ? (it.years ? `${it.years}-nam` : vnDate(it.eta).replace(/\//g, "-")) : it.goal || slugify(it.label)}-${PIC_SIZES[PIC.size].file}.png`;
+  const layers = {}, size = () => PIC_SIZES[PIC.size];
+  const draw = picEditor({
+    size, layer: () => (layers[PIC.size] ||= picTextLayer(it, PIC.size)),
+    drawn: () => { $$("#picSize button").forEach((b) => b.classList.toggle("on", b.dataset.v === PIC.size)); $(".pic-grid").dataset.size = PIC.size; },
+    file: (cv) => new Promise((done) => cv.toBlob((b) => done(b && new File([b], file(), { type: "image/png" })), "image/png")),
+  });
+  $$("#picSize button").forEach((b) => (b.onclick = () => { PIC.size = b.dataset.v; draw(); }));
   $("#picCopy").onclick = async () => {
     const box = $("#picCaption");
     try { await navigator.clipboard.writeText(box.value); } catch (e) { box.select(); document.execCommand("copy"); }
     toast({ title: "Đã sao chép caption", level: "success" });
   };
-  setMoving(false);
-  draw();
 }
 
 /* ------------------------------------------------ weekly bulletin (private view) */
@@ -4110,8 +4128,8 @@ function pdfPen(cv) {
 const pdfGain = (g) => (g && isNum(g.gain) ? `${g.est ? "≈ " : ""}${signed(g.gain)}` : NA);
 const pdfColor = (n) => (n > 0 ? PG.green : n < 0 ? PG.red : PG.soft);
 
-function pdfBase(p, r, title, H = PG.h) {
-  const { g } = p, { w: W, x: X } = PG;
+function pdfBase(p, r, title) {
+  const { g } = p, { w: W, h: H, x: X } = PG;
   g.fillStyle = "#050505"; g.fillRect(0, 0, W, H);
   const glow = g.createRadialGradient(W, H, 0, W, H, 900);
   glow.addColorStop(0, "rgba(229,9,20,.2)"); glow.addColorStop(1, "rgba(229,9,20,0)");
@@ -4122,35 +4140,33 @@ function pdfBase(p, r, title, H = PG.h) {
     g.fillStyle = "#e50914"; g.fillRect(X + wa, 128 - px * 1.02, wb + 44, px * 1.3);
     p.text(b, X + wa + 22, 128, pgHead(px));
   }
+  pdfFoot(p, r, H);
+}
+function pdfFoot(p, r, H) {
+  const { g } = p, { w: W, x: X } = PG;
   g.fillStyle = "rgba(255,255,255,.14)"; g.fillRect(X, H - 84, W - 2 * X, 1.5);
   p.run([["SƠN TÙNG M-TP's ", pgHead(20), "#fff"], ["DATA TRACKING", pgHead(20), PG.red]], X, H - 44);
   p.text(`Tuần ${wkName(r)}`, W - X, H - 44, pgBody(20), PG.dim, "right");
 }
-function pdfCover(p, r, img, logo = null, post = false) {
+// The first page, or the 4:5 picture: its text on a transparent layer, and the shape paintPicture needs to put the photo
+// under it, so both work like the pictures of "Tạo ảnh".
+function pdfCover(p, r, logo, post) {
   const { g } = p, { w: W, x: X } = PG, sp = r.spotify, all = r.milestones, done = all.length > 4 ? all.slice(0, 3) : all;
   const rows = Math.min(4, all.length), big = post ? 286 : 296, small = post ? 200 : 208, gap = post ? 20 : 24;
   const tall = big + gap + small + (rows ? gap + 72 + rows * 42 : 0);
   // Few milestones: a taller photo, the rest moves down.
-  const down = post ? PG.post - 112 - tall - 850 : Math.min(150, Math.round((790 - tall) * .8)), edge = 800 + down;
+  const down = post ? PG.post - 112 - tall - 850 : Math.min(150, Math.round((790 - tall) * .8));
   const y1 = 850 + down, y2 = y1 + big + gap, y3 = y2 + small + gap;
-  g.save();
-  g.beginPath(); g.rect(0, 0, W, edge); g.clip();
-  if (img) {
-    const [fx, fy, fh] = img.photo.face, iw = img.naturalWidth, ih = img.naturalHeight;
-    const s = Math.max(W / 2 / (Math.min(fx, 1 - fx) * iw) * (img.photo.dark ? 0 : 1), edge / ih, 185 / (fh * ih));
-    g.imageSmoothingQuality = "high";
-    g.drawImage(img, W / 2 - fx * iw * s, Math.min(0, Math.max(270 + down / 2 - fy * ih * s, edge - ih * s)), iw * s, ih * s);
-  }
-  const fade = g.createLinearGradient(0, 330 + down, 0, edge);
-  [[0, 0], [.35, .4], [.65, .85], [1, 1]].forEach(([at, a]) => fade.addColorStop(at, `rgba(5,5,5,${a})`));
-  g.fillStyle = fade; g.fillRect(0, 330 + down, W, edge - 330 - down);
-  g.restore();
   if (logo) {
     g.save(); g.globalAlpha = .75;
+    g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = 22; // stands out on a light photo too
     g.drawImage(logo, W - X - 180, 62, 180, 180 * logo.naturalHeight / logo.naturalWidth);
     g.restore();
   }
-  p.text("BẢN TIN SỐ LIỆU", W / 2, 606 + down, pgSub(38), "#ff4152", "center");
+  g.save();
+  g.shadowColor = "rgba(0,0,0,.95)"; g.shadowBlur = 24;
+  for (let i = 0; i < 2; i++) p.text("BẢN TIN SỐ LIỆU", W / 2, 606 + down, pgSub(38), "#ff4152", "center");
+  g.restore();
   const name = r.name.toUpperCase(), week = wkName(r);
   p.text(name, W / 2, 690 + down, pgHead(p.fit(name, pgHead, 82, W - 2 * X)), "#fff", "center");
   const bw = p.width(week, pgHead(46)) + 60;
@@ -4189,6 +4205,18 @@ function pdfCover(p, r, img, logo = null, post = false) {
     });
     if (all.length > done.length) p.text(`và ${all.length - done.length} mốc khác`, X + 30, y3 + 88 + 3 * 42, pgBody(22), PG.soft);
   }
+  return down;
+}
+const WK_Z = 1.3, WK_PHOTO = {}; // sharp enough, and light enough to drag on a phone; the photo chosen for each week
+async function wkCover(r, post) {
+  await pdfFonts(r);
+  const H = post ? PG.post : PG.h, z = (n) => n * WK_Z, cv = Object.assign(document.createElement("canvas"), { width: z(PG.w), height: z(H) });
+  const p = pdfPen(cv), logo = post && await pdfImage("assets/logo-be-may.png");
+  if (post && !logo) throw new Error("logo");
+  p.g.setTransform(WK_Z, 0, 0, WK_Z, 0, 0);
+  pdfFoot(p, r, H);
+  const down = pdfCover(p, r, logo, post);
+  return { cv, top: z(566 + down), size: { key: post ? "wk-post" : "wk-page", w: cv.width, h: cv.height, mid: z(620), room: z(1100), faceX: z(620), faceY: z(270 + down / 2), facePx: z(185), sky: z(50), k: 1.1 * WK_Z, chin: true, corner: z(900) } };
 }
 // Five rows with a picture, a name, this week's gain and a bar next to last week's.
 function pdfTop(p, rows, imgs, y, wide) {
@@ -4326,61 +4354,75 @@ function pdfFile(pages, title) {
   put(`xref\n0 ${n + 1}\n0000000000 65535 f \n${Array.from({ length: n }, (_, i) => `${String(at[i + 1]).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<</Size ${n + 1}/Root 1 0 R/Info ${n} 0 R>>\nstartxref\n${xref}\n%%EOF`);
   return new Blob(parts, { type: "application/pdf" });
 }
-async function pdfPages(r, post = false) {
+async function pdfFonts(r) {
   const every = `${r.text} ${r.name} ${r.name.toUpperCase()} BẢN TIN SỐ LIỆU NHẠC TRÊN SPOTIFY YOUTUBE & MẠNG XÃ HỘI TIKTOK Mốc đạt Stream mỗi ngày Bài hát tăng nhiều Hạng Follower Clip nổi bật Video của ≈▲▼`;
   await Promise.all([pgHead(60), pgSub(35), pgBody(20), pgBody(20, 600), pgBody(20, 700), pgBody(20, 800), pgBody(20, 900)].map((f) => document.fonts.load(f, every).catch(() => null)));
-  const photo = PIC_PHOTOS.find((x) => x.id === PDF_PHOTOS[Math.floor(r.t0 / (7 * 86400)) % PDF_PHOTOS.length]);
+}
+const pdfJpeg = async (cv, links = []) => {
+  const blob = await new Promise((done) => cv.toBlob(done, "image/jpeg", .92));
+  if (!blob) throw new Error("toBlob");
+  return { blob, jpeg: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height, links };
+};
+// The pages after the first one.
+async function pdfPages(r) {
+  await pdfFonts(r);
   const c = r.chart || { rows: [], left: [] }, imgs = new Map();
-  if (!post) await Promise.all([...[...r.songs, ...c.rows, ...c.left].map(async (s) => imgs.set(s, await pdfImage(s.pic, s.cover))),
+  await Promise.all([...[...r.songs, ...c.rows, ...c.left].map(async (s) => imgs.set(s, await pdfImage(s.pic, s.cover))),
     ...r.mvs.map(async (v) => imgs.set(v, await pdfImage(v.pic, `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`))),
     ...[...r.tiktok.clips, ...r.tiktok.own].map(async (v) => imgs.set(v, await pdfImage(`data/tt/${encodeURIComponent(v.id)}.jpg`)))]);
-  const [cover, logo] = await Promise.all([pdfImage(`assets/${photo.id}`), post && pdfImage("assets/logo-be-may.png")]);
-  if (cover) cover.photo = photo;
-  const pages = post ? [[null, (p) => pdfCover(p, r, cover, logo, true)]] : [[null, (p) => pdfCover(p, r, cover)], [["NHẠC TRÊN", "SPOTIFY"], (p) => pdfSpotify(p, r, imgs)],
-    [["YOUTUBE &", "MẠNG XÃ HỘI"], (p) => pdfYoutube(p, r, imgs)], [["", "TIKTOK"], (p) => pdfTiktok(p, r, imgs)]];
+  const pages = [[["NHẠC TRÊN", "SPOTIFY"], (p) => pdfSpotify(p, r, imgs)], [["YOUTUBE &", "MẠNG XÃ HỘI"], (p) => pdfYoutube(p, r, imgs)], [["", "TIKTOK"], (p) => pdfTiktok(p, r, imgs)]];
   const cv = document.createElement("canvas"), out = [];
-  cv.width = PG.w * PG.z; cv.height = Math.round((post ? PG.post : PG.h) * PG.z);
+  cv.width = PG.w * PG.z; cv.height = Math.round(PG.h * PG.z);
   for (const [title, draw] of pages) {
     const p = pdfPen(cv);
     p.g.setTransform(PG.z, 0, 0, PG.z, 0, 0);
-    pdfBase(p, r, title, post ? PG.post : PG.h);
+    pdfBase(p, r, title);
     draw(p);
-    const blob = await new Promise((done) => cv.toBlob(done, "image/jpeg", post ? .94 : .9));
-    if (!blob) throw new Error("toBlob");
-    out.push({ blob, jpeg: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height, links: p.links });
+    out.push(await pdfJpeg(cv, p.links));
   }
   cv.width = cv.height = 0; // phones: give the memory back at once
   return out;
 }
 let pdfUrls = [];
 async function openPdf(r, post = false) {
-  const what = post ? "hình" : "PDF";
+  const photos = PIC_PHOTOS.filter((p) => !p.only), name = `ban-tin-tuan-${r.from}-${r.to}.${post ? "jpg" : "pdf"}`;
   pdfUrls.forEach((u) => URL.revokeObjectURL(u));
   pdfUrls = [];
-  openModal(`<div class="wk-pdf"><h2 class="h2">${post ? `Hình <span class="hl">đăng.</span>` : `Bản tin <span class="hl">PDF.</span>`}</h2>
-    <div class="row wk-pdf-do"><button type="button" class="btn" id="pdfSave" disabled>Lưu ${what} về máy</button><button type="button" class="btn ghost" id="pdfSend" hidden>Gửi ${what}</button></div>
-    <div class="wk-pages${post ? " one" : ""}" id="pdfPages"><p class="muted">Đang vẽ…</p></div></div>`);
-  const box = $("#pdfPages"), name = `ban-tin-tuan-${r.from}-${r.to}.${post ? "jpg" : "pdf"}`;
-  const link = (blob) => { const u = URL.createObjectURL(blob); pdfUrls.push(u); return u; };
-  try {
-    const pages = await pdfPages(r, post);
-    if (!box.isConnected) return;
-    const blob = post ? pages[0].blob : pdfFile(pages, `Bản tin số liệu ${r.name}, tuần ${wkName(r)}`), url = link(blob);
-    box.innerHTML = pages.map((p, i) => `<img src="${link(p.blob)}" alt="${post ? "Hình đăng Facebook" : `Trang ${i + 1}`}" width="${PG.w}" height="${post ? PG.post : PG.h}">`).join("");
-    $("#pdfSave").disabled = false;
-    $("#pdfSave").onclick = () => {
-      const a = Object.assign(document.createElement("a"), { href: url, download: name });
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    };
-    const files = [new File([blob], name, { type: blob.type })];
-    $("#pdfSend").hidden = !(navigator.canShare && navigator.canShare({ files }));
-    $("#pdfSend").onclick = () => navigator.share({ files }).catch(() => {});
-  } catch (e) {
-    console.error(e);
-    if (box.isConnected) box.innerHTML = `<p class="muted">Chưa tạo được ${what}. Bạn đóng cửa sổ này rồi thử&nbsp;lại nhé.</p>`;
+  // The same photo and the same framing when the week is opened again, until the page is closed.
+  const mine = (WK_PHOTO[r.id] ||= { photo: PDF_PHOTOS[Math.floor(r.t0 / (7 * 86400)) % PDF_PHOTOS.length], views: {} });
+  PIC.photo = mine.photo;
+  PIC.views = mine.views;
+  openModal(`<div class="pic wk-pdf">
+    <h2 class="h2">${post ? `Hình <span class="hl">đăng.</span>` : `Bản tin <span class="hl">PDF.</span>`}</h2>
+    <div class="pic-grid" data-size="${post ? "post" : "page"}">
+      ${PIC_LEFT}
+      <div class="pic-side">
+        ${picBackgrounds(photos)}
+        ${picButtons(post ? "hình" : "PDF")}
+        ${post ? "" : `<p class="faint pic-note">Hình nền chỉ có ở trang đầu. Các trang còn lại ở bên&nbsp;dưới.</p>`}
+      </div>
+    </div>
+    ${post ? "" : `<div class="wk-pages" id="pdfPages"><p class="muted">Đang vẽ các trang còn lại…</p></div>`}</div>`);
+  const cover = wkCover(r, post);
+  let size = null;
+  cover.then((c) => (size = c.size), () => {});
+  const rest = post ? null : pdfPages(r);
+  if (rest) {
+    const box = $("#pdfPages");
+    rest.then((pages) => {
+      if (!box.isConnected) return;
+      box.innerHTML = pages.map((p, i) => { const u = URL.createObjectURL(p.blob); pdfUrls.push(u); return `<img src="${u}" alt="Trang ${i + 2}" width="${PG.w}" height="${PG.h}">`; }).join("");
+    }).catch((e) => { console.error(e); if (box.isConnected) box.innerHTML = `<p class="muted">Chưa vẽ được các trang này. Bạn đóng cửa sổ rồi thử&nbsp;lại nhé.</p>`; });
   }
+  picEditor({
+    size: () => size || { key: post ? "wk-post" : "wk-page" }, layer: () => cover,
+    drawn: () => { mine.photo = PIC.photo; },
+    file: async (cv) => {
+      const first = await pdfJpeg(cv);
+      const blob = post ? first.blob : pdfFile([first, ...await rest], `Bản tin số liệu ${r.name}, tuần ${wkName(r)}`);
+      return new File([blob], name, { type: blob.type });
+    },
+  });
 }
 
 /* ======================================================= chrome & render */
