@@ -3518,13 +3518,15 @@ const PIC_PHOTOS = [
   { id: "photo-track.jpg", face: [.48, .2, .14] },
 ];
 // tall: apps cover the top and the bottom of a Story / TikTok, so the text ends well above the edge.
+// post: 4:5, the upright size of a Facebook / Instagram post.
 // wide: 1.91:1 (1200 × 630, drawn 1.6 times larger to stay sharp), the text on the left and the photo on the right.
 // mid, room: the middle and the width of the text; faceX, faceY, facePx: where the face goes and its height.
 // start (wide): the text sits in the middle between start and end; end: bottom of the numbers; foot: bottom of the
-// site's name and the source; gap: extra room around the red box.
+// site's name and the source; sky: free space above a cut-out figure; chin: move the face up when the text would reach it; gap: extra room around the red box.
 const PIC_SIZES = {
-  tall: { w: 1080, h: 1920, label: "Dọc · Story, TikTok", mid: 540, room: 940, faceX: 540, faceY: 480, facePx: 350, end: 1530, foot: 1740, gap: 2.3, k: 1.22, file: "doc" },
-  wide: { w: 1920, h: 1008, label: "Ngang · Facebook", mid: 610, room: 1000, faceX: 1470, faceY: 390, facePx: 330, start: 56, end: 806, foot: 962, gap: 1.7, k: 1.22, file: "ngang" },
+  tall: { w: 1080, h: 1920, label: ["Dọc 9:16", "Story, TikTok"], sky: 170, mid: 540, room: 940, faceX: 540, faceY: 480, facePx: 350, end: 1530, foot: 1740, gap: 2.3, k: 1.22, file: "doc" },
+  post: { w: 1440, h: 1800, label: ["Đứng 4:5", "Facebook, IG"], sky: 50, chin: true, mid: 720, room: 1250, faceX: 720, faceY: 350, facePx: 380, end: 1570, foot: 1736, gap: 1.7, k: 1.36, file: "dung-4x5" },
+  wide: { w: 1920, h: 1008, label: ["Ngang", "Facebook"], sky: 40, mid: 610, room: 1000, faceX: 1470, faceY: 390, facePx: 330, start: 56, end: 806, foot: 962, gap: 1.7, k: 1.22, file: "ngang" },
 };
 // Small logos beside the numbers (Simple Icons, CC0 licence), on a 24 × 24 grid.
 const PIC_LOGOS = {
@@ -3570,13 +3572,14 @@ function picCaption(it) {
   if (it.type === "year") return `🎂 ${it.what} “${it.name}” tròn ${it.years} năm!\n\nRa mắt ngày ${isoFull(it.released)}, đến nay đã có ${fmt(it.value)} ${it.unit} trên ${it.site}${isNum(it.streams) ? ` và ${fmt(it.streams)} stream trên Spotify` : ""}.\n\nSố liệu lúc ${time}.\n\n${tags}`;
   return `📊 ${who}: ${fmt(it.value)} ${it.unit} trên ${it.site}.\n${it.gain > 0 ? `${signed(it.gain)} ${it.gainText}.\n` : ""}\nSố liệu lúc ${time}.\n\n${tags}`;
 }
-// One line, or two lines of about the same width; never a word alone on a line.
+// One line, or two lines of about the same width; never a word alone on a line, never a break inside "Sơn Tùng M-TP".
 function picLines(text, width) {
   const words = text.split(/\s+/);
   if (words.length < 4) return [text];
   const splits = [];
   for (let i = 2; i <= words.length - 2; i++) splits.push([words.slice(0, i).join(" "), words.slice(i).join(" ")]);
-  return splits.sort((a, b) => Math.max(...a.map(width)) - Math.max(...b.map(width)))[0];
+  const whole = splits.filter(([a, b]) => !/SƠN( TÙNG)?$/i.test(a) || !/^(TÙNG )?M-TP/i.test(b));
+  return (whole.length ? whole : splits).sort((a, b) => Math.max(...a.map(width)) - Math.max(...b.map(width)))[0];
 }
 // The text on a transparent layer, and where it starts: made once, the photo under it can then follow a finger.
 async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
@@ -3693,11 +3696,12 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
 }
 // Where the photo goes before anyone moves it: {x, y, w, h} of its usable part.
 function picPlace(photo, img, sizeKey, top) {
-  const { w: W, h: H, k, faceX: mid, faceY, facePx, start } = PIC_SIZES[sizeKey], iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  const { w: W, h: H, k, faceX: mid, start, sky, chin, ...z } = PIC_SIZES[sizeKey], iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   if (photo.cut) {
-    const bottom = start ? H : top + 150 * k, room = bottom - (start ? 40 : 170), s = Math.min(room / ih, 980 / iw);
+    const bottom = start ? H : top + 150 * k, room = bottom - sky, s = Math.min(room / ih, (start ? 980 : W * .9) / iw);
     return { sx: 0, x: mid - iw * s * photo.mid, y: bottom - ih * s, w: iw * s, h: ih * s };
   }
+  const facePx = chin ? Math.min(z.facePx, (top - 60) / 1.65) : z.facePx, faceY = chin ? Math.min(z.faceY, top - 60 - facePx * .85) : z.faceY;
   const [fx, fy, fh] = photo.face, sx = (photo.from || 0) * iw, need = start ? H : top + 170 * k; // how far down the photo has to reach
   const wide = photo.dark || photo.from ? 0 : mid / (Math.min(fx, 1 - fx) * iw); // wide enough to fill both sides with him in the middle
   const s = Math.max(start ? wide * (W - mid) / mid : wide, need / ih, fh ? facePx / (fh * ih) : 0);
@@ -3780,7 +3784,7 @@ function openShare(it) {
         <p class="faint pic-hint" id="picHint"></p>
       </div>
       <div class="pic-side">
-        <div class="field"><label>Khổ ảnh</label><div class="seg" id="picSize">${Object.entries(PIC_SIZES).map(([k, z]) => `<button type="button" data-v="${k}">${z.label}</button>`).join("")}</div></div>
+        <div class="field"><label>Khổ ảnh</label><div class="seg" id="picSize">${Object.entries(PIC_SIZES).map(([k, z]) => `<button type="button" data-v="${k}">${z.label[0]}<small>${z.label[1]}</small></button>`).join("")}</div></div>
         <div class="field"><label>Hình nền</label>
           <div class="pic-own"><button type="button" class="btn ghost mine" id="picMine" aria-label="Ảnh của bạn" hidden><img alt=""></button><button type="button" class="btn ghost" id="picPick">↑ Tải ảnh của bạn lên</button><input type="file" id="picFile" accept="image/*" hidden></div>
           <p class="faint pic-hint">Ảnh chỉ mở trên máy bạn, không gửi đi và không lưu&nbsp;lại.</p>
@@ -3852,7 +3856,7 @@ function openShare(it) {
     $("#picMine").classList.toggle("on", PIC.photo === "own");
     if (PIC.own) $("#picMine img").src = PIC.own.thumb;
     $("#picPick").textContent = PIC.own ? "Đổi ảnh khác" : "↑ Tải ảnh của bạn lên";
-    $(".pic-grid").classList.toggle("wide", PIC.size === "wide");
+    $(".pic-grid").dataset.size = PIC.size;
     $("#picSave").disabled = $("#picSend").disabled = true;
     try {
       const photo = PIC.photo === "own" ? PIC.own : PIC_PHOTOS.find((p) => p.id === PIC.photo);
