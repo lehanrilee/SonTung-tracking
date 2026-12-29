@@ -862,7 +862,7 @@ class NewSongTest(unittest.TestCase):
             engine._check_new_song(False)
             data = self.db.get_setting("new_song_data")
             self.assertEqual(set(data), {"yt_trending", "yt_stats", "yt_world", "yt_daily", "sp_charts", "am_charts"})
-            self.assertEqual(data["yt_world"]["data"], dict(world, best=4, best_at=900))
+            self.assertEqual(data["yt_world"]["data"], dict(world, best=4, best_at=900, most=13))
             self.assertEqual(data["yt_daily"]["data"], dict(daily, best=5, best_at=1000))
             am = data["am_charts"]["data"]
             self.assertEqual([(r["code"], r["pos"], r["best"]) for r in am["countries"]], [("vn", 3, 3), ("jp", 5, 5)])
@@ -874,7 +874,7 @@ class NewSongTest(unittest.TestCase):
             engine._check_new_song(True)
             data = self.db.get_setting("new_song_data")
             self.assertEqual(data["yt_daily"]["data"], dict(daily, best=5, best_at=1000))
-            self.assertEqual(data["yt_world"]["data"], dict(world, best=4, best_at=900))
+            self.assertEqual(data["yt_world"]["data"], dict(world, best=4, best_at=900, most=13))
             self.assertEqual([(r["code"], r["pos"], r["best"]) for r in data["am_charts"]["data"]["countries"]],
                              [("vn", 4, 3), ("jp", None, 5)])
             self.assertEqual(list(data["am_charts"]["data"]["vn_days"].values()), [4])  # the day's latest check
@@ -1256,7 +1256,72 @@ class NewSongTest(unittest.TestCase):
         with mock.patch.object(yt, "_request", return_value=(200, json.dumps({"actions": []}))):
             self.assertIsNone(client.live_count("SUPERCAR_01"))  # nothing to read: the watch page takes over
 
+    def test_recap_kept_when_the_campaign_ends(self):
+        """The first 15 days stay on the New Songs tab for good, also once the next release overwrites the charts."""
+        from unittest import mock
+        from tracker import kworb, recap
+        from tracker.util import now
+        t, vid, tid = now(), "SUPERCAR_01", "T" * 22
+        rel = t - 15 * 86400 - 3600
+        up = {"title": "SUPERCAR", "release_at": self.iso(rel), "yt_id": vid, "track_id": tid}
+        self.db.set_setting("upcoming", up)
+        self.db.upsert_yt_video(vid, title="SUPERCAR MV", song="SUPERCAR", kind="mv", tab="videos")
+        self.db.upsert_track(tid, name="SUPERCAR", artists=[], playcount=2_000_000)
+        for ts, v in ((rel + 600, 100_000), (rel + 86400, 4_000_000), (rel + 15 * 86400 - 1800, 11_000_000),
+                      (rel + 15 * 86400 + 1800, 11_002_000)):
+            self.db.record("y:" + vid, "views", v, ts)
+        self.db.record("t:" + tid, "plays", 1_600_000, rel + 15 * 86400 + 900)
+        dates = recap.chart_dates(rel)
+        self.db.set_setting("premiere", {"vid": vid, "status": "over", "peak": 148_919})
+        self.db.set_setting("new_song_data", {
+            "yt_trending": {"ref": vid, "data": {"overall": [], "music": [], "best": {"overall": {"vn": 1}, "music": {}}}},
+            "yt_world": {"ref": "ANOTHER_MV0", "data": {"best": 1}},  # another video's: never mixed in
+            "sp_charts": {"ref": tid, "data": {"vn_days": [[dates[0], 44, 55_800], [dates[1], 5, 139_993]]}},
+            "am_charts": {"ref": "SUPERCAR", "data": {"countries": [{"code": "vn", "pos": 25, "best": 2}], "of": 18,
+                                                      "vn_days": {dates[0]: None, dates[2]: 2, dates[3]: 2}}}})
+        s = dict(DEFAULT_SETTINGS, main_artist_id=ME, upcoming=up)
+        engine = Engine(self.db, sp=None, notifier=None, settings=lambda: s, yt=None)
+        with mock.patch.object(kworb, "fetch_track_countries", side_effect=[
+                {"vn_days": [[dates[2], 21, 79_362]]}, {"vn_days": [[dates[14], 90, 40_000], ["2099-01-01", 1, 9]]}]) as fetch:
+            engine._check_new_song(False)
+            engine._check_new_song(False)  # asked again only after 3 hours, until day 15's chart is out
+            self.assertEqual(fetch.call_count, 1)
+            self.assertTrue(recap.build(self.db)[0]["spotify"]["pending"])
+            with mock.patch.object(recap, "SETTLE_EVERY", 0):
+                engine._check_new_song(False)
+                engine._check_new_song(False)
+            self.assertEqual(fetch.call_count, 2)
+        # The owner announces the next song: its numbers take the place of SUPERCAR's, the recap does not change.
+        before = self.app.new_song({}, {})["recaps"]
+        self.app.save_settings({}, {"upcoming": {"title": "Next", "release_at": self.iso(t + 86400)}})
+        self.db.set_setting("new_song_data", {})
+        self.db.set_setting("premiere", {})
+        d = self.app.new_song({}, {})
+        self.assertEqual((d["state"], d["recaps"]), ("countdown", before))
+        r = before[0]
+        y, sp, am = r["youtube"], r["spotify"], r["apple"]
+        self.assertEqual((r["title"], len(before), y["views"], y["first24h"]), ("SUPERCAR", 1, 11_001_000, 4_000_000))
+        self.assertEqual((y["premiere"]["peak"], y["trending"]["overall"], y["world_best"]), (148_919, {"vn": 1}, None))
+        self.assertEqual((sum(y["days"]), y["likes"]), (11_001_000, None))
+        self.assertEqual([m["mark"] for m in y["milestones"]], [1_000_000, 5_000_000, 10_000_000])
+        self.assertEqual((sp["plays"]["plays"], sp["pending"], sp["vn"]["days"], sp["vn"]["best"]["pos"]),
+                         (1_600_000, False, 4, 5))
+        self.assertEqual((am["vn"]["days"], am["vn"]["best_days"], am["vn"]["best"]), (2, 2, {"date": dates[2], "pos": 2}))
+
+    def test_recap_of_a_song_replaced_early(self):
+        """The next song is announced before the 15 days are over: the charts read so far are kept, the recap waits."""
+        from tracker import recap
+        from tracker.util import now
+        rel = now() - 10 * 86400
+        up = {"title": "One", "release_at": self.iso(rel), "yt_id": "ONE_MV_0001"}
+        self.db.set_setting("upcoming", up)
+        self.app.save_settings({}, {"upcoming": {"title": "Two", "release_at": self.iso(now() + 86400)}})
+        self.assertEqual([r["title"] for r in self.db.get_setting("recaps").values()], ["One"])
+        self.assertEqual(recap.build(self.db), [])
+
     def test_release_marks_first_week_and_campaign_end(self):
+        from unittest import mock
+        from tracker import kworb
         from tracker.util import now
 
         class Notes:
@@ -1297,7 +1362,8 @@ class NewSongTest(unittest.TestCase):
         self.db.upsert_yt_video(vid, title="SUPERCAR MV", song="SUPERCAR", kind="mv", tab="videos", pinned=1)
         up["release_at"] = self.iso(t - 16 * 86400)
         self.db.set_setting("upcoming", up)
-        engine._check_new_song(False)
+        with mock.patch.object(kworb, "fetch_track_countries", side_effect=kworb.KworbError("offline")):
+            engine._check_new_song(False)
         self.assertEqual((self.db.track(tid)["pinned"], self.db.yt_video(vid)["pinned"]), (0, 0))
         self.assertIsNone(self.app._upcoming(self.app.settings()))
 
