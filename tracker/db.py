@@ -112,7 +112,8 @@ CREATE TABLE IF NOT EXISTS yt_videos (
     song TEXT,
     kind TEXT,
     tab TEXT,                       -- videos | live | manual
-    published TEXT,
+    published TEXT,                 -- the date on the watch page (California time)
+    published_at INTEGER,           -- the exact moment, from the official API
     duration_s INTEGER,
     thumb TEXT,
     views INTEGER, likes INTEGER, comments INTEGER,
@@ -143,7 +144,7 @@ TRACK_COLUMNS = {
     "aliases", "playcount", "pinned", "last_checked_at", "last_change_at",
 }
 YT_COLUMNS = {
-    "channel_id", "title", "song", "kind", "tab", "published", "duration_s", "thumb", "views", "likes",
+    "channel_id", "title", "song", "kind", "tab", "published", "published_at", "duration_s", "thumb", "views", "likes",
     "comments", "comments_exact", "upcoming", "pinned", "active", "last_listed_at", "last_checked_at",
     "last_change_at",
 }
@@ -165,6 +166,8 @@ class DB:
                 self.conn.execute("ALTER TABLE artists ADD COLUMN auto INTEGER NOT NULL DEFAULT 0")
             if "dismissed" not in cols:
                 self.conn.execute("ALTER TABLE artists ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0")
+            if "published_at" not in {r[1] for r in self.conn.execute("PRAGMA table_info(yt_videos)").fetchall()}:
+                self.conn.execute("ALTER TABLE yt_videos ADD COLUMN published_at INTEGER")
             if "artists" in tables and "releases" not in tables:
                 self._start_union_catalogue()
 

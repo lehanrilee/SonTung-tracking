@@ -11,7 +11,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
-from . import kworb, mmv
+from . import anniversary, kworb, mmv
 from .analytics import (chart_first_week, classify_gap, daily_channel_views, daily_gains, daily_rate, eta_days,
                         gain_24h, interpolate, last_change, milestone_times, next_milestone, overtake_days,
                         per_day_series, value_at)
@@ -182,7 +182,7 @@ class App:
         eta = eta_days(nm - (views or 0), rate)
         return {
             "id": r["id"], "title": r["title"], "song": r["song"] or r["title"], "kind": r["kind"],
-            "published": r["published"], "duration_s": r["duration_s"], "thumb": r["thumb"],
+            "published": r["published"], "published_at": r["published_at"], "duration_s": r["duration_s"], "thumb": r["thumb"],
             "views": views, "likes": r["likes"], "comments": r["comments"],
             "comments_exact": bool(r["comments_exact"]), "upcoming": bool(r["upcoming"]),
             "pinned": bool(r["pinned"]), "manual": r["tab"] == "manual",
@@ -309,6 +309,9 @@ class App:
         return out
 
     # ----------------------------------------------------------------- social
+    def anniversaries(self, params: Dict, body: Dict) -> Dict:
+        return anniversary.view(self.db, self.settings()["main_artist_id"], now())
+
     def tiktok(self, params: Dict, body: Dict) -> Dict:
         from . import tiktok
         return tiktok.snapshot(self.db, self.settings()["main_artist_id"], now())

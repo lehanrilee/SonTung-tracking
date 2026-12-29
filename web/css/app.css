@@ -234,7 +234,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .method { font-size: 12.5px; line-height: 1.7; color: var(--faint); margin: 6px 0 0; max-width: 980px; }
 .method b { color: var(--muted); }
 .method ul, .note ul { list-style: none; margin: 0; padding: 0; }
-.method li, .note li { position: relative; padding-left: 14px; }
+.method li, .note li { position: relative; padding-left: 14px; text-wrap: pretty; }
 .method li::before, .note li::before { content: "-"; position: absolute; left: 0; }
 .note li + li, .note li ul { margin-top: 4px; }
 .note-box { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--card-2); border: 1px dashed var(--line-2); color: var(--muted); font-size: 13.5px; line-height: 1.6; }
@@ -1028,6 +1028,9 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .cal-row.clickable:hover { border-color: var(--red); }
 .cal-row.big { border-color: rgba(229, 9, 20, .55); background: linear-gradient(100deg, rgba(229, 9, 20, .18), transparent 60%), var(--card); }
 .cal-row.done { grid-template-columns: 128px minmax(0, 1fr) auto; }
+.cal-row.year { grid-template-columns: 128px 84px minmax(0, 1fr) 190px auto; border-left: 3px solid var(--red); }
+.cal-row.year .cal-left span { display: block; white-space: nowrap; color: var(--muted); }
+.cal-row.year .cal-left b { color: var(--text); }
 .cal-when { text-align: center; }
 .cal-when b { display: block; font-family: var(--f-sub); font-weight: 400; font-size: 25px; line-height: 1.15; color: var(--red-2); white-space: nowrap; }
 .cal-when small, .cal-left small { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; }
@@ -1035,7 +1038,7 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .cal-cover.wide { width: 84px; height: 48px; }
 .cal-row.big .cal-cover { border-radius: 50%; }
 .cal-what { min-width: 0; }
-.cal-what > b { font-size: 16px; text-wrap: balance; }
+.cal-what > b { display: block; font-size: 16px; text-wrap: balance; }
 .cal-what .nb { white-space: nowrap; }
 .cal-goal { color: var(--muted); font-size: 14px; }
 .cal-goal strong { color: var(--text); font-size: 16px; }
@@ -1087,6 +1090,8 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   .cal-row { grid-template-columns: 92px minmax(0, 1fr) auto; gap: 6px 14px; padding: 14px; }
   .cal-row.done { grid-template-columns: 92px minmax(0, 1fr) auto; }
   .cal-cover, .cal-cover.wide { display: none; }
+  .cal-row.year { grid-template-columns: 92px minmax(0, 1fr) auto; }
+  .cal-row > i { display: none; }
   .cal-left { grid-column: 2; grid-row: 2; text-align: left; }
   .cal-left small { display: inline; margin-left: 6px; }
   .cal-when { grid-row: 1 / span 2; }
@@ -1097,7 +1102,7 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   .pic-left { width: min(100%, 320px); justify-self: center; }
 }
 @media (max-width: 560px) {
-  .cal-row, .cal-row.done { grid-template-columns: 78px minmax(0, 1fr); }
+  .cal-row, .cal-row.done, .cal-row.year { grid-template-columns: 78px minmax(0, 1fr); }
   .cal-when b { font-size: 20px; }
   .cal-when small { white-space: normal; font-size: 11px; line-height: 1.35; }
   .cal-row .share-btn, .cal-row.done .share-btn { grid-column: 2; grid-row: auto; justify-self: start; min-height: 34px; margin-top: 4px; }

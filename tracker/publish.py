@@ -237,6 +237,7 @@ def export_site(app: App, out: str, private_key: Optional[str] = None, goatcount
     youtube = app.youtube({}, {})
     dump("youtube.json", youtube)
     dump("newsong.json", app.new_song({}, {}))
+    dump("anniversaries.json", app.anniversaries({}, {}))
     dump("tiktok.json", app.tiktok({}, {}))
     for p in app.db.pictures("tt:"):
         path = os.path.join(out, "data", "tt", "%s.jpg" % p["id"][3:])

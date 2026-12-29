@@ -11,6 +11,7 @@ Mọi con số đều **chính xác tới từng đơn vị** (không làm tròn
 - **Tổng quan**: tóm tắt chỉ số, hạng Top Vpop, hành trình tới **1.000.000.000 stream** (số hiện tại / 1 tỷ, % đã đạt, ngày dự kiến), tiểu sử từ Spotify.
   - Bấm vào ô **Tổng stream Spotify** trên bản công khai hoặc bản riêng để mở **Stream theo ngày**. Chọn 7 ngày, 30 ngày hoặc tất cả. Đổi **Đến ngày** để đưa ngày muốn xem lên dòng đầu, bấm **Mới nhất** để trở về dữ liệu gần nhất.
 - **Lịch mốc**: mọi mốc sắp đạt của bài hát, MV, tổng stream, tổng lượt xem YouTube, xếp theo ngày dự kiến (30 ngày, 90 ngày, 1 năm), và các mốc vừa đạt. Ngày là ước tính: số còn thiếu chia cho mức tăng mỗi ngày (Spotify trung bình 7 ngày, YouTube 24 giờ); mốc còn hơn 2 tháng chỉ ghi đầu, giữa hoặc cuối tháng.
+  - **Ngày kỷ niệm** bài hát, MV tròn năm nằm chung trong lịch (lọc riêng bằng nút **Kỷ niệm**), kèm lượt xem và stream hiện tại. Tính từ ngày ra mắt lần đầu theo giờ Việt Nam: ngày đã xác nhận qua báo chí nằm trong [`config/anniversaries.json`](config/anniversaries.json); MV khác trên kênh lấy đúng thời điểm đăng do YouTube Data API trả về và tự được thêm. Không dùng ngày trên Spotify (có bài lên Spotify trễ nhiều năm) hay ngày trên trang video (theo giờ Mỹ, MV ra lúc 0h bị lùi một ngày).
 - **So sánh**: biểu đồ tổng stream, monthly listeners, followers của Sơn Tùng M-TP và Top 10 Vpop (theo số mới nhất), diễn biến theo thời gian.
 - **Bài hát**: mọi bài của Tùng trên Spotify, lượt tăng, mốc kế tiếp; **hạng Spotify Việt Nam mỗi ngày** của mọi bài trong Top 200 (bấm vào bài để xem từng ngày); tự phát hiện bài mới; đếm ngược tới **SUPERCAR** (20:00 03/12/2026).
 - **YouTube**: kênh *Sơn Tùng M-TP Official* — subscribers YouTube công bố và mốc kế tiếp, bộ đếm subscribers trực tiếp (ước tính của Livecounts.io), tổng lượt xem (không tính Shorts) kèm mốc kế tiếp, từng MV với lượt xem, lượt thích, bình luận (số đầy đủ), tăng trong 24h, mốc kế tiếp; tự phát hiện MV mới (SUPERCAR được ghim và đếm mỗi ~15 phút).
@@ -114,6 +115,8 @@ Instagram và X chỉ cho người **đã đăng nhập** xem số follower chí
 - Không có `IG_SESSION`: Instagram dùng khung nhúng công khai (số bài chính xác, follower làm tròn như "8.1M"). Không có `X_SESSION`: X vẫn có follower và số bài (qua FxTwitter), chỉ thiếu bài gần đây.
 
 ## Thông báo riêng (không hiện trên website)
+
+**Nhắc ngày kỷ niệm** (`tracker/anniversary.py`): gửi riêng trước **7 ngày** và nhắc lại trước **1 ngày**, trong khoảng 8:00–22:00, không hiện trên bản public.
 
 Mọi thông báo — kể cả biến động của nhóm so sánh — được gửi **riêng cho chủ web** qua kênh cài trong **Settings → Secrets and variables → Actions** của repo:
 
