@@ -1,14 +1,16 @@
 """The weekly bulletin (private view, tab "Bản tin tuần"): what grew from one Monday 08:00 (Vietnam) to the next.
 
 Written once, by the first update after Monday 08:00, and then kept as it was sent (setting ``weekly_reports``).
-Every number is a reading the tracker already has: nothing is asked from any site here. A start or end that falls in
+Every number is a reading the tracker already has; only the covers of the songs and MVs it names are downloaded, once
+each, because the PDF drawn in the browser may only use pictures the website serves itself. A start or end that falls in
 a hole of the history is worked out between the readings around it and marked ``est`` (the page and the text show ≈).
 Posts about him leave the TikTok tab after four days, so the most viewed ones are put aside for the bulletin on every
 update (setting ``weekly_clips``).
 """
 from __future__ import annotations
 
-import json
+import copy
+import hashlib
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -23,6 +25,7 @@ FRESH_SLOW = 48 * HOUR       # … except for counts that change about once a da
 KEEP_REPORTS, SHOWN_REPORTS = 53, 12
 KEEP_CLIPS, CLIP_AGE = 150, 15 * DAY
 TOP, TOP_CLIPS = 5, 6
+COVERS_RUN, COVER_TRIES = 20, 3  # covers downloaded in one update at most; a cover that keeps failing is given up
 SOCIAL = (("facebook", "Facebook"), ("instagram", "Instagram"), ("tiktok", "TikTok"), ("threads", "Threads"), ("x", "X"))
 MILESTONES = ("milestone", "target", "song_milestone", "yt_milestone", "yt_subs", "yt_total")
 KINDS = {"visualizer": "Visualizer", "remix": "Remix", "version": "Phiên bản", "lyric": "Lyric"}
@@ -87,6 +90,22 @@ def spotify_cut(total: Sequence, start: int) -> Tuple[int, bool]:
     if not news:
         return start + OPEN, False
     return (start + OPEN if news[0] <= start + OPEN else news[0] + 15 * 60), True
+
+
+def daily(total: Sequence, start: int, gain: int) -> Optional[List[int]]:
+    """The week's Spotify gain day by day, Monday to Sunday, or None when a day's count is missing.
+
+    A day is counted the next morning, now and then in two steps (part at 04:00, the rest at 10:00): it ends with the
+    last count of that next day. The week's own start and end stay, so the seven days always add up to ``gain``."""
+    first = start - WEEK
+    (s0, _), (s1, _) = spotify_cut(total, first), spotify_cut(total, start)
+    news = {(t - first) // DAY for t, _, kind in total if kind == "change" and first <= t <= s1}
+    ends = [s0] + [first + d * DAY - 1 for d in range(2, 8)] + [s1]
+    values = [reading(total, t, FRESH_SLOW) for t in ends]
+    if not set(range(8)) <= news or any(not v or v["how"] != "read" for v in values):
+        return None
+    days = [b["v"] - a["v"] for a, b in zip(values, values[1:])]
+    return days if sum(days) == gain and min(days) >= 0 else None
 
 
 def _chart(db, tracks: Dict[str, Dict], sunday: date) -> Optional[Dict]:
@@ -164,6 +183,41 @@ def _tiktok(db, t0: int, t1: int) -> Dict:
             "clips_from": first if first and first > t0 + DAY else None}
 
 
+# ------------------------------------------------------------------- covers
+def _covers(r: Dict) -> List[Tuple[Dict, str]]:
+    """(song or MV of a bulletin, where its cover is)."""
+    chart = r.get("chart") or {}
+    return ([(s, s["cover"]) for s in r["songs"] + chart.get("rows", []) + chart.get("left", []) if s.get("cover")]
+            + [(v, "https://i.ytimg.com/vi/%s/hqdefault.jpg" % v["id"]) for v in r["mvs"]])
+
+
+def _cover_id(url: str) -> str:
+    return "wk:" + hashlib.sha256(url.encode()).hexdigest()[:16]
+
+
+def covers(db, reports: List[Dict]) -> None:
+    """Download the covers the shown bulletins still miss; drop those of older ones."""
+    from . import social
+    wanted = {_cover_id(url): url for r in reports[-SHOWN_REPORTS:] for _, url in _covers(r)}
+    have = {p["id"] for p in db.pictures("wk:")}
+    kept = db.get_setting("weekly_covers", {}) or {}
+    tries = {k: n for k, n in kept.items() if k in wanted and k not in have}
+    for key in [k for k in wanted if k not in have and tries.get(k, 0) < COVER_TRIES][:COVERS_RUN]:
+        try:
+            data = social.http_bytes(wanted[key], 15)
+        except social.SocialError:
+            data = b""
+        if data[:2] == b"\xff\xd8" and len(data) < 300_000:
+            db.save_picture(key, data)
+            tries.pop(key, None)
+        else:
+            tries[key] = tries.get(key, 0) + 1
+    if tries != kept:
+        db.set_setting("weekly_covers", tries)
+    if have - set(wanted):
+        db.keep_pictures("wk:", wanted)
+
+
 # ------------------------------------------------------------------- report
 def build(db, main_id: str, channel: Optional[str], start: int, ts: int) -> Optional[Dict]:
     """The bulletin of the week that ended on the Monday starting at ``start``."""
@@ -204,6 +258,7 @@ def build(db, main_id: str, channel: Optional[str], start: int, ts: int) -> Opti
     first = datetime.fromtimestamp(start - WEEK, VN).date()
     report = {"id": first.isoformat(), "from": first.isoformat(), "to": (first + timedelta(days=6)).isoformat(),
               "t0": t0, "t1": t1, "made_at": ts, "name": artist["name"], "spotify": spotify,
+              "days": daily(total, start, spotify["total"]["gain"]),
               "spotify_missing": [d for d, ok in (("start", in0), ("end", in1)) if not ok],
               "songs": sorted(songs, key=lambda s: -s["gain"])[:TOP],
               "chart": _chart(db, tracks, first + timedelta(days=6)),
@@ -341,6 +396,18 @@ def message(r: Dict) -> str:
 def run(db, notifier, main_id: str, channel: Optional[str], ts: int) -> Optional[Dict]:
     """Every update: keep the week's clips; once the week is over, write its bulletin and tell the owner."""
     collect(db, ts)
+    report = _write(db, notifier, main_id, channel, ts)
+    reports = db.get_setting("weekly_reports", []) or []
+    old = [r for r in reports if "days" not in r]  # written before the bulletin had its daily chart
+    for r in old:
+        r["days"] = daily(db.points("a:" + main_id, "total"), r["t1"] - OPEN, r["spotify"]["total"]["gain"])
+    if old:
+        db.set_setting("weekly_reports", reports)
+    covers(db, reports)
+    return report
+
+
+def _write(db, notifier, main_id: str, channel: Optional[str], ts: int) -> Optional[Dict]:
     start = monday(ts - OPEN)  # the latest Monday 08:00 that has passed
     reports = db.get_setting("weekly_reports", []) or []
     key = datetime.fromtimestamp(start - WEEK, VN).date().isoformat()
@@ -358,5 +425,11 @@ def run(db, notifier, main_id: str, channel: Optional[str], ts: int) -> Optional
 
 
 def view(db) -> Dict:
-    """For the private page: the latest bulletins, newest first."""
-    return {"reports": (db.get_setting("weekly_reports", []) or [])[-SHOWN_REPORTS:][::-1]}
+    """For the private page: the latest bulletins, newest first, with the covers the website serves itself (``pic``)."""
+    reports = copy.deepcopy((db.get_setting("weekly_reports", []) or [])[-SHOWN_REPORTS:][::-1])
+    have = {p["id"] for p in db.pictures("wk:")}
+    for r in reports:
+        for row, url in _covers(r):
+            if _cover_id(url) in have:
+                row["pic"] = "data/wk/%s.jpg" % _cover_id(url)[3:]
+    return {"reports": reports}
