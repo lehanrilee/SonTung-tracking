@@ -372,27 +372,47 @@ class YouTubeClient:
         ms = dig(_first(r, "timedContinuationData") or {}, "timeoutMs")
         return {"kind": kind, "n": n, "every": int(ms) / 1000 if str(ms or "").isdigit() else None}
 
-    def api_stats(self, ids: List[str]) -> Dict[str, Dict]:
-        """Exact statistics from the official YouTube Data API (needs YOUTUBE_API_KEY).
+    def _data_api(self, url: str, **params) -> Dict:
+        """One request to the official YouTube Data API.
         Errors never carry the key, the request or Google's message (it names the cloud project)."""
+        try:
+            status, text = _request(url + "?" + urllib.parse.urlencode(dict(params, key=self.api_key)))
+        except (urllib.error.URLError, OSError):
+            raise YouTubeError("Nguồn số chính thức của YouTube không phản hồi")
+        if status != 200:
+            try:
+                reason = json.loads(text)["error"]["errors"][0]["reason"]
+            except (ValueError, KeyError, IndexError, TypeError):
+                reason = ""
+            raise YouTubeError("Nguồn số chính thức của YouTube lỗi HTTP %s%s"
+                               % (status, " (%s)" % re.sub(r"[^A-Za-z]", "", reason) if reason else ""))
+        return json.loads(text)
+
+    def posted(self, channel_id: str) -> Dict[str, int]:
+        """{video ID: when it came out} of everything public on the channel, Shorts too: the playlist YouTube keeps of
+        a channel's uploads (needs YOUTUBE_API_KEY; one small request per 50 videos)."""
+        out: Dict[str, int] = {}
+        page: Dict[str, str] = {}
+        while self.api_key:
+            data = self._data_api(DATA_API.rsplit("/", 1)[0] + "/playlistItems", part="contentDetails",
+                                  playlistId="UU" + channel_id[2:], maxResults=50, **page)
+            for item in data.get("items") or []:
+                d = item.get("contentDetails") or {}
+                if d.get("videoId") and d.get("videoPublishedAt"):
+                    out[d["videoId"]] = utc_ts(d["videoPublishedAt"])
+            if not data.get("nextPageToken") or data["nextPageToken"] == page.get("pageToken"):
+                break
+            page = {"pageToken": data["nextPageToken"]}
+        return out
+
+    def api_stats(self, ids: List[str]) -> Dict[str, Dict]:
+        """Exact statistics from the official YouTube Data API (needs YOUTUBE_API_KEY)."""
         out: Dict[str, Dict] = {}
         if not self.api_key:
             return out
         for i in range(0, len(ids), 50):
-            q = urllib.parse.urlencode({"part": "snippet,statistics,liveStreamingDetails", "id": ",".join(ids[i:i + 50]),
-                                        "key": self.api_key})
-            try:
-                status, text = _request(DATA_API + "?" + q)
-            except (urllib.error.URLError, OSError):
-                raise YouTubeError("Nguồn số chính thức của YouTube không phản hồi")
-            if status != 200:
-                try:
-                    reason = json.loads(text)["error"]["errors"][0]["reason"]
-                except (ValueError, KeyError, IndexError, TypeError):
-                    reason = ""
-                raise YouTubeError("Nguồn số chính thức của YouTube lỗi HTTP %s%s"
-                                   % (status, " (%s)" % re.sub(r"[^A-Za-z]", "", reason) if reason else ""))
-            for item in json.loads(text).get("items") or []:
+            data = self._data_api(DATA_API, part="snippet,statistics,liveStreamingDetails", id=",".join(ids[i:i + 50]))
+            for item in data.get("items") or []:
                 st = item.get("statistics") or {}
                 row = {k: int(st[f]) for k, f in (("views", "viewCount"), ("likes", "likeCount"),
                                                   ("comments", "commentCount")) if st.get(f)}

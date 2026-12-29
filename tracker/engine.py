@@ -532,6 +532,11 @@ class Engine:
                 exact = self.yt.api_stats([r["id"] for r in due if r["kind"]])
             except YouTubeError as e:  # numbers from the watch pages are used instead
                 print("youtube: %s" % e, flush=True)
+            if full or not self.db.get_setting("yt_posted"):
+                try:
+                    self.db.set_setting("yt_posted", self.yt.posted(ch_id))  # for the number of posts in Wrapped
+                except (YouTubeError, ValueError) as e:  # the last list stays
+                    print("youtube: %s" % e, flush=True)
         failed = 0
         for r, res in zip(due, results):
             api = exact.get(r["id"]) or {}

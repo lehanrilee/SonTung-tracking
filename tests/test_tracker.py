@@ -368,6 +368,9 @@ class FakeYouTube:
     def api_stats(self, ids):
         return {"mv1": {"views": 1, "likes": 1, "comments": 1_000_270}}
 
+    def posted(self, ch):
+        return {"mv1": 1796302800, "short": 1796400000}
+
 
 class YouTubeTrackingTest(unittest.TestCase):
     def setUp(self):

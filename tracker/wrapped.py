@@ -193,8 +193,14 @@ def _posts(db, channel: Optional[str], a: date, t0: int, t1: int) -> Optional[Di
     for key, name in (*SOCIAL, ("youtube", "YouTube")):
         now, whole = state.get(key) or {}, key in ("tiktok", "youtube")
         if key == "youtube":
-            made = [v["published_at"] for v in db.yt_videos() if v["published_at"] and v["active"] and not v["upcoming"]
-                    and v["tab"] in ("videos", "live") and v["channel_id"] == channel]
+            # Shorts are posts too: they are only in the channel's own list of uploads. A premiere counts when it began.
+            rows_of = {v["id"]: v for v in db.yt_videos() if v["channel_id"] == channel}
+            came = {i: v["published_at"] or midnight(date.fromisoformat(v["published"])) + DAY // 2 for i, v in rows_of.items()
+                    if (v["published_at"] or v["published"]) and v["active"] and v["tab"] in ("videos", "live")}
+            listed = db.get_setting("yt_posted", {}) or {}
+            if listed:
+                came = {i: (rows_of.get(i) or {}).get("published_at") or at for i, at in listed.items()}
+            made = [at for i, at in came.items() if not (rows_of.get(i) or {}).get("upcoming")]
         elif key == "tiktok":
             made = [v["at"] for v in ((db.get_setting("tt_listen", {}) or {}).get("channel") or {}).values() if v.get("at")]
         else:

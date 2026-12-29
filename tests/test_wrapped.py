@@ -7,7 +7,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tracker import publish, social, wrapped  # noqa: E402
+from tracker import publish, social, wrapped, youtube  # noqa: E402
 from tracker.app import App  # noqa: E402
 from tracker.weekly import DAY, HOUR, VN  # noqa: E402
 
@@ -161,12 +161,37 @@ class WrappedTest(unittest.TestCase):
         self.assertEqual((year["facebook"]["n"], year["tiktok"]["n"], year["tiktok"]["all"]), (24, 1, 2))
         self.assertNotIn("all", month["tiktok"])
         self.assertEqual((reports["2026-12"]["posts"]["total"], reports["2026-12"]["posts"]["best"]["date"]), (71, "2026-12-03"))
+        # Everything on the channel, Shorts too, once its list is there; a video that is not music only has a date.
+        self.db.upsert_yt_video("b" * 11, channel_id="UC", tab="videos", active=1, published="2026-12-16")
+        self.db.set_setting("wrapped_reports", {})
+        count = lambda: {r["key"]: r["n"] for r in self.run_at(NEW_YEAR + 14 * HOUR)[1]["2026-12"]["posts"]["rows"]}["youtube"]
+        self.assertEqual(count(), 2)
+        self.db.set_setting("yt_posted", {"v" * 11: at("30/11/2026 09:00"), "b" * 11: at("16/12/2026 20:00"),
+                                          "s" * 11: at("20/12/2026 12:00"), "o" * 11: at("20/11/2026 12:00")})
+        self.db.set_setting("wrapped_reports", {})
+        self.assertEqual(count(), 3)
         # Instagram's list stopped being read on 20/12, its own count went on.
         self.db.set_setting("wrapped_reports", {})
         self.db.set_setting("social_state", {"instagram": {"posts_at": at("20/12/2026 10:00")}})
         self.series("so:instagram", "posts", [(at("30/11/2026 20:00"), 40), (at("31/12/2026 20:00"), 65)])
         rows = {r["key"]: r for r in self.run_at(NEW_YEAR + 14 * HOUR)[1]["2026-12"]["posts"]["rows"]}
         self.assertEqual((rows["instagram"]["n"], "read_to" in rows["instagram"], "read_to" in rows["x"]), (25, True, False))
+
+    def test_the_channels_uploads_are_read_page_by_page(self):
+        asked = []
+
+        def fake(url, *a, **k):
+            asked.append(url)
+            more = "pageToken" not in url
+            return 200, json.dumps({"items": [{"contentDetails": {"videoId": "a" if more else "b", "videoPublishedAt": "2026-12-16T13:00:00Z"}},
+                                              {"contentDetails": {"videoId": "private"}}], **({"nextPageToken": "n"} if more else {})})
+
+        real, youtube._request = youtube._request, fake
+        self.addCleanup(setattr, youtube, "_request", real)
+        self.assertEqual(youtube.YouTubeClient(api_key="k").posted("UCabc"), {"a": at("16/12/2026 20:00"), "b": at("16/12/2026 20:00")})
+        self.assertEqual(len(asked), 2)
+        self.assertIn("/youtube/v3/playlistItems?", asked[0])
+        self.assertIn("playlistId=UUabc", asked[0])
 
     def test_only_the_private_view_has_it(self):
         self.fill(NEW_YEAR + 14 * HOUR)

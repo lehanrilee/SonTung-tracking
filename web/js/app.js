@@ -4767,7 +4767,7 @@ async function pageWrapped() {
       ...(year && r.ml && r.ml.peak && r.ml.peak.when ? [`Monthly listeners cao nhất năm lấy từ ${esc(r.ml.peak.source || "nguồn ngoài")} (${esc(r.ml.peak.when)}).`] : []),
       ...(r.late_start ? ["Spotify không cập nhật số vào ngày đầu kỳ, nên phần stream có thể dư một&nbsp;ngày."] : []),
       ...(r.missing_end ? ["Spotify không cập nhật số của ngày cuối kỳ, nên phần stream có thể thiếu một&nbsp;ngày."] : []),
-      ...(r.posts ? ["Số bài đăng cộng từng nền tảng, nên một nội dung đăng ở 5 nơi là 5&nbsp;bài. X không tính bài trả lời và đăng lại, Instagram tính cả bài đăng chung, YouTube không tính&nbsp;Shorts."] : []),
+      ...(r.posts ? ["Số bài đăng cộng từng nền tảng, nên một nội dung đăng ở 5 nơi là 5&nbsp;bài. X không tính bài trả lời và đăng lại, Instagram tính cả bài đăng chung, YouTube tính cả&nbsp;Shorts."] : []),
       ...(r.posts && r.partial ? [`Số bài cả năm chỉ có ở TikTok và YouTube, tính theo video còn trên kênh. Bốn nền tảng kia chỉ đếm được từ&nbsp;${isoDM(r.from)}.`] : []),
       "Spotify tới hôm sau mới có số của hôm trước, nên số tạm tính của Spotify thường chậm hơn YouTube một&nbsp;ngày.",
       `Wrapped tháng và năm tự hiện trong tuần cuối, tự chốt vào ngày đầu của tháng&nbsp;sau. Đã chốt thì giữ&nbsp;nguyên.`,
