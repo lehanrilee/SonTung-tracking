@@ -131,3 +131,11 @@ VN_PEAK_DATES = {
 RIVAL_COLORS = ["#f5f5f5", "#ffb020", "#3ec7ff", "#a78bfa", "#34d399", "#f472b6", "#facc15", "#60a5fa",
                 "#fb923c", "#2dd4bf", "#c084fc", "#94a3b8"]
 MAIN_COLOR = "#ff1f3d"
+
+# Best place of a release's MV on YouTube's trending lists (kworb), per country. The app only keeps this by itself
+# since 29/12/2026; SUPERCAR's was read back from the versions of this website published from 3/12 to 18/12/2026.
+RECAP_TRENDING = {"KIvToUOc2Tc": {
+    "overall": {"vn": 1, "jp": 1, "de": 1, "au": 1, "ca": 7, "tw": 7, "uk": 10, "kr": 13, "us": 16, "ru": 18, "fi": 22,
+                "fr": 34, "sg": 39},
+    "music": {"vn": 1, "au": 7, "fi": 13, "sg": 20, "tw": 21, "ca": 25, "de": 27, "jp": 28},
+    "most": 13}}  # countries at the same time

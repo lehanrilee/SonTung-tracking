@@ -11,7 +11,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
-from . import anniversary, kworb, mmv
+from . import anniversary, kworb, mmv, recap
 from .analytics import (chart_first_week, classify_gap, daily_channel_views, daily_gains, daily_rate, eta_days,
                         gain_24h, interpolate, last_change, milestone_times, next_milestone, overtake_days,
                         per_day_series, value_at)
@@ -246,7 +246,8 @@ class App:
         if up.get("title") and rel:
             state = "countdown" if t < rel else "live" if t <= rel + NEW_SONG_DAYS * 86400 else "none"
         out = {"state": state, "title": up.get("title"), "release_at": rel, "logo": up.get("logo"),
-               "watch_until": rel + WATCH_SECONDS if rel else None, "days": NEW_SONG_DAYS}
+               "watch_until": rel + WATCH_SECONDS if rel else None, "days": NEW_SONG_DAYS,
+               "recaps": recap.build(self.db)}
         if state == "none":
             return out
         out["marks"] = {"youtube": list(NEW_SONG_YT_MARKS), "spotify": list(NEW_SONG_SP_MARKS)}
@@ -839,6 +840,8 @@ class App:
                     up.update(yt_id=vid, yt_fixed=True)
                 elif up.get("yt_fixed"):
                     up["yt_fixed"] = False
+                if recap.replaced(s.get("upcoming") or {}, up):  # its charts are about to be overwritten
+                    recap.keep(self.db, s.get("upcoming") or {}, release_ts(s.get("upcoming")))
                 v = up
             else:
                 continue
