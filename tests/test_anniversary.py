@@ -62,10 +62,28 @@ class AnniversaryTest(unittest.TestCase):
     def test_new_mvs_come_in_by_themselves_in_vietnam_time(self):
         self.video("v2", "SUPERCAR", "mv", vn(2026, 12, 3, 20), 9)
         self.video("v3", "Chưa rõ giờ", "mv", None, 9)
-        self.video("v4", "Lạc Trôi (Piano Version)", "version", vn(2017, 1, 3), 9)
+        self.video("v4", "Lạc Trôi (Karaoke Version)", "version", vn(2017, 1, 3), 9)
+        self.video("v5", "Lạc Trôi (Triple D Remix)", "remix", vn(2017, 9, 8), 9)
+        self.video("v6", "Nơi Này Có Anh (Remix)", "visualizer", vn(2023, 9, 20), 9)
         self.video("old", "Nắng Ấm Xa Dần", "mv", vn(2016, 7, 25), 9)
-        self.assertEqual([(a["title"], a["next"], a["years"]) for a in self.rows(vn(2026, 12, 29))],
-                         [("Lạc Trôi", "2027-01-01", 10), ("SUPERCAR", "2027-12-03", 1)])
+        self.assertEqual([(a["what"], a["title"], a["next"], a["years"]) for a in self.rows(vn(2026, 12, 29))],
+                         [("MV", "Lạc Trôi", "2027-01-01", 10), ("Bản remix", "Lạc Trôi (Triple D Remix)", "2027-09-08", 10),
+                          ("Bản remix", "Nơi Này Có Anh (Remix)", "2027-09-20", 4), ("MV", "SUPERCAR", "2027-12-03", 1)])
+
+    def test_special_days_and_works_without_figures(self):
+        from unittest import mock
+        conf = {"list": [{"title": "Album", "what": "Album", "date": "2017-10-07"}],
+                "special": [{"title": "Sinh nhật", "day": "07-05"}, {"title": "Ngày debut", "day": "10-07", "since": 2012}]}
+        rows = anniversary.upcoming(self.db, ME, vn(2027, 7, 4, 9), conf)
+        self.assertEqual([(a["title"], a["next"], a["years"], a["released"]) for a in rows if a["title"] != "Lạc Trôi"],
+                         [("Sinh nhật", "2027-07-05", 0, None), ("Ngày debut", "2027-10-07", 15, "2012-10-07"),
+                          ("Album", "2027-10-07", 10, "2017-10-07")])
+        notes = Notes(self.db)
+        with mock.patch.object(anniversary, "load", return_value=conf):
+            anniversary.remind(self.db, notes, ME, vn(2027, 7, 4, 9))
+            anniversary.remind(self.db, notes, ME, vn(2027, 9, 30, 9))
+        self.assertEqual(notes.sent, ["🎂 Ngày mai: Sinh nhật (05/07/2027)", "🎂 Còn 7 ngày: Ngày debut tròn 15 năm (07/10/2027)",
+                                      "🎂 Còn 7 ngày: Album Album tròn 10 năm (07/10/2027)"])
 
     def test_released_on_29_february(self):
         self.assertEqual(anniversary._in_year(date(2028, 2, 29), 2029), date(2029, 2, 28))
@@ -89,9 +107,12 @@ class AnniversaryTest(unittest.TestCase):
         conf = anniversary.load()
         for e in conf["list"]:
             date.fromisoformat(e["date"])
-            self.assertIn(e["what"], ("MV", "Bài hát", "Lyrics video"))
-            self.assertTrue(e["track"] and e["source"], e["title"])
-        ids = [(e.get("video") or e["track"], e["date"]) for e in conf["list"]]
+            self.assertIn(e["what"], ("MV", "Bài hát", "Lyrics video", "Bản remix", "Album", "EP", "Phim và album"))
+            self.assertTrue(e["source"], e["title"])
+        for e in conf["special"]:
+            date.fromisoformat("%d-%s" % (e.get("since", 2000), e["day"]))
+            self.assertTrue(e["title"] and e["source"])
+        ids = [(e.get("video") or e.get("track") or e["title"], e["date"]) for e in conf["list"]]
         self.assertEqual(len(ids), len(set(ids)))
 
     def test_exact_moment_from_the_official_api(self):
