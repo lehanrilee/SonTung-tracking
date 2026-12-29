@@ -1155,3 +1155,44 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   .wk-top li { grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; }
   .wk-top .song-cell b { font-size: 14px; }
 }
+
+/* New Songs recaps (the first 15 days of a release) */
+.nr { scroll-margin-top: 60px; text-wrap: pretty; }
+.nr-link { margin: 26px 0 0; }
+.ns-page > .nr-link { text-align: center; }
+.ns-wait .nr-link .btn { background: rgba(5, 5, 5, .55); color: #fff; border-color: rgba(255, 255, 255, .35); }
+.nr-head { margin-bottom: 22px; }
+.nr-head .h2 { margin: 0; }
+.nr-head .seg { margin-top: 18px; flex-wrap: wrap; }
+.nr .kpi .d, .nr .ns-notes, .nr-soon { text-wrap: balance; }
+.nr-hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 24px 32px; align-items: center; }
+.nr-thumb img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; }
+.nr-main { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.nr-logo { margin: 0; width: min(420px, 100%); }
+.nr-name { margin: 0; width: 100%; }
+.nr-range { margin: 0; line-height: 1.7; }
+.nr-range b { color: var(--text); }
+.nr-bigs { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; padding-top: 22px; border-top: 1px solid var(--line-2); }
+.nr-bigs .nr-big .v { font-size: clamp(30px, 4vw, 52px); font-weight: 900; }
+.nr-bigs .nr-big small { font-weight: 700; }
+.nr-sec { margin: 38px 0 16px; }
+.nr-firsts { margin: 0 0 14px; line-height: 1.7; text-wrap: balance; }
+.nr-firsts b { color: var(--red-2); }
+.nr .nb, .nr-days td, .nr-cmp td.r { white-space: nowrap; }
+.nr .ns-trend { max-height: none; }
+.nr-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; }
+.nr-soon { margin: 28px auto 0; max-width: 620px; text-align: center; line-height: 1.7; }
+.nr > .ns-src { margin-top: 18px; }
+@media (max-width: 820px) {
+  .nr-hero { grid-template-columns: minmax(0, 1fr); }
+  .nr-main { align-items: center; text-align: center; }
+}
+@media (max-width: 560px) {
+  .nr-bigs { grid-template-columns: minmax(0, 1fr); gap: 16px; text-align: center; }
+  .nr-bigs .nr-big .v { font-size: 38px; }
+  .nr-k { display: block; font-size: 12px; }
+  .nr-days th, .nr-days td, .nr-stack th, .nr-stack td { padding: 8px 7px; }
+  .nr-stack th { letter-spacing: .02em; white-space: normal; text-wrap: balance; }
+  .nr-stack td.r { white-space: nowrap; }
+  .nr-days td .faint { font-size: 12px; }
+}
