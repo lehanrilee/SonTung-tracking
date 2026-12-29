@@ -1,0 +1,24 @@
+name: Kiểm tra tạm kworb
+on:
+  push:
+    branches: ["claude/project-thread-xwos5q"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          python3 - <<'P'
+          import json
+          from tracker import kworb
+          A = "5dfZ5uSmzR7VQK0udbAVpf"
+          page = kworb._get(kworb.CHART_URL)
+          print("HEAD", page[page.find("<tr"):][:1500].replace("\n", " "))
+          c = kworb.parse_chart(page, A)
+          print("CHART " + json.dumps(c, ensure_ascii=False))
+          if c["songs"]:
+              print("DAYS " + json.dumps(kworb.fetch_track_countries(c["songs"][0]["track_id"])["vn_days"]))
+          P
