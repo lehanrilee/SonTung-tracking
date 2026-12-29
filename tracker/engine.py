@@ -226,6 +226,7 @@ class Engine:
             except Exception as e:
                 self.status["last_error"] = "Viberate Đông Nam Á: %s" % e
             self._check_peaks(force)
+            self._check_vn_chart(main_id, force)
             self._check_new_song(force)
             self._check_social(force)
             try:
@@ -844,6 +845,49 @@ class Engine:
                          if streams == r["peak"]), None)
         except Exception:
             return None
+
+    # ------------------------------------------------- daily Spotify Vietnam ranks
+    def _check_vn_chart(self, main_id: str, force: bool) -> None:
+        """Every song of the main artist on Spotify's daily Vietnam Top 200 (via kworb), kept day by day:
+        ``days[track][date] = [rank, streams]``. A song seen for the first time also gets the ~30 days its own
+        kworb page still lists."""
+        state = self.db.get_setting("vn_chart", {}) or {}
+        if state.get("artist_id") != main_id:
+            state = {"artist_id": main_id}
+        if not force and now() < int(state.get("next_at") or 0):
+            return
+        self._status(message="Đang lấy BXH Spotify Việt Nam hằng ngày…")
+        try:
+            chart = kworb.fetch_chart(main_id)
+        except Exception as e:  # optional source: the last ranks stay, with their date
+            self.status["last_error"] = "kworb: %s" % e
+            self.db.set_setting("vn_chart", dict(state, error=str(e)[:200], next_at=now() + 1800))
+            return
+        if (state.get("date") or "") > chart["date"]:  # an older copy of the page: keep the newer ranks
+            self.db.set_setting("vn_chart", dict(state, error=None, next_at=now() + PEAKS_SECONDS))
+            return
+        ids, by_title = {t["id"] for t in self.db.tracks_of(main_id)}, {}
+        for t in self.db.tracks_of(main_id):
+            cur = by_title.get(norm_title(t["name"]))
+            if cur is None or (t["playcount"] or 0) > (cur["playcount"] or 0):
+                by_title[norm_title(t["name"])] = t
+        days, filled = dict(state.get("days") or {}), set(state.get("filled") or [])
+        for r in chart["songs"]:
+            r["kworb_id"] = r["track_id"]
+            if r["track_id"] not in ids:  # kworb may list another release of a song tracked here
+                r["track_id"] = (by_title.get(norm_title(r["title"])) or {"id": r["track_id"]})["id"]
+            mine = days[r["track_id"]] = dict(days.get(r["track_id"]) or {})
+            if r["track_id"] not in filled:
+                try:
+                    time.sleep(APPLE_PAUSE)
+                    for day, pos, streams in kworb.fetch_track_countries(r["kworb_id"])["vn_days"]:
+                        mine.setdefault(day, [pos, streams])
+                    filled.add(r["track_id"])
+                except Exception:
+                    pass  # asked again at the next check
+            mine[chart["date"]] = [r["pos"], r["streams"]]
+        self.db.set_setting("vn_chart", dict(chart, artist_id=main_id, checked_at=now(), error=None, days=days,
+                                             filled=sorted(filled), next_at=now() + PEAKS_SECONDS))
 
     # -------------------------------------------------------------- new release
     def _check_new_song(self, force: bool, only: Optional[Tuple[str, ...]] = None) -> bool:

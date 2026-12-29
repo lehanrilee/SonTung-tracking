@@ -681,6 +681,59 @@ class NewSongTest(unittest.TestCase):
         from datetime import datetime, timedelta, timezone
         return datetime.fromtimestamp(ts, timezone(timedelta(hours=7))).isoformat()
 
+    MAIN = "5dfZ5uSmzR7VQK0udbAVpf"
+
+    def chart(self, day="2026/12/26", rows=((19, "+2", "A" * 22, "Âm Thầm Bên Em", 81057),), size=200):
+        def tr(pos, change, tid, title, streams, artist=self.MAIN):
+            return ('<tr><td class="np">%d</td><td class="np"><span>%s</span></td><td class="text mp"><div><a href="../artist/%s.html">'
+                    'X</a> - <a href="../track/%s.html">%s</a></div></td><td>2258</td><td>4</td><td class="mini text"></td><td>%s</td>'
+                    '<td>-10</td><td>493,253</td><td>1</td><td>73,563,108</td></tr>' % (pos, change, artist, tid, title, format(streams, ",")))
+        his = {r[0]: r for r in rows}
+        body = "\n".join(tr(*his[i]) if i in his else tr(i, "=", "Z" * 22, "Khác", 30000, "O" * 22) for i in range(1, size + 1))
+        return ('<span class="pagetitle">Spotify Daily Chart - Vietnam - %s</span><table><thead><tr><th>Pos</th><th>P+</th><th>Artist and Title'
+                '</th><th>Days</th><th>Pk</th><th>(x?)</th><th>Streams</th><th>Streams+</th><th>7Day</th><th>7Day+</th><th>Total</th></tr>'
+                '</thead><tbody>%s</tbody></table>' % (day, body))
+
+    def test_vietnam_chart_page(self):
+        from tracker import kworb
+        c = kworb.parse_chart(self.chart(), self.MAIN)
+        self.assertEqual((c["date"], c["size"]), ("2026-12-26", 200))
+        self.assertEqual(c["songs"], [{"track_id": "A" * 22, "title": "Âm Thầm Bên Em", "pos": 19, "change": "+2",
+                                       "days": 2258, "peak_pos": 4, "streams": 81057}])
+        for broken in ("", self.chart(size=20), self.chart().replace("<th>Streams</th>", "<th>?</th>")):
+            with self.assertRaises(kworb.KworbError):
+                kworb.parse_chart(broken, self.MAIN)
+
+    def test_vietnam_ranks_are_kept_day_by_day(self):
+        from unittest import mock
+        from tracker import engine as eng, kworb
+        db, main, tid = self.db, self.app.settings()["main_artist_id"], "T" * 22
+        self.assertEqual(main, self.MAIN)
+        db.upsert_track(tid, name="Âm Thầm Bên Em", artists=[{"id": main, "name": "Sơn Tùng M-TP"}], playcount=84_000_000)
+        db.x("INSERT INTO artist_tracks(artist_id, track_id, role, active) VALUES (?,?,'solo',1)", (main, tid))
+        engine = Engine(db, sp=mock.Mock(request_count=0), notifier=mock.Mock(), settings=self.app.settings, yt=None)
+        self.assertIsNone(self.app.songs({}, {})["vn_chart"])
+        pages = {"chart": self.chart()}
+        history = mock.Mock(return_value={"vn_days": [["2026-12-24", 25, 70000], ["2026-12-26", 20, 1]]})
+        with mock.patch.object(kworb, "_get", side_effect=lambda url, **k: pages["chart"]), \
+                mock.patch.object(kworb, "fetch_track_countries", history), mock.patch.object(eng, "APPLE_PAUSE", 0):
+            engine._check_vn_chart(main, False)
+            pages["chart"] = self.chart("2026/12/27", rows=())
+            engine._check_vn_chart(main, False)  # not due yet: nothing is asked
+            self.assertEqual(self.app.songs({}, {})["vn_chart"]["date"], "2026-12-26")
+            self.assertEqual(self.app.songs({}, {})["vn_chart"]["songs"][0]["track_id"], tid)  # kworb's other release
+            engine._check_vn_chart(main, True)
+            self.assertEqual(self.app.songs({}, {})["vn_chart"]["songs"], [])  # off the chart; the past days stay
+            pages["chart"] = self.chart("2026/12/28", rows=((30, "RE", "A" * 22, "Âm Thầm Bên Em", 60000),))
+            engine._check_vn_chart(main, True)
+            pages["chart"] = "lỗi"
+            engine._check_vn_chart(main, True)  # unreadable: the last ranks stay
+        history.assert_called_once_with("A" * 22)
+        view = self.app.songs({}, {})["vn_chart"]
+        self.assertEqual((view["date"], bool(view["error"])), ("2026-12-28", True))
+        self.assertEqual(self.app.song_detail({}, {}, tid)["vn_days"],
+                         [["2026-12-24", 25, 70000], ["2026-12-26", 19, 81057], ["2026-12-28", 30, 60000]])
+
     def test_kworb_pages_of_a_new_release(self):
         from tracker import kworb
         c = kworb.parse_track_countries(self.COUNTRIES)
@@ -1503,6 +1556,18 @@ class SocialTest(unittest.TestCase):
         self.assertEqual(chart["updated"], "03:44 EST")
         self.assertEqual(chart["rows"][1], {"pos": 141, "change": "+16", "artist": "Sơn Tùng M-TP & Tyga",
                                             "title": "Come My Way"})
+
+    def test_social_growth_is_unknown_when_not_read_for_long(self):
+        from tracker.util import now
+        t = now()
+        for ago, v in ((25, 8_185_000), (17, 8_186_374)):
+            self.db.record("so:instagram", "followers", v, t - ago * 86400)
+        for age, stale in ((17 * 86400, True), (5 * 3600, False)):
+            self.db.set_setting("social_state", {"instagram": {"handle": "sontungmtp", "followers": 8_186_374, "exact": True,
+                                                               "checked_at": t - age, "latest": []}})
+            n = next(x for x in self.app.social({}, {})["networks"] if x["key"] == "instagram")
+            self.assertEqual((n["stale"], n["gain_24h"] is None, n["gain_7d"] is None), (stale, stale, stale))
+            self.assertEqual(n["followers"], 8_186_374)
 
     def test_social_view_growth_and_engagement_rate(self):
         from tracker.util import now

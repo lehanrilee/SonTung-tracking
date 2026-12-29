@@ -953,6 +953,7 @@ async function pageSongs() {
       </div>`}
     </div>
     ${data.pinned.length ? `<div class="section"><h3 class="h3" style="margin-bottom:12px">Đang ghim theo dõi</h3><div class="grid g3">${data.pinned.map(pinnedCard).join("")}</div></div>` : ""}
+    ${q ? "" : vnChartCard(data.vn_chart, data.songs)}
     <div class="section">
       <div class="row toolbar">
         <input class="input" id="songSearch" placeholder="Tìm bài hát…" value="${esc(S.songs.q)}" style="max-width:280px">
@@ -975,6 +976,34 @@ async function pageSongs() {
       </div>
     </div>
   </section>`;
+}
+// His songs on Spotify's daily Vietnam Top 200 (via kworb.net).
+const VN_CHART_URL = "https://kworb.net/spotify/country/vn_daily.html";
+function vnChartCard(c, songs) {
+  const title = (note) => `<h3 class="card-title">🇻🇳 Hạng Spotify Việt Nam <span class="faint">${note}</span></h3>`;
+  const from = src([["Spotify Charts", "https://charts.spotify.com/charts/view/regional-vn-daily/latest"], ["kworb.net", VN_CHART_URL]]);
+  if (!c) return `<div class="section"><div class="card">${title("Top 200 hằng ngày")}<div class="empty">Đang chờ lần đọc bảng xếp hạng đầu tiên.</div>${from}</div></div>`;
+  const known = new Map(songs.map((t) => [t.id, t]));
+  const rows = (c.songs || []).map((r) => {
+    const t = known.get(r.track_id);
+    return `<tr ${t ? `class="clickable" data-song="${t.id}"` : ""}><td class="num"><b>#${r.pos}</b></td><td class="r">${amChange(r.change)}</td>
+      <td><div class="song-cell">${t && t.cover ? `<img src="${esc(t.cover)}" alt="" loading="lazy">` : ""}<div><b>${esc(t ? t.name : r.title)}</b></div></div></td>
+      <td class="r num">${fmt(r.streams)}</td><td class="r num">#${r.peak_pos}</td><td class="r num">${fmt(r.days)}</td></tr>`;
+  }).join("");
+  return `<div class="section" id="vnChart"><div class="card">
+    ${title(`BXH ngày ${isoDate(c.date)} · ${(c.songs || []).length} bài trong Top ${c.size}`)}
+    ${rows ? `<div class="table-wrap"><table><thead><tr><th>Hạng</th><th class="r">Thay đổi</th><th>Bài hát</th><th class="r">Stream trong ngày</th><th class="r">Hạng cao nhất</th><th class="r">Số ngày trên BXH</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : `<div class="empty">Ngày này không có bài nào của Sơn Tùng M-TP trong Top ${c.size}.</div>`}
+    <p class="faint" style="font-size:12.5px;margin-bottom:0">Stream trong ngày chỉ tính tại Việt Nam, nên thấp hơn “Tăng 1 ngày” ở bảng dưới (toàn cầu). BXH ra chậm khoảng 1–2 ngày${c.checked_at ? `, app kiểm tra mỗi 3 giờ (lần cuối ${fmtDT(c.checked_at)})` : ""}. Bấm vào bài để xem hạng từng ngày.</p>
+    ${from}
+  </div></div>`;
+}
+function vnDaysHtml(days) {
+  if (!days || !days.length) return "";
+  const rows = days.slice().reverse().map(([d, pos, streams]) => `<tr><td>${isoDate(d)}</td><td class="r num"><b>#${pos}</b></td><td class="r num">${na(streams)}</td></tr>`).join("");
+  return `<h3 class="h3" style="margin:18px 0 10px">Hạng Spotify Việt Nam từng ngày</h3>
+    <div class="table-wrap" style="max-height:320px;overflow-y:auto"><table><thead><tr><th>Ngày</th><th class="r">Hạng</th><th class="r">Stream tại Việt Nam</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="faint" style="font-size:12.5px">Chỉ có những ngày bài nằm trong Top 200. ${src([["kworb.net", VN_CHART_URL]])}</p>`;
 }
 function songRow(t, i) {
   const done = t.step ? 1 - t.to_next / t.step : 0;
@@ -1915,7 +1944,9 @@ function soSwitch(keys, sel) {
   return `<div class="so-switch" role="tablist" aria-label="Chọn nền tảng" style="--n:${keys.length}">${keys.map((k) => `<button type="button" role="tab" class="so-logo so-${k}${k === sel ? " on" : ""}" data-net="${k}" aria-selected="${k === sel}" title="${k === "apple" ? "Apple Music" : SO[k].name}">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SO_ICON[k]}"/></svg><span>${k === "apple" ? "Apple Music" : SO[k].name}</span></button>`).join("")}</div>`;
 }
-function soGain(g, span, full) {
+const soStale = (n) => `Số cũ từ ${fmtDate(n.checked_at)}`;
+function soGain(g, span, full, n) {
+  if (n.stale) return [NA, soStale(n)];
   if (!isNum(g)) return [NA, "Có số sau 2 lần cập nhật"];
   return [`<span class="${g > 0 ? "up" : g < 0 ? "down" : "faint"}">${signed(g)}</span>`, span < full - 1800 ? `trong ${spanVi(span)} (mới bắt đầu theo dõi)` : ""];
 }
@@ -1923,7 +1954,7 @@ const soAvg = (n) => { const v = n.latest.map((p) => p.interactions).filter(isNu
 const soFollowers = (n) => (isNum(n.followers) ? fmt(n.followers) : n.followers_text ? `≈ ${shortVi(shortNum(n.followers_text))}` : NA);
 const soCount = (n) => (n.latest.length && n.latest.length < 5 ? n.latest.length : 5);
 function soKpis(n) {
-  const [g24, n24] = soGain(n.gain_24h, n.span_24h, 86400), [g7, n7] = soGain(n.gain_7d, n.span_7d, 7 * 86400);
+  const [g24, n24] = soGain(n.gain_24h, n.span_24h, 86400, n), [g7, n7] = soGain(n.gain_7d, n.span_7d, 7 * 86400, n);
   const avg = soAvg(n), newest = n.latest[0];
   const approxEr = n.rounded && n.latest.some((p) => SO_COLS[n.key] && SO_COLS[n.key].some(([f]) => isApprox(p[f], p.rounded)));
   const when = (p) => (p ? (n.key === "facebook" ? `≈ ${fmtDate(p.at)}` : fmtDT(p.at)) : NA);
@@ -1941,13 +1972,13 @@ function soKpis(n) {
   }[n.key];
   const noPosts = "Chờ lần đọc bài đăng kế tiếp";
   return `<div class="grid g4">
-    ${nsKpi("Follower", soFollowers(n), n.exact ? `${SO[n.key].name} công bố · số chính xác` : n.followers_text ? `${SO[n.key].name} làm tròn số này` : "", { red: true })}
+    ${nsKpi("Follower", soFollowers(n), n.stale ? soStale(n) : n.exact ? `${SO[n.key].name} công bố · số chính xác` : n.followers_text ? `${SO[n.key].name} làm tròn số này` : "", { red: true })}
     ${nsKpi("Tăng 24 giờ", g24, n24)}
     ${nsKpi("Tăng 7 ngày", g7, n7)}
-    ${nsKpi(`ER · ${soCount(n)} bài gần nhất`, isNum(n.er) ? `${approxEr ? "≈ " : ""}${pct(n.er, 2)}` : NA, isNum(n.er) ? `${erTag(n.key, n.er)} Trung bình ${n.er_posts} bài · tương tác ÷ follower` : noPosts)}
+    ${nsKpi(`ER · ${soCount(n)} bài gần nhất`, isNum(n.er) ? `${approxEr ? "≈ " : ""}${pct(n.er, 2)}` : NA, isNum(n.er) ? `${erTag(n.key, n.er)} ${n.stale ? `${soStale(n)} · ` : ""}Trung bình ${n.er_posts} bài · tương tác ÷ follower` : noPosts)}
     ${nsKpi("Tương tác TB mỗi bài", isNum(avg) ? `${approxEr ? "≈ " : ""}${fmt(avg)}` : NA, isNum(avg) ? `${n.latest.length} bài gần nhất` : noPosts)}
     ${extra.join("")}
-    ${nsKpi("Cập nhật", n.checked_at ? fmtDT(n.checked_at) : NA, n.error ? `Lần gần nhất chưa đọc được · giữ số cũ` : "Tự động ~15 phút/lần")}
+    ${nsKpi("Cập nhật", n.checked_at ? fmtDT(n.checked_at) : NA, n.stale || n.error ? `Lần gần nhất chưa đọc được · giữ số cũ` : "Tự động ~15 phút/lần")}
   </div>`;
 }
 function soPostTags(n, p) {
@@ -2035,10 +2066,10 @@ async function pageSocial() {
   const keys = nets.map((n) => n.key).concat("apple");
   const sel = keys.includes(S.soNet) ? S.soNet : keys[0];
   const sumRow = (n) => {
-    const [g24] = soGain(n.gain_24h, n.span_24h, 86400), [g7] = soGain(n.gain_7d, n.span_7d, 7 * 86400);
+    const [g24] = soGain(n.gain_24h, n.span_24h, 86400, n), [g7] = soGain(n.gain_7d, n.span_7d, 7 * 86400, n);
     return `<tr class="clickable" data-so="${n.key}"><td><b>${soWord(n.key)}</b> <span class="faint">@${esc(n.handle)}</span></td>
       <td class="r num"><b>${soFollowers(n)}</b></td><td class="r num">${g24}</td><td class="r num">${g7}</td>
-      <td class="r num">${isNum(n.er) ? `${pct(n.er, 2)} ${erTag(n.key, n.er)}` : NA}</td><td class="num" style="white-space:nowrap">${n.checked_at ? fmtDT(n.checked_at) : NA}</td></tr>`;
+      <td class="r num">${isNum(n.er) ? `${pct(n.er, 2)} ${erTag(n.key, n.er)}` : NA}</td><td class="num" style="white-space:nowrap">${n.checked_at ? fmtDT(n.checked_at) : NA}${n.stale ? `<div class="so-old">${soStale(n)}</div>` : ""}</td></tr>`;
   };
   return `<section class="page so-page">
     ${pageHead("Mạng", "xã hội.", `Tracking follower &amp; tương tác của Sơn Tùng M-TP trên ${soWord("facebook")}, ${soWord("instagram")}, ${soWord("tiktok")}, ${soWord("x")}, ${soWord("threads")} và BXH <span class="c-am">Apple Music</span>.<br>Tự động cập nhật ~15 phút/lần`, "photo-social.jpg", "Sơn Tùng M-TP", "r")}
@@ -2053,7 +2084,7 @@ async function pageSocial() {
       <h3 class="card-title">So sánh follower giữa các nền tảng <span class="faint">cột cao hơn = nhiều follower hơn</span></h3>
       <div class="chart-scroll"><div class="chart-box" style="--chart-min:560px"><canvas id="soCompare"></canvas></div></div>
       <div class="chart-hint">↔ Kéo ngang để xem hết</div>
-      ${nsNotes(["YouTube chỉ công bố 3 chữ số đầu của số subscribers (VD 11,9 triệu).", "Spotify: số người theo dõi nghệ sĩ trên Spotify."])}
+      ${nsNotes([...nets.filter((n) => n.stale).map((n) => `${SO[n.key].name}: ${soStale(n).toLowerCase()}, chưa đọc được số mới.`), "YouTube chỉ công bố 3 chữ số đầu của số subscribers (VD 11,9 triệu).", "Spotify: số người theo dõi nghệ sĩ trên Spotify."])}
     </div>
     ${soSwitch(keys, sel)}
     ${sel === "apple" ? soApple(d.apple || {}) : soSection(nets.find((n) => n.key === sel))}
@@ -2073,7 +2104,7 @@ async function pageSocial() {
         ...Object.keys(ER_SCALE).map(erScale),
       ]],
       "5 bài gần nhất: tính theo thời gian đăng (bài ghim cũ hơn không tính). Bài mới: Facebook, TikTok, Instagram, Threads hiện ở lần cập nhật kế tiếp (~15 phút); X mỗi 30 phút. Số của từng bài: Facebook, X, TikTok mỗi 30 phút; Instagram, Threads ~15 phút/lần.",
-      "<b>≈</b>: số đã được nền tảng làm tròn. <b>N/A</b>: chưa có số liệu.",
+      "<b>≈</b>: số đã được nền tảng làm tròn. <b>N/A</b>: chưa có số liệu, hoặc hơn 12 giờ chưa đọc được số mới (khi đó ghi “Số cũ từ …”).",
     ])}
   </section>`;
 }
@@ -3018,6 +3049,7 @@ async function openSong(id) {
     <div class="chart-box sm" id="songDayBox"><canvas id="songDay"></canvas></div>
     <div class="chart-empty-static" id="songDayEmpty" hidden>📈 Chưa có số stream tăng mỗi ngày: app theo dõi bài này từ <b>${fmtDT(t.first_seen_at)}</b>, tới giờ Spotify chưa cập nhật lượt nghe lần nào (Spotify cập nhật khoảng <b>1 lần/ngày</b>).</div>
     <div class="chart-box sm" id="songTotBox" style="margin-top:12px"><canvas id="songChart"></canvas></div>
+    ${vnDaysHtml(d.vn_days)}
     <h3 class="h3" style="margin:18px 0 10px">Lịch sử ghi nhận</h3>
     <div class="table-wrap"><table><thead><tr><th>Thời gian</th><th class="r">Stream</th><th class="r">Tăng thêm</th></tr></thead><tbody>
       ${d.points.slice().reverse().map((p, i, arr) => `<tr><td>${fmtFull(p[0])}</td><td class="r num"><b>${fmt(p[1])}</b></td><td class="r num">${i < arr.length - 1 ? `<span class="up">${signed(p[1] - arr[i + 1][1])}</span>` : `<span class="faint">lần đầu</span>`}</td></tr>`).join("")}

@@ -35,6 +35,7 @@ NUMERIC_SETTINGS = {
 }
 BOOL_SETTINGS = {"rival_milestones", "notify_macos", "notify_sound"}
 TEXT_SETTINGS = {"telegram_token", "telegram_chat_id", "discord_webhook"}
+SOCIAL_STALE = 12 * 3600  # followers not read for longer: their growth shows N/A, not ±0
 SOCIAL_URL = {"facebook": "https://www.facebook.com/%s", "instagram": "https://www.instagram.com/%s/",
               "tiktok": "https://www.tiktok.com/@%s", "x": "https://x.com/%s", "threads": "https://www.threads.com/@%s"}
 # What counts as an interaction on a post (engagement rate = interactions ÷ followers).
@@ -341,10 +342,14 @@ class App:
             ers = [p["er"] for p in posts if p["er"] is not None]
             g24, s24 = _gain(pts, 86400, t)
             g7, s7 = _gain(pts, 7 * 86400, t)
+            # Not read for a while (e.g. the login expired): no growth is known, which is not the same as ±0.
+            stale = bool(d.get("checked_at")) and t - int(d["checked_at"]) > SOCIAL_STALE
+            if stale:
+                g24 = g7 = None
             nets.append({
                 "key": key, "handle": handle, "url": SOCIAL_URL[key] % handle, "name": d.get("name"),
                 "followers": followers, "followers_text": d.get("followers_text"), "exact": bool(d.get("exact")),
-                "gain_24h": g24, "span_24h": s24, "gain_7d": g7, "span_7d": s7,
+                "gain_24h": g24, "span_24h": s24, "gain_7d": g7, "span_7d": s7, "stale": stale,
                 "posts": d.get("posts"), "likes": d.get("likes"), "talking": d.get("talking"),
                 "following": d.get("following"), "media": d.get("media"),
                 "latest": posts, "er": sum(ers) / len(ers) if ers else None, "er_posts": len(ers),
@@ -490,7 +495,10 @@ class App:
         pinned_ids = {x["id"] for x in songs}
         pinned = [self._track_view(t, self.db.points("t:" + t["id"], "plays"), s)
                   for t in self.db.pinned_tracks()]
-        return {"artist_id": artist_id, "songs": songs, "pinned": pinned,
+        chart = self.db.get_setting("vn_chart", {}) or {}
+        vn = {k: chart.get(k) for k in ("date", "size", "checked_at", "error", "songs")} \
+            if chart.get("date") and chart.get("artist_id") == artist_id else None
+        return {"artist_id": artist_id, "songs": songs, "pinned": pinned, "vn_chart": vn,
                 "pinned_outside": [p for p in pinned if p["id"] not in pinned_ids]}
 
     def add_songs(self, params: Dict, body: Dict) -> Dict:
@@ -535,7 +543,9 @@ class App:
         if not t:
             raise ApiError(404, "Chưa theo dõi bài này")
         pts = self.db.points("t:" + track_id, "plays")
-        return {"song": self._track_view(t, pts, s), "points": pts, "daily": per_day_series(pts)}
+        days = ((self.db.get_setting("vn_chart", {}) or {}).get("days") or {}).get(track_id) or {}
+        return {"song": self._track_view(t, pts, s), "points": pts, "daily": per_day_series(pts),
+                "vn_days": [[d, *days[d]] for d in sorted(days)]}
 
     def unpin_song(self, params: Dict, body: Dict, track_id: str) -> Dict:
         self.db.upsert_track(track_id, pinned=0)

@@ -11,7 +11,7 @@ Mọi con số đều **chính xác tới từng đơn vị** (không làm tròn
 - **Tổng quan**: tóm tắt chỉ số, hạng Top Vpop, hành trình tới **1.000.000.000 stream** (số hiện tại / 1 tỷ, % đã đạt, ngày dự kiến), tiểu sử từ Spotify.
   - Bấm vào ô **Tổng stream Spotify** trên bản công khai hoặc bản riêng để mở **Stream theo ngày**. Chọn 7 ngày, 30 ngày hoặc tất cả. Đổi **Đến ngày** để đưa ngày muốn xem lên dòng đầu, bấm **Mới nhất** để trở về dữ liệu gần nhất.
 - **So sánh**: biểu đồ tổng stream, monthly listeners, followers của Sơn Tùng M-TP và Top 10 Vpop (theo số mới nhất), diễn biến theo thời gian.
-- **Bài hát**: mọi bài của Tùng trên Spotify, lượt tăng, mốc kế tiếp; tự phát hiện bài mới; đếm ngược tới **SUPERCAR** (20:00 03/12/2026).
+- **Bài hát**: mọi bài của Tùng trên Spotify, lượt tăng, mốc kế tiếp; **hạng Spotify Việt Nam mỗi ngày** của mọi bài trong Top 200 (bấm vào bài để xem từng ngày); tự phát hiện bài mới; đếm ngược tới **SUPERCAR** (20:00 03/12/2026).
 - **YouTube**: kênh *Sơn Tùng M-TP Official* — subscribers YouTube công bố và mốc kế tiếp, bộ đếm subscribers trực tiếp (ước tính của Livecounts.io), tổng lượt xem (không tính Shorts) kèm mốc kế tiếp, từng MV với lượt xem, lượt thích, bình luận (số đầy đủ), tăng trong 24h, mốc kế tiếp; tự phát hiện MV mới (SUPERCAR được ghim và đếm mỗi ~15 phút).
   - Ở cả hai bản, bấm **Tổng lượt xem (không tính Shorts)** để xem mức tăng từng ngày, chênh lệch so với hôm trước và tổng lượt xem. Chọn **7 ngày**, **30 ngày**, **Tất cả** hoặc đổi **Đến ngày** để tra một ngày cụ thể.
   - Mức tăng trong ngày bằng tổng ghi nhận lần cuối trong ngày trừ tổng cuối ngày liền trước theo giờ Việt Nam. Hôm nay **tạm tính** đến giờ hiển thị. Chỉ so sánh hai ngày trọn vẹn liên tiếp. Thiếu dữ liệu sẽ hiện **N/A**. Ô tổng vẫn hiển thị mức tăng trong 24 giờ gần nhất.
@@ -46,6 +46,16 @@ Trên tab New Songs, hàng **Trực tiếp** của YouTube có:
 - **Phòng chờ & công chiếu**: số người đang chờ trong phòng chờ công chiếu, rồi số người xem cùng lúc khi công chiếu và peak, kèm biểu đồ. Từ 25 phút trước giờ công chiếu số chạy **trực tiếp** (ghi "trực tiếp · số lúc …"): người đang chờ ~30 giây/lần, người xem cùng lúc ~5 giây/lần — đúng nhịp trang YouTube tự cập nhật — tới trang ~1 giây sau khi app đọc. Trước đó: ~15 phút/lần theo website. Ô **Peak công chiếu** cũng cập nhật trực tiếp.
 
 Chạy tay: tab **Actions → Cập nhật dữ liệu & website → Run workflow** (có tuỳ chọn *đếm lại toàn bộ* và *gửi thông báo thử*).
+
+## Sao lưu dữ liệu
+
+Nhánh `data` chỉ giữ bản mới nhất. Lần cập nhật đầu tiên mỗi ngày lưu thêm một bản (đã mã hoá) ở nhánh `backup/NĂM-THÁNG-NGÀY` (`scripts/backup-data.sh`). Giữ 7 bản mới nhất và bản đầu tiên của mỗi tháng.
+
+Khôi phục một bản (VD ngày 29/12/2026): tắt workflow trong tab **Actions**, chờ lượt đang chạy xong, chạy lệnh dưới, rồi bật lại workflow. Số liệu ghi sau bản đó sẽ mất.
+
+```bash
+git fetch origin backup/2026-12-29 && git push --force origin FETCH_HEAD:refs/heads/data
+```
 
 ## Thay đổi nội dung theo dõi
 
@@ -96,6 +106,7 @@ Instagram và X chỉ cho người **đã đăng nhập** xem số follower chí
 - `IG_SESSION`, `X_SESSION`: cookie đăng nhập (dạng JSON `{"cookie": "…", "ua": "…"}`; X kèm `"bearer"` — khoá công khai của website X). Không được ghi vào website, cơ sở dữ liệu hay thông báo lỗi; GitHub tự che secret trong log.
 - Mỗi lần chạy gửi rất ít yêu cầu, đúng như website của Instagram/X tự gửi: Instagram 3 yêu cầu/lần chạy, X 1 yêu cầu/30 phút.
 - Khi Instagram/X từ chối phiên đăng nhập: số liệu giữ nguyên (ghi rõ giờ đọc), app tạm nghỉ 3 giờ rồi thử lại (cập nhật secret đăng nhập mới thì thử lại ngay lần chạy kế tiếp) và gửi 1 **thông báo riêng** mỗi ngày ("🔑 Instagram/X: chưa đọc được…"). Cách xử lý: mở app Instagram/X của tài khoản phụ, xác nhận "Đây là tôi"; nếu vẫn lỗi, đăng nhập lại để lấy cookie mới và cập nhật secret. Instagram: chạy `python3 scripts/ig-login.py` (cần Google Chrome và `gh` đã đăng nhập GitHub) — script mở một cửa sổ Chrome riêng, bạn đăng nhập tài khoản phụ rồi bấm Enter; script tự kiểm tra đăng nhập đọc được Instagram rồi lưu vào secret `IG_SESSION` (không in cookie ra đâu cả).
+- Hơn 12 giờ chưa đọc được số mới (mọi nền tảng): mức tăng 24 giờ, 7 ngày hiện **N/A** kèm “Số cũ từ …”.
 - Không có `IG_SESSION`: Instagram dùng khung nhúng công khai (số bài chính xác, follower làm tròn như "8.1M"). Không có `X_SESSION`: X vẫn có follower và số bài (qua FxTwitter), chỉ thiếu bài gần đây.
 
 ## Thông báo riêng (không hiện trên website)
@@ -143,6 +154,7 @@ Dữ liệu chạy trên máy lưu ở `data/tracker.db` (không đưa lên GitH
 | TikTok: đang nói gì về Sơn Tùng | video công khai có tên Sơn Tùng trong caption hoặc hashtag, ở các kênh hay đăng về Sơn Tùng và dưới các hashtag (một mẫu, không phải toàn bộ TikTok; trang tìm kiếm của TikTok đòi captcha nên app không dùng) | 1 giờ/lần |
 | Social: X | [FxTwitter](https://github.com/FxEmbed/FxEmbed) (follower, số bài) + website X đọc bằng tài khoản đăng nhập (`X_SESSION`, 5 bài gần nhất) | ~15 phút/lần; bài đăng 30 phút/lần |
 | Social: Threads | trang Threads công khai, không cần đăng nhập (follower, số thread, các bài gần nhất Threads hiện cho người chưa đăng nhập — thường 4 bài; số chính xác) | ~15 phút/lần |
+| Hạng Spotify Việt Nam hằng ngày (Top 200) của mọi bài | [kworb.net](https://kworb.net/spotify/country/vn_daily.html) (bản sao Spotify Charts); bài vào BXH lần đầu được lấy thêm ~30 ngày gần nhất | 3 giờ/lần (bảng ra 1 lần/ngày, chậm 1–2 ngày) |
 | Apple Music: BXH Top Songs hằng ngày (Việt Nam; bài mới: 18 quốc gia) | [kworb.net](https://kworb.net/charts/apple_s/vn.html) (bản sao BXH Apple Music) — Apple không công khai số lượt nghe | 3 giờ/lần |
 | Peak 24h stream (stream cao nhất 1 ngày tại Việt Nam) | [kworb.net](https://kworb.net/spotify/country/vn_daily_totals.html) (bản sao bảng xếp hạng Spotify Top 200 Việt Nam hằng ngày); ngày đạt đỉnh của các kỷ lục cũ tra trên [Spotify Charts](https://charts.spotify.com/charts/view/regional-vn-daily/latest) | 3 giờ/lần (bảng xếp hạng ra 1 lần/ngày) |
 
