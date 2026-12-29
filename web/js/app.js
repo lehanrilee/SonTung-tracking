@@ -277,6 +277,7 @@ const S = {
   cal: { days: 90, site: "all" },
   week: "",
   zonesOpen: new Set(),
+  recap: null, recapSel: new Set(), // New Songs recaps: the box that is open, the songs ticked to compare
   bioOpen: false,
 };
 const ROUTES = {
@@ -1388,7 +1389,7 @@ function nsRace(d, arrived = false) {
     <div class="ns-ruler">${ticks.join("")}</div>
   </div>`;
 }
-function nsWait(d) {
+function nsWait() {
   // Desktop: the shrug sits next to Tùng's arm, just below his shoulder (placed on the photo); phones: under the title.
   // The lines are centred on each other; "STREAM ĐÊ !!" opens Tùng's Spotify.
   const spotify = tungSpotify();
@@ -1400,7 +1401,6 @@ function nsWait(d) {
       <div class="eyebrow">New Songs</div>
       <h1 class="display ns-wait-title" data-fit="58" data-min="16"><span class="line">CÙNG ĐÓN CHỜ SẢN PHẨM KẾ TIẾP</span><span class="line">CỦA <span class="hl">"TẤM THÂN NHỎ BÉ"</span> NHÉ !!</span></h1>
       ${shrug("mob")}
-      ${recapLink(d)}
     </div>
   </div>`;
 }
@@ -1703,27 +1703,26 @@ async function pageNewSong() {
   S.nsData = d;
   // Release time reached before the next data update: switch to the "released" layout right away.
   const state = d.state === "countdown" && nowSec() >= d.release_at ? "live" : d.state;
-  const body = state === "countdown" ? nsCountdown(d) : state === "live" ? nsLive(d) : nsWait(d);
+  const body = state === "countdown" ? nsCountdown(d) : state === "live" ? nsLive(d) : nsWait();
   return `<section class="page ns-page ns-${state}">
-    ${state === "none" ? "" : recapLink(d)}
     ${body}
     ${recapHtml(d)}
     <figure class="ns-stage ns-end" aria-hidden="true"><img src="assets/newsong-end.jpg" alt="" loading="lazy"></figure>
   </section>`;
 }
 /* ------------------------------------------------ recaps: the first 15 days of every release */
-// Kept by the app when a song's 15 days end (tracker/recap.py), so the next release never erases them. With two songs or
-// more they are also compared side by side. #/tong-ket opens the New Songs tab right here.
+// Kept by the app when a song's 15 days end (tracker/recap.py), so the next release never erases them. Each song is a
+// closed box that opens its numbers; with two songs or more, ticking at least two compares them, like the Bài hát and
+// YouTube tabs. #/tong-ket opens the newest song's box, #/tong-ket/<song> that song's.
 const recapsOf = (d) => (d && d.recaps) || [];
-const recapNow = (d) => recapsOf(d).find((r) => r.release_at === S.recap) || recapsOf(d)[0];
-const recapLink = (d) => (recapsOf(d).length ? `<p class="nr-link"><a class="btn ghost" href="#/tong-ket" data-recap-jump>Tổng kết 15&nbsp;ngày&nbsp;đầu ${esc(recapsOf(d)[0].title)} ↓</a></p>` : "");
+const recapNow = (d) => recapsOf(d).find((r) => r.release_at === S.recap); // the song whose box is open, if any
 const isoDM = (iso) => iso.split("-").slice(1).reverse().join("/");
 const recapTrend = (r) => { const t = ((r.youtube || {}).trending || {}); return Object.entries(t.overall || {}).map(([code, pos]) => ({ code: amCode(code), pos })); };
 const recapVnTrend = (r) => (recapTrend(r).find((t) => t.code === "vn") || {}).pos;
 const rankText = (n) => (isNum(n) ? `#${n}` : NA);
 // [label, value of a recap, text, true when a smaller number is better]
 const RECAP_ROWS = [
-  ["Lượt xem YouTube · 15 ngày", (r) => r.youtube?.views, fmt],
+  ["Lượt xem YouTube 15&nbsp;ngày&nbsp;đầu", (r) => r.youtube?.views, fmt],
   ["Lượt xem 1 giờ đầu", (r) => r.youtube?.first_hour, fmt],
   ["Lượt xem 24 giờ đầu", (r) => r.youtube?.first24h, fmt],
   ["Lượt xem 7 ngày đầu", (r) => r.youtube?.first7d, fmt],
@@ -1733,24 +1732,25 @@ const RECAP_ROWS = [
   ["Thời gian đạt 1 triệu lượt xem", (r) => r.youtube?.milestones.find((m) => m.mark === 1e6)?.after, spanVi, true],
   ["Thời gian đạt 10 triệu lượt xem", (r) => r.youtube?.milestones.find((m) => m.mark === 1e7)?.after, spanVi, true],
   ["Thịnh hành YouTube Việt Nam", recapVnTrend, rankText, true],
-  ["Stream Spotify · 15 ngày", (r) => r.spotify?.plays?.plays, fmt],
-  ["Stream Spotify · 7 ngày", (r) => r.spotify?.plays_7d?.plays, fmt],
+  ["Stream Spotify 15&nbsp;ngày&nbsp;đầu", (r) => r.spotify?.plays?.plays, fmt],
+  ["Stream Spotify 7&nbsp;ngày&nbsp;đầu", (r) => r.spotify?.plays_7d?.plays, fmt],
   ["Hạng cao nhất Spotify Việt Nam", (r) => r.spotify?.vn?.best.pos, rankText, true],
   ["Hạng cao nhất Apple Music Việt Nam", (r) => r.apple?.vn?.best.pos, rankText, true],
 ];
 const recapItem = (r) => ({ ...VIEW, type: "recap", key: `recap:${r.release_at}`, name: r.title, label: "tong-ket-15-ngay", value: r.youtube?.views, from: r.release_at, at: r.end_at,
   plays: r.spotify?.plays?.plays, playsAt: r.spotify?.plays?.at, first24h: r.youtube?.first24h, peak: r.youtube?.premiere?.peak, trend: recapVnTrend(r), spotify: r.spotify?.vn?.best.pos, apple: r.apple?.vn?.best.pos });
-function recapCompare(d, r) {
-  const all = recapsOf(d);
-  if (all.length < 2) return `<p class="nr-soon muted">Bài mới tiếp theo ra đủ 15&nbsp;ngày sẽ tự có trang tổng kết ở đây, kèm bảng so sánh với&nbsp;${esc(r.title)}.</p>`;
+const recapPicked = (d) => recapsOf(d).filter((r) => S.recapSel.has(r.release_at));
+function recapCompare(d) {
+  const all = recapPicked(d);
+  if (all.length < 2) return "";
   const rows = RECAP_ROWS.map(([label, get, text, low]) => {
     const vals = all.map(get), known = vals.filter(isNum), best = new Set(known).size > 1 ? Math[low ? "min" : "max"](...known) : NaN;
     return `<tr><td>${label}</td>${vals.map((v) => `<td class="r num">${v === best ? `<b class="red">${text(v)}</b>` : isNum(v) ? text(v) : NA}</td>`).join("")}</tr>`;
   });
-  return `<div class="section"><h3 class="h3 ns-sec">So sánh các bài</h3>
+  return `<div class="section" id="nrCompare"><h3 class="h3 ns-sec">So sánh ${all.length} bài</h3>
     <div class="card"><h4 class="card-title">Lượt xem YouTube cộng dồn <span class="faint">tính từ giờ ra mắt của từng bài</span></h4>${nsChart("nrCurves", "", 640)}</div>
     <div class="table-wrap nr-cmp" style="margin-top:18px"><table><thead><tr><th>15 ngày đầu</th>${all.map((x) => `<th class="r">${esc(x.title)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>
-    ${nsNotes(["Chữ đỏ: số tốt nhất trong các&nbsp;bài."])}</div>`;
+    ${nsNotes(["Chữ đỏ: số tốt nhất trong các bài đã&nbsp;chọn."])}</div>`;
 }
 function recapDays(r) {
   const sp = r.spotify, days = Object.fromEntries(((sp && sp.vn_days) || []).map((x) => [x[0], x])), am = (r.apple && r.apple.vn_days) || {};
@@ -1765,31 +1765,39 @@ function recapDays(r) {
     }).join("")}</tbody></table></div>`;
 }
 function recapHtml(d) {
-  const r = recapNow(d);
-  if (!r) return "";
-  const all = recapsOf(d), y = r.youtube, sp = r.spotify, am = r.apple, v = y || {}, pr = v.premiere || {};
-  const range = `${vnHM(r.release_at)} ${vnDate(r.release_at)}`, end = `${vnHM(r.end_at)} ${vnDate(r.end_at)}`;
-  const trend = recapTrend(r).map((t) => ({ ...t })), music = Object.entries((v.trending || {}).music || {}).map(([code, pos]) => ({ code: amCode(code), pos }));
-  const firsts = trend.filter((t) => t.pos === 1), vnPos = recapVnTrend(r), most = v.world_countries;
-  const watch = v.id && ytWatch(v.id), of = (am && am.of) || 18;
-  const logo = r.logo
-    ? `<h3 class="ns-logo nr-logo"><img class="logo-dark" src="assets/logo-${esc(r.logo)}-white.png" alt="${esc(r.title)}"><img class="logo-light" src="assets/logo-${esc(r.logo)}-black.png" alt="" aria-hidden="true"></h3>`
-    : `<h3 class="display nr-name" data-fit="64" data-min="22"><span class="line">${esc(r.title)}</span></h3>`;
-  const big = (label, value, note, cls) => `<div class="kpi nr-big"><small class="${cls}">${label}</small><div class="v num">${value}</div><div class="d">${note}</div></div>`;
+  const all = recapsOf(d), several = all.length > 1, picked = recapPicked(d).length;
+  if (!all.length) return "";
   return `<div class="section nr" id="nsRecap">
     <div class="nr-head"><div class="eyebrow">New Songs</div>
       <h2 class="h2" data-fit="60" data-min="18"><span class="line">Tổng kết <span class="hl hl-wide">15 ngày đầu.</span></span></h2>
-      ${all.length > 1 ? `<div class="seg" id="nrPick">${all.map((x) => `<button type="button" data-v="${x.release_at}" class="${x === r ? "on" : ""}">${esc(x.title)}</button>`).join("")}</div>` : ""}</div>
-    <div class="card card-red nr-hero">
-      ${v.thumb ? `<a class="nr-thumb" href="${watch}" target="_blank" rel="noopener"><img src="${esc(v.thumb)}" alt="MV ${esc(r.title)}" loading="lazy"></a>` : ""}
-      <div class="nr-main">${logo}
-        <p class="muted nr-range"><span class="nb">Từ <b>${range}</b></span> <span class="nb">đến <b>${end}</b></span></p>
-        ${shareBtn(recapItem(r), "btn", "Tạo ảnh tổng kết")}</div>
-      <div class="nr-bigs">
-        ${big("Lượt xem YouTube", na(v.views), "sau 15 ngày", "c-yt")}
-        ${big("Stream Spotify", na(sp?.plays?.plays), sp?.plays ? `số Spotify hiện lúc ${vnHM(sp.plays.at)}&nbsp;${vnDay(sp.plays.at)}` : "chờ Spotify cập&nbsp;nhật", "c-sp")}
-        ${big("Thịnh hành Việt Nam", rankText(vnPos), "hạng cao nhất trên&nbsp;YouTube", "c-yt")}
-      </div>
+      ${several ? `<div class="row nr-tools"><button type="button" class="btn ghost sm" id="nrCmpBtn" ${picked > 1 ? "" : "disabled"}>So sánh ${picked || ""} bài đã chọn</button>
+        ${picked > 1 ? "" : `<span class="faint">Chọn từ 2 bài để so&nbsp;sánh.</span>`}</div>` : ""}</div>
+    ${all.map((r) => {
+      const on = r.release_at === S.recap, thumb = (r.youtube && r.youtube.thumb) || (r.spotify && r.spotify.cover), id = `nr-${r.release_at}`;
+      return `<div class="nr-item${on ? " open" : ""}" data-rel="${r.release_at}">
+        <div class="nr-bar">${several ? `<label class="nr-pick"><input type="checkbox" class="nr-sel" data-rel="${r.release_at}" ${S.recapSel.has(r.release_at) ? "checked" : ""} aria-label="Chọn ${esc(r.title)} để so sánh"></label>` : ""}
+          <h3><button type="button" class="nr-open" aria-expanded="${on}" aria-controls="${id}">
+            ${thumb ? `<img src="${esc(thumb)}" alt="" loading="lazy">` : ""}
+            <span class="nr-what"><span class="nr-name">${esc(r.title)}</span><span class="nr-date">Phát hành <span class="nb">${vnDate(r.release_at)}</span></span></span>
+            <svg class="nr-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></h3></div>
+        <div class="nr-body" id="${id}"${on ? "" : " hidden"}>${on ? recapBody(r) : ""}</div></div>`;
+    }).join("")}
+    ${recapCompare(d)}
+  </div>`;
+}
+function recapBody(r) {
+  const y = r.youtube, sp = r.spotify, am = r.apple, v = y || {}, pr = v.premiere || {};
+  const range = `${vnHM(r.release_at)} ${vnDate(r.release_at)}`, end = `${vnHM(r.end_at)} ${vnDate(r.end_at)}`;
+  const trend = recapTrend(r), music = Object.entries((v.trending || {}).music || {}).map(([code, pos]) => ({ code: amCode(code), pos }));
+  const firsts = trend.filter((t) => t.pos === 1), vnPos = recapVnTrend(r), most = v.world_countries;
+  const watch = v.id && ytWatch(v.id), of = (am && am.of) || 18;
+  const big = (label, value, note, cls) => `<div class="kpi nr-big"><small class="${cls}">${label}</small><div class="v num">${value}</div><div class="d">${note}</div></div>`;
+  return `<div class="nr-top"><p class="muted nr-range"><span class="nb">Từ <b>${range}</b></span> <span class="nb">đến <b>${end}</b></span></p>
+      ${shareBtn(recapItem(r), "btn", "Tạo ảnh tổng kết")}</div>
+    <div class="nr-bigs">
+      ${big("Lượt xem YouTube", na(v.views), "sau 15 ngày", "c-yt")}
+      ${big("Stream Spotify", na(sp?.plays?.plays), sp?.plays ? `số Spotify hiện lúc ${vnHM(sp.plays.at)}&nbsp;${vnDay(sp.plays.at)}` : "chờ Spotify cập&nbsp;nhật", "c-sp")}
+      ${big("Thịnh hành Việt Nam", rankText(vnPos), "hạng cao nhất trên&nbsp;YouTube", "c-yt")}
     </div>
     <h3 class="h3 ns-sec c-yt nr-sec">YouTube</h3>
     <div class="grid g4">
@@ -1829,21 +1837,45 @@ function recapHtml(d) {
     </div>
     <div class="card" style="margin-top:18px"><h4 class="card-title">Hạng từng ngày tại Việt Nam</h4>${recapDays(r)}
       ${nsNotes(["Stream: số stream Spotify tại Việt Nam trong ngày&nbsp;đó.", "Chữ đỏ: hạng cao nhất của&nbsp;bài.", "<b>–</b>: ngoài Top&nbsp;200.", "<b>N/A</b>: ngày đó không có số&nbsp;liệu."])}</div>
-    ${recapCompare(d, r)}
-    ${nsSrc([watch && ["YouTube", watch], sp && ["Spotify", spotifyTrack(sp.id)], ["kworb.net", "https://kworb.net/", "thịnh hành, BXH Spotify và Apple&nbsp;Music"]])}
-  </div>`;
+    ${nsSrc([watch && ["YouTube", watch], sp && ["Spotify", spotifyTrack(sp.id)], ["kworb.net", "https://kworb.net/", "thịnh hành, BXH Spotify và Apple&nbsp;Music"]])}`;
 }
-function afterRecap(d) {
-  $$("[data-recap-jump]").forEach((a) => (a.onclick = (e) => { if (location.hash === "#/tong-ket") { e.preventDefault(); $("#nsRecap").scrollIntoView(); } }));
-  $$("#nrPick button").forEach((b) => (b.onclick = () => { S.recap = Number(b.dataset.v); render(true); }));
+// One box open at a time; only the boxes are redrawn, the rest of the page stays as it is.
+function openRecap(d, rel) {
+  S.recap = rel;
+  S.charts = S.charts.filter((c) => {
+    if (!c.canvas || !c.canvas.closest(".nr-body")) return true;
+    c.destroy();
+    return false;
+  });
+  $$(".nr-item").forEach((el) => {
+    const r = recapsOf(d).find((x) => x.release_at === Number(el.dataset.rel)), on = r.release_at === rel, body = $(".nr-body", el);
+    el.classList.toggle("open", on);
+    $(".nr-open", el).setAttribute("aria-expanded", String(on));
+    body.hidden = !on;
+    body.innerHTML = on ? recapBody(r) : "";
+  });
+  recapDaysChart(d);
+  fitNumbers($("#nsRecap"));
+}
+function recapDaysChart(d) {
   const r = recapNow(d);
   if (!r || !$("#nrDays")) return;
   const days = (r.youtube && r.youtube.days) || Array(15).fill(null);
   barChart($("#nrDays"), days.map((value, k) => ({ name: `Ngày ${k + 1}`, value, main: true,
     note: ` · ${vnHM(r.release_at)} ${vnDay(r.release_at + k * 86400)} – ${vnDay(r.release_at + (k + 1) * 86400)}` })), { emptyMax: 1000000 });
+}
+function afterRecap(d) {
+  $$(".nr-open").forEach((b) => (b.onclick = () => {
+    const item = b.closest(".nr-item"), rel = Number(item.dataset.rel);
+    openRecap(d, S.recap === rel ? null : rel);
+    if (item.getBoundingClientRect().top < 0) item.scrollIntoView(); // a longer box above it has just closed
+  }));
+  $$(".nr-sel").forEach((c) => (c.onchange = () => { S.recapSel[c.checked ? "add" : "delete"](Number(c.dataset.rel)); render(true); }));
+  const cmp = $("#nrCmpBtn");
+  if (cmp) cmp.onclick = () => $("#nrCompare").scrollIntoView({ behavior: "smooth" });
+  recapDaysChart(d);
   if (!$("#nrCurves")) return;
-  const colors = ["#8a8a93", "#ffb020", "#4c8dff", "#2bd576", "#b07cff"];
-  lineChart($("#nrCurves"), recapsOf(d).filter((x) => x.youtube).map((x, i) => ({ name: x.title, points: x.youtube.curve, main: x === r, color: x === r ? "#e50914" : colors[i % colors.length] })),
+  lineChart($("#nrCurves"), recapPicked(d).filter((x) => x.youtube).map((x, i) => ({ name: x.title, points: x.youtube.curve, main: !i, color: SONG_COLORS[i % SONG_COLORS.length] })),
     { frame: { min: 0, max: 15 * 86400, step: 3 * 86400 }, xText: (s) => (s % 86400 ? `Sau ${spanVi(s)}` : `${s / 86400} ngày`) });
 }
 /* Live counts of the premiere. From 25 minutes before it, the update run reads YouTube at YouTube's own pace
@@ -3993,7 +4025,8 @@ function route() {
   if (STATIC && (KEY_HASH.test(location.hash) || location.hash === "#khoa") && applyKeyHash(true)) return;
   if (LOCKED) return;
   const key = location.hash.replace(/^#\/?/, "").split("?")[0];
-  let page = ROUTES[key] || "dashboard";
+  const [tab, song] = key.split("/");
+  let page = ROUTES[tab] || "dashboard";
   if (STATIC && (page === "settings" || (NEUTRAL && ["rivals", "weekly"].includes(page)))) {
     page = "dashboard";
     history.replaceState(null, "", "#/");
@@ -4002,7 +4035,12 @@ function route() {
   if (page !== "newsong") liveClose(); // the premiere's live counts are only listened to on New Songs
   $$("#tabs a").forEach((a) => a.classList.toggle("active", a.dataset.page === S.page));
   const shown = render(false);
-  if (key === "tong-ket") shown.then(() => { const el = S.page === "newsong" && $("#nsRecap"); if (el) el.scrollIntoView(); });
+  if (tab === "tong-ket") shown.then(() => {
+    const r = S.page === "newsong" && $("#nsRecap") && (recapsOf(S.nsData).find((x) => slugify(x.title) === song) || recapsOf(S.nsData)[0]);
+    if (!r) return;
+    openRecap(S.nsData, r.release_at);
+    $(`.nr-item[data-rel="${r.release_at}"]`).scrollIntoView();
+  });
   if (window.scrollY > $(".cover").offsetHeight) window.scrollTo({ top: $(".cover").offsetHeight - 2 });
   routed = true;
   countView();
@@ -4013,7 +4051,7 @@ function route() {
 let counterReady = false, routed = false;
 function countView() {
   if (!counterReady || !routed) return;
-  const key = location.hash.replace(/^#\/?/, "").split("?")[0];
+  const key = location.hash.replace(/^#\/?/, "").split(/[?/]/)[0];
   const tab = $(`#tabs a[data-page="${S.page}"]`);
   window.goatcounter.count({ path: ROUTES[key] ? `/${key}` : "/", title: tab ? tab.textContent.trim() : document.title });
 }
