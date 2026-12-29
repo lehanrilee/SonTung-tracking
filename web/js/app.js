@@ -3514,10 +3514,10 @@ function openShare(it) {
       <div class="pic-side">
         <div class="field"><label>Khổ ảnh</label><div class="seg" id="picSize">${Object.entries(PIC_SIZES).map(([k, z]) => `<button type="button" data-v="${k}">${z.label}</button>`).join("")}</div></div>
         <div class="field"><label>Hình nền</label>
-          <div class="pic-own"><button type="button" class="btn ghost mine" id="picMine" aria-label="Ảnh của bạn" hidden><img alt=""></button><button type="button" class="btn ghost" id="picPick">Dùng ảnh trong máy</button><input type="file" id="picFile" accept="image/*" hidden></div>
+          <div class="pic-own"><button type="button" class="btn ghost mine" id="picMine" aria-label="Ảnh của bạn" hidden><img alt=""></button><button type="button" class="btn ghost" id="picPick">↑ Tải ảnh của bạn lên</button><input type="file" id="picFile" accept="image/*" hidden></div>
           <p class="faint pic-hint">Ảnh chỉ mở trên máy bạn, không gửi đi và không lưu&nbsp;lại.</p>
           <div class="pic-photos" id="picPhotos">${PIC_PHOTOS.map((p, i) => `<button type="button" data-v="${p.id}" class="${p.cut ? "cut" : ""}" aria-label="Hình nền ${i + 1}"><img src="assets/${p.id}" alt="" loading="lazy" ${p.face ? `style="object-position:${p.face[0] * 100}% ${p.face[1] * 100}%"` : ""}></button>`).join("")}</div></div>
-        <div class="row pic-do"><button type="button" class="btn" id="picSave" disabled>Tải ảnh</button><button type="button" class="btn ghost" id="picSend" hidden>Chia sẻ</button></div>
+        <div class="row pic-do"><button type="button" class="btn" id="picSave" disabled>Lưu ảnh về máy</button><button type="button" class="btn ghost" id="picSend" hidden>Chia sẻ</button></div>
         <div class="field"><label for="picCaption">Caption (sửa được)</label><textarea class="input" id="picCaption" rows="9">${esc(picCaption(it))}</textarea></div>
         <button type="button" class="btn ghost" id="picCopy">Sao chép caption</button>
         ${it.type === "soon" ? `<p class="faint pic-note">Mốc này chưa đạt, nên ảnh ghi “Sắp chạm mốc” và ngày ước&nbsp;tính. Khi đạt rồi, ảnh “Đã chạm mốc” nằm ở mục Vừa đạt trong tab Lịch&nbsp;mốc.</p>` : ""}
@@ -3582,7 +3582,7 @@ function openShare(it) {
     $("#picMine").hidden = !PIC.own;
     $("#picMine").classList.toggle("on", PIC.photo === "own");
     if (PIC.own) $("#picMine img").src = PIC.own.thumb;
-    $("#picPick").textContent = PIC.own ? "Đổi ảnh khác" : "Dùng ảnh trong máy";
+    $("#picPick").textContent = PIC.own ? "Đổi ảnh khác" : "↑ Tải ảnh của bạn lên";
     $("#picView").classList.toggle("square", PIC.size === "square");
     $("#picSave").disabled = $("#picSend").disabled = true;
     try {

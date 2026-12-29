@@ -1103,3 +1103,4 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
   .cal-row .share-btn, .cal-row.done .share-btn { grid-column: 2; grid-row: auto; justify-self: start; min-height: 34px; margin-top: 4px; }
   .pic-side .seg button { padding-inline: 6px; font-size: 12px; }
 }
+#picPick { border-style: dashed; border-color: var(--red); color: var(--red-2); }
