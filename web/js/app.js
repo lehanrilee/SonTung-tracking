@@ -3992,8 +3992,8 @@ const wkClip = (v, own) => `<a class="wk-clip" href="${TT_ROOT}/@${encodeURIComp
 const wkStreams = (r) => `Stream Spotify${(r.spotify_missing || []).includes("end") ? " (thiếu\u00a0Chủ\u00a0nhật)" : ""}`;
 async function pageWeekly() {
   const { reports } = await api("/api/weekly");
-  const head = (line) => pageHead("Bản tin", "tuần.", line, "photo-social.jpg", "Sơn Tùng M-TP", "r");
-  if (!reports.length) return `<section class="page">${head(`Tổng kết số liệu mỗi tuần, có vào sáng thứ&nbsp;Hai.`)}<div class="card"><div class="empty">Bản tin đầu tiên sẽ có sau 08:00 sáng thứ&nbsp;Hai.</div></div></section>`;
+  const head = (line) => pageHead("Bản tin", "tuần.", line, "photo-weekly.jpg", "Sơn Tùng M-TP", "r");
+  if (!reports.length) return `<section class="page wk">${head(`Tổng kết số liệu mỗi tuần, có vào sáng thứ&nbsp;Hai.`)}<div class="card"><div class="empty">Bản tin đầu tiên sẽ có sau 08:00 sáng thứ&nbsp;Hai.</div></div></section>`;
   const r = reports.find((x) => x.id === S.week) || reports[0], sp = r.spotify, tt = r.tiktok;
   return `<section class="page wk">
     ${head(`Tuần ${wkName(r)}.<br>Tính từ 0:00 thứ Hai ${wkDay(r.from)} đến hết Chủ&nbsp;nhật&nbsp;${wkDay(r.to)}.`)}

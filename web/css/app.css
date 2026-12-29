@@ -685,6 +685,7 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .so-post .cap { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13.5px; line-height: 1.45; margin-bottom: 2px; }
 .so-page tr.clickable { cursor: pointer; }
 .so-page .page-head .frame img { object-position: 50% 28%; } /* square portrait in a 4:3 frame: keep the hair */
+.wk .page-head .frame img { object-position: 50% 78%; } /* a close-up: both eyes and the mouth stay in the frame */
 /* platform logos: tap one to show that platform */
 .so-switch { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 112px)); justify-content: center; gap: 12px; margin: 34px 0 0; }
 .so-switch + .section { padding-top: 26px; }
