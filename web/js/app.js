@@ -3451,8 +3451,8 @@ async function pageMilestones() {
     ])}
     ${an.list.length ? methodNote("Ngày kỷ niệm:", [
       "Tính từ ngày bài hát hoặc MV ra mắt lần đầu, theo giờ Việt&nbsp;Nam. Ngày này có thể khác ngày ghi trên Spotify (ngày đưa bài lên Spotify) và trên YouTube (theo giờ&nbsp;Mỹ).",
-      "MV lấy đúng thời điểm đăng trên YouTube, hoặc ngày được báo chí ghi lại lúc ra&nbsp;mắt. Bài hát lấy ngày công bố bản đầu&nbsp;tiên.",
-      ...(an.unsure.length ? [`Chưa xác nhận được ngày ra mắt nên chưa đưa vào: ${an.unsure.map(esc).join(", ")}.`] : []),
+      "MV lấy đúng thời điểm đăng trên YouTube, hoặc ngày được ghi lại lúc ra mắt nếu video đã đăng lại hay không&nbsp;còn. Bài hát lấy ngày công bố bản đầu&nbsp;tiên.",
+      ...(an.unsure.length ? [`Chưa rõ ngày ra mắt nên chưa đưa vào: ${an.unsure.map(esc).join(", ")}.`] : []),
       "Không tính bản remix, bản karaoke và bản diễn trực&nbsp;tiếp.",
     ]) : ""}
   </section>`;
@@ -3507,7 +3507,7 @@ function picTexts(it) {
     lines: [["Còn ", `${fmt(it.left)} ${it.unit}`, " nữa"], it.eta ? `Dự kiến khoảng ${etaText(it.eta)} (ước tính)` : ""], foot };
   if (it.type === "done") return { eyebrow: "Đã chạm mốc", box: `${goalText(it.goal)} ${it.unit}`, value: it.value, under: it.value ? `${it.unit} trên ${site}` : `trên ${site}`,
     lines: [it.after ? `Chỉ ${it.after}` : ""], foot };
-  if (it.type === "year") return { eyebrow: `Kỷ niệm ${it.what === "MV" ? "MV" : "bài hát"} ra mắt`, box: `Tròn ${it.years} năm`, value: it.value, under: `${it.unit} trên ${site}`,
+  if (it.type === "year") return { eyebrow: `Kỷ niệm ${it.what === "Bài hát" ? "bài hát" : it.what} ra mắt`, box: `Tròn ${it.years} năm`, value: it.value, under: `${it.unit} trên ${site}`,
     lines: [isNum(it.streams) ? ["và ", `${fmt(it.streams)} stream`, " trên Spotify"] : "", `${isoFull(it.released)} – ${vnDate(it.eta)}`], foot: isNum(it.streams) ? foot.replace(site, "YouTube, Spotify") : foot };
   return { eyebrow: `Cập nhật ${vnDate(it.at)}`, box: it.label, value: it.value, under: `${it.unit}${it.unit === "stream" || it.unit === "lượt xem" ? ` trên ${site}` : ""}`,
     lines: [it.gain > 0 ? `${signed(it.gain)} ${it.gainText}` : ""], foot };
