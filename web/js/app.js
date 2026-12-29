@@ -272,11 +272,12 @@ const S = {
   compare: { off: new Set(), metric: "total", days: 0 },
   songs: { sort: "playcount", q: "", sel: new Set() },
   yt: { sort: "views", q: "", sel: new Set() },
+  cal: { days: 90, site: "all" },
   zonesOpen: new Set(),
   bioOpen: false,
 };
 const ROUTES = {
-  "": "dashboard", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "tiktok": "tiktok", "new-songs": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
+  "": "dashboard", "lich-moc": "milestones", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "tiktok": "tiktok", "new-songs": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
   "ky-luc": "records", "viberate": "viberate", "thong-bao": "alerts", "cai-dat": "settings",
 };
 
@@ -684,14 +685,14 @@ function pageDashboard() {
       ])}
       <div class="grid g4" style="margin-top:26px">
         <div class="card card-red kpi"><small>Tổng stream Spotify</small><div class="v num">${fmt(m.value)}</div><div class="d">${deltaHtml(m.last_delta, m.last_delta_at)}</div>
-          <button type="button" id="streamHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button>
+          <button type="button" id="streamHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button>${shareBtn(totalItem(m))}
         </div>
-        <div class="card kpi"><small>Người nghe hàng tháng</small><div class="v num">${fmt(m.monthly_listeners)}</div><div class="d">${deltaHtml(m.ml_delta, m.ml_delta_at)}</div><button type="button" id="mlHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button></div>
-        <div class="card kpi"><small>Người theo dõi</small><div class="v num">${fmt(m.followers)}</div><div class="d">${isNum(m.followers_delta) ? `<span class="${m.followers_delta >= 0 ? "up" : "down"}">${signed(m.followers_delta)}</span>` : `<span class="faint">—</span>`}</div><button type="button" id="followersHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button></div>
+        <div class="card kpi"><small>Người nghe hàng tháng</small><div class="v num">${fmt(m.monthly_listeners)}</div><div class="d">${deltaHtml(m.ml_delta, m.ml_delta_at)}</div><button type="button" id="mlHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button>${shareBtn(audienceItem(m, true))}</div>
+        <div class="card kpi"><small>Người theo dõi</small><div class="v num">${fmt(m.followers)}</div><div class="d">${isNum(m.followers_delta) ? `<span class="${m.followers_delta >= 0 ? "up" : "down"}">${signed(m.followers_delta)}</span>` : `<span class="faint">—</span>`}</div><button type="button" id="followersHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button>${shareBtn(audienceItem(m, false))}</div>
         <div class="card kpi"><small>Tăng mỗi ngày</small><div class="v num">${isNum(m.rate) ? fmt(m.rate) : "—"}</div><div class="d faint">${isNum(m.rate) ? "stream/ngày, tính từ các lần Spotify cập nhật" : "Có sau lần Spotify cập nhật lượt nghe kế tiếp"}</div></div>
         <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(m.next_milestone)}</div>
           <div class="bar bar-sm"><div class="bar-fill" style="width:${(stepDone * 100).toFixed(2)}%"></div></div>
-          <div class="d">Còn <b class="num">${fmt(m.to_next)}</b> stream${m.next_eta_at ? ` · ~${fmtDate(m.next_eta_at)}` : ""}</div></div>
+          <div class="d">Còn <b class="num">${fmt(m.to_next)}</b> stream${m.next_eta_at ? ` · ~${fmtDate(m.next_eta_at)}` : ""}</div><a class="cal-link" href="#/lich-moc">Xem lịch mốc →</a></div>
         <div class="card kpi"><small>Bài hát đang theo dõi</small><div class="v num">${fmt(m.track_count)}</div><div class="d faint">${fmt(m.release_count)} phát hành trên Spotify</div></div>
         <div class="card kpi"><small>Hạng Top Vpop (tổng stream)</small><div class="v num">${st.leader.rank ? "#" + st.leader.rank : "—"}</div><div class="d faint">Đã đếm ${st.leader.counted}/${st.leader.count} nghệ sĩ</div></div>
         <div class="card kpi"><small>Spotify cập nhật số liệu</small><div class="v" style="font-size:20px">${fmtDT(m.last_change_at || m.last_scan_at)}</div><div class="d faint">Kiểm tra gần nhất: ${fmtDT(m.last_checked_at, true)}</div></div>
@@ -711,6 +712,7 @@ function pageDashboard() {
             <div><small>Còn lại</small><strong class="num">${fmt(m.to_target)}</strong></div>
             <div><small>Dự kiến chạm mốc</small><strong>${m.eta_at ? fmtDate(m.eta_at) : "Chờ Spotify cập nhật"}</strong>${m.eta_at ? "" : `<span class="jf-note">Tính được ngay sau lần Spotify cập nhật lượt nghe kế tiếp (~1 lần/ngày)</span>`}</div>
           </div>
+          ${m.to_target > 0 ? shareBtn(goalOf(totalItem(m), m.target, m.rate), "btn ghost sm share-btn journey-share", "Tạo ảnh để đăng") : ""}
         </div>
       </div>
     </div>
@@ -1176,7 +1178,7 @@ async function pageYoutube() {
       <div class="card kpi"><small>Cập nhật</small><div class="v" style="font-size:20px">${fmtDT(ch.checked_at)}</div><div class="d faint">Tự động ~15 phút/lần</div></div>
       <div class="card kpi"><small>Tổng lượt xem (không tính Shorts)</small><div class="v num">${fmt(ch.total)}</div><div class="d">${gainNote(ch.total_gain_24h, ch.total_span)}</div>
         ${isNum(ch.total_next) ? toward(totalDone, ch.total_next, `<b class="num">${fmt(ch.total_next - ch.total)}</b> lượt xem`) : ""}
-        <button type="button" id="ytHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button>
+        <button type="button" id="ytHistory" class="history-link" aria-haspopup="dialog">Xem theo ngày <span aria-hidden="true">→</span></button>${shareBtn(ytTotalItem(ch))}
       </div>
       <div class="card kpi"><small>Lượt xem ${fmt(ch.mv_count)} MV</small><div class="v num">${fmt(ch.mv_views)}</div><div class="d">${gainNote(ch.mv_gain_24h, Math.max(0, ...data.videos.map((v) => v.gain_span || 0)))}</div></div>
       <div class="card kpi"><small>Video dài trên kênh</small><div class="v num">${fmt(ch.long_count)}</div><div class="d faint">${fmt(ch.mv_count)} MV · không tính ${isNum(ch.video_count) ? fmt(ch.video_count - ch.long_count) : "các"} Shorts</div></div>
@@ -1284,10 +1286,10 @@ async function openVideo(id) {
       <div><div class="eyebrow" style="margin:0">YouTube · ${YT_KIND[v.kind] || "MV"}</div><h2 class="h2" style="font-size:34px">${esc(v.song)}</h2>
       <div class="muted">${esc(v.title)}<br>${v.upcoming ? "Sắp ra mắt" : `Đăng ${isoDate(v.published)}`}${v.duration_s ? ` · ${Math.floor(v.duration_s / 60)}:${pad(v.duration_s % 60)}` : ""}</div></div></div>
     <div class="grid g3" style="margin-top:18px">
-      <div class="card card-red kpi"><small>Lượt xem</small><div class="v num">${fmt(v.views)}</div><div class="d">${ytGain(v)}</div></div>
+      <div class="card card-red kpi"><small>Lượt xem</small><div class="v num">${fmt(v.views)}</div><div class="d">${ytGain(v)}</div>${shareBtn(videoItem(v))}</div>
       <div class="card kpi"><small>Lượt thích</small><div class="v num">${fmt(v.likes)}</div><div class="d faint">${isNum(v.likes) && isNum(v.views) && v.views ? `${pct(v.likes / v.views, 2)} người xem bấm thích` : ""}</div></div>
       <div class="card kpi"><small>Bình luận</small><div class="v num">${ytComments(v)}</div><div class="d faint">${v.comments_exact ? "Số chính xác" : "Tạm hiện số làm tròn trên trang video"}</div></div>
-      <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(v.next_milestone)}</div><div class="d">còn ${fmt(v.to_next)}${v.next_eta_at ? ` · ~${fmtDate(v.next_eta_at)}` : ""}</div></div>
+      <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(v.next_milestone)}</div><div class="d">còn ${fmt(v.to_next)}${v.next_eta_at ? ` · ~${fmtDate(v.next_eta_at)}` : ""}</div>${isNum(v.views) ? shareBtn(videoGoal(v)) : ""}</div>
       <div class="card kpi"><small>View / ngày</small><div class="v num">${isNum(v.rate) ? fmt(v.rate) : "—"}</div><div class="d faint">${isNum(v.rate) && v.gain_span < 86000 ? `ước theo ${spanText(v.gain_span)} theo dõi` : "trong 24 giờ qua"}</div></div>
       <div class="card kpi"><small>Theo dõi từ</small><div class="v" style="font-size:20px">${fmtDT(v.first_seen_at)}</div><div class="d faint">Cập nhật ${fmtDT(v.last_checked_at, true)}</div></div>
     </div>
@@ -3080,13 +3082,14 @@ function renderDailyHistory(box, days, { unit, source, notes }) {
 async function openSong(id) {
   const d = await api(`/api/songs/${id}`);
   const t = d.song;
+  const ours = S.state.main && (t.artists || []).some((a) => a.id === S.state.main.id); // the records tab opens other artists' songs too
   openModal(`
     <div class="song-cell" style="gap:16px">${t.cover ? `<img src="${esc(t.cover)}" alt="" style="width:84px;height:84px">` : ""}
       <div><div class="eyebrow" style="margin:0">${esc((t.artists || []).map((a) => a.name).join(", "))}</div><h2 class="h2" style="font-size:34px">${esc(t.name)}</h2>
       <div class="muted">${esc(t.album_name || "")} · phát hành ${isoDate(t.release_date)}</div></div></div>
     <div class="grid g3" style="margin-top:18px">
-      <div class="card kpi"><small>Stream hiện tại</small><div class="v num">${fmt(t.playcount)}</div><div class="d">${deltaHtml(t.last_delta, t.last_delta_at)}</div></div>
-      <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(t.next_milestone)}</div><div class="d">còn ${fmt(t.to_next)}</div></div>
+      <div class="card kpi"><small>Stream hiện tại</small><div class="v num">${fmt(t.playcount)}</div><div class="d">${deltaHtml(t.last_delta, t.last_delta_at)}</div>${ours ? shareBtn(songItem(t)) : ""}</div>
+      <div class="card kpi"><small>Mốc kế tiếp</small><div class="v num">${fmt(t.next_milestone)}</div><div class="d">còn ${fmt(t.to_next)}</div>${ours && isNum(t.playcount) ? shareBtn(songGoal(t)) : ""}</div>
       <div class="card kpi"><small>Stream / ngày</small><div class="v num">${isNum(t.rate) ? fmt(t.rate) : "—"}</div><div class="d faint">theo dõi từ ${fmtDT(t.first_seen_at)}</div></div>
     </div>
     <h3 class="h3" style="margin:18px 0 8px">Stream tăng mỗi ngày</h3>
@@ -3159,9 +3162,373 @@ function closeModal() {
   }
 }
 
+/* ==================================================== upcoming milestones */
+// The tab "Lịch mốc": every goal of the main artist's songs, MVs and totals with the day it should be reached at today's
+// pace, plus the goals already reached. Built from the same public files as the other tabs, so both versions have it.
+// A share item ("soon", "done" or "now") describes one number or goal; the private view turns it into a picture.
+const CAN_SHARE = !NEUTRAL; // the public page has no button that makes anything
+const CAL_FAR = 366 * 86400; // further than a year, a date at today's pace means nothing
+const CAL_EXACT = 60 * 86400; // further than two months: only "đầu / giữa / cuối tháng"
+const DONE_KINDS = ["milestone", "target", "song_milestone", "yt_milestone", "yt_total", "yt_subs"];
+const vnDate = (ts) => `${vnDay(ts)}/${new Date((ts + VN_OFFSET) * 1000).getUTCFullYear()}`;
+const vnMonth = (ts) => { const d = new Date((ts + VN_OFFSET) * 1000); return `${d.getUTCMonth() + 1}/${d.getUTCFullYear()}`; };
+const monthPart = (ts) => { const d = new Date((ts + VN_OFFSET) * 1000).getUTCDate(); return d <= 10 ? "Đầu" : d <= 20 ? "Giữa" : "Cuối"; };
+const dataNow = () => S.state.generated_at || nowSec();
+const isExact = (eta) => eta - dataNow() <= CAL_EXACT;
+const etaText = (eta) => (isExact(eta) ? vnDate(eta) : `${monthPart(eta).toLowerCase()} tháng ${vnMonth(eta)}`);
+// 290000000 -> "290 triệu", 3600000000 -> "3,6 tỷ"
+function goalText(n) {
+  const [div, unit] = n >= 1e9 ? [1e9, "tỷ"] : n >= 1e6 ? [1e6, "triệu"] : [1, ""];
+  return `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 3 }).format(n / div)} ${unit}`.trim();
+}
+const STREAM = { unit: "stream", site: "Spotify" }, VIEW = { unit: "lượt xem", site: "YouTube" };
+function goalOf(item, goal, rate) {
+  const left = goal - item.value;
+  return { ...item, type: "soon", key: `soon:${item.id}:${goal}`, goal, left, rate, eta: rate > 0 && left > 0 ? Math.round(dataNow() + (left / rate) * 86400) : null };
+}
+const songItem = (t) => ({ ...STREAM, type: "now", key: `now:s:${t.id}`, id: `s:${t.id}`, name: t.name, value: t.playcount, at: t.last_checked_at,
+  label: "Stream trên Spotify", gain: t.day_gain, gainText: "stream trong lần cập nhật gần nhất", cover: t.cover, open: `data-song="${esc(t.id)}"` });
+const videoItem = (v) => ({ ...VIEW, type: "now", key: `now:y:${v.id}`, id: `y:${v.id}`, name: v.song, kind: YT_KIND[v.kind] || "MV", value: v.views, at: v.last_checked_at,
+  label: "Lượt xem YouTube", gain: v.gain_24h, gainText: `lượt xem trong ${v.gain_span < 86000 ? spanText(v.gain_span) : "24 giờ"}`, cover: v.thumb, open: `data-yt="${esc(v.id)}"` });
+const totalItem = (m) => ({ ...STREAM, type: "now", key: "now:total", id: "total", name: m.name, artist: true, value: m.value, at: m.last_checked_at,
+  label: "Tổng stream Spotify", gain: m.last_delta, gainText: "stream trong lần cập nhật gần nhất", cover: m.image });
+const ytTotalItem = (ch) => ({ ...VIEW, type: "now", key: "now:yt", id: "yt", name: S.state.main.name, artist: true, value: ch.total, at: ch.checked_at,
+  label: "Tổng lượt xem YouTube", gain: ch.total_gain_24h, gainText: `lượt xem trong ${ch.total_span < 86000 ? spanText(ch.total_span) : "24 giờ"}`, cover: ch.avatar });
+const audienceItem = (m, ml) => ({ type: "now", key: ml ? "now:ml" : "now:followers", id: ml ? "ml" : "followers", name: m.name, artist: true, site: "Spotify", at: m.last_checked_at,
+  value: ml ? m.monthly_listeners : m.followers, label: ml ? "Monthly listeners" : "Followers Spotify", unit: ml ? "người nghe hàng tháng" : "người theo dõi",
+  gain: ml ? m.ml_delta : m.followers_delta, gainText: "so với lần cập nhật trước" });
+const totalGoals = (m) => [...new Set([m.next_milestone, m.target])].filter((g) => isNum(m.value) && g > m.value).map((g) => goalOf(totalItem(m), g, m.rate));
+const songGoal = (t) => goalOf(songItem(t), t.next_milestone, t.rate);
+const videoGoal = (v) => goalOf(videoItem(v), v.next_milestone, v.rate);
+
+// An alert "🎶 Nơi Này Có Anh chạm 70.000.000 stream" / "Hiện tại: 70.059.435 stream (lúc …)" as a reached goal.
+function doneItem(a) {
+  const m = DONE_KINDS.includes(a.kind) && a.title.match(/^\S+ (.+) (?:chạm mốc|chạm|vượt|đạt) ([\d.]{5,})/i);
+  if (!m) return null;
+  const n = (s) => Number(s.replace(/\./g, ""));
+  const count = (a.body || "").match(/(?:hiện tại|chính xác|Shorts): ([\d.]{5,})/i);
+  const after = (a.body || "").match(/— (.+ sau khi ra mắt)/);
+  const artist = !/^(song|yt)_milestone$/.test(a.kind);
+  return { ...(a.kind.startsWith("yt") ? VIEW : STREAM), ...(a.kind === "yt_subs" ? { unit: "subscribers" } : {}), type: "done", key: `done:${a.id}`,
+    name: artist ? S.state.main.name : m[1], artist, goal: n(m[2]), value: count ? n(count[1]) : null, at: a.ts, after: after && after[1],
+    kind: a.kind === "yt_milestone" ? "MV" : null };
+}
+
+const SHARES = new Map(); // key -> item, for the buttons on the page
+const PIC_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.7"/><path d="m4 18 5.5-5 3.5 3 3-2.5 4.5 4"/></svg>`;
+function shareBtn(item, cls = "share-link", text = "Tạo ảnh") {
+  if (!CAN_SHARE || !isNum(item.type === "done" ? item.goal : item.value)) return "";
+  SHARES.set(item.key, item);
+  return `<button type="button" class="${cls}" data-share="${esc(item.key)}" aria-haspopup="dialog" aria-label="Tạo ảnh · ${esc(item.name)}">${PIC_ICON}${text}</button>`;
+}
+
+// The tag stays on the same line as the last word of the name.
+function calName(g) {
+  if (!g.kind) return esc(g.name);
+  const cut = g.name.lastIndexOf(" ") + 1;
+  return `${esc(g.name.slice(0, cut))}<span class="nb">${esc(g.name.slice(cut))} <span class="tag kind">${g.kind}</span></span>`;
+}
+function calRow(g) {
+  const days = Math.max(0, Math.round((g.eta - dataNow()) / 86400));
+  const when = isExact(g.eta) ? `<b>~${vnDay(g.eta)}</b><small>${days ? `khoảng ${days} ngày nữa` : "trong hôm nay"}</small>`
+    : `<b class="part">${monthPart(g.eta)}</b><small>tháng ${vnMonth(g.eta)}</small>`;
+  return `<div class="cal-row ${g.artist ? "big" : "clickable"}" ${g.open || ""}>
+    <div class="cal-when">${when}</div>
+    ${g.cover ? `<img class="cal-cover ${g.site === "YouTube" && !g.artist ? "wide" : ""}" src="${esc(g.cover)}" alt="" loading="lazy">` : ""}
+    <div class="cal-what"><b>${calName(g)}</b>
+      <div class="cal-goal"><strong>${goalText(g.goal)}</strong> ${g.artist ? "tổng " : ""}${g.unit} ${g.site}</div>
+      <div class="mini-bar"><i style="width:${((g.value / g.goal) * 100).toFixed(2)}%"></i></div></div>
+    <div class="cal-left"><span>Còn <b class="num">${fmt(g.left)}</b></span><small class="num">≈ ${fmt(g.rate)}/ngày</small></div>
+    ${shareBtn(g, "btn ghost sm share-btn")}
+  </div>`;
+}
+async function pageMilestones() {
+  const m = S.state.main;
+  if (!m) return `<section class="page"><div class="empty">Chưa có dữ liệu.</div></section>`;
+  // The owner's own alert list also holds the rivals' milestones: on the website always read the public one.
+  const [songs, yt, al] = await Promise.all([api("/api/songs"), api("/api/youtube"), (STATIC ? getJSON("data/alerts.json") : api("/api/alerts?limit=300")).catch(() => ({ alerts: [] }))]);
+  const ch = yt.channel || {};
+  const all = [
+    ...totalGoals(m),
+    ...(isNum(ch.total) && isNum(ch.total_next) ? [goalOf(ytTotalItem(ch), ch.total_next, ch.total_span ? (ch.total_gain_24h * 86400) / ch.total_span : 0)] : []),
+    ...songs.songs.filter((t) => isNum(t.playcount)).map(songGoal),
+    ...yt.videos.filter((v) => isNum(v.views) && !v.upcoming).map(videoGoal),
+  ].filter((g) => g.eta && g.eta - dataNow() <= CAL_FAR).sort((a, b) => a.eta - b.eta);
+  const c = S.cal;
+  const shown = all.filter((g) => g.eta - dataNow() <= c.days * 86400 && (c.site === "all" || g.site === c.site));
+  const months = [];
+  shown.forEach((g) => {
+    const k = vnMonth(g.eta);
+    if (!months.length || months[months.length - 1][0] !== k) months.push([k, []]);
+    months[months.length - 1][1].push(g);
+  });
+  const done = (al.alerts || []).map(doneItem).filter((d) => d && (c.site === "all" || d.site === c.site)).slice(0, 12);
+  const seg = (id, opts, on) => `<div class="seg" id="${id}">${opts.map(([v, t]) => `<button data-v="${v}" class="${String(on) === String(v) ? "on" : ""}">${t}</button>`).join("")}</div>`;
+  return `<section class="page">
+    ${pageHead("Lịch", "mốc.", `Các mốc sắp đạt của Sơn Tùng M-TP, xếp theo ngày&nbsp;dự&nbsp;kiến.<br>Ngày là <b>ước tính</b> theo tốc độ tăng hiện&nbsp;tại.`, "newsong-end.jpg", "Trên sân khấu", "r")}
+    <div class="row toolbar cal-tools">
+      ${seg("calDays", [[30, "30 ngày"], [90, "90 ngày"], [366, "1 năm"]], c.days)}
+      ${seg("calSite", [["all", "Tất cả"], ["Spotify", "Spotify"], ["YouTube", "YouTube"]], c.site)}
+    </div>
+    ${months.map(([k, rows]) => `<div class="cal-month"><h2 class="h3">Tháng ${k} <span class="faint">${rows.length} mốc</span></h2><div class="cal-list">${rows.map(calRow).join("")}</div></div>`).join("")
+      || `<div class="card"><div class="empty">Chưa có mốc nào dự kiến đạt trong thời gian này.</div></div>`}
+    ${done.length ? `<div class="section"><h2 class="h3 cal-done-title">Vừa đạt</h2><div class="cal-list">${done.map((d) => `<div class="cal-row done">
+      <div class="cal-when"><b>${vnDay(d.at)}</b><small>${vnHM(d.at)}</small></div>
+      <div class="cal-what"><b>${calName(d)}</b>
+        <div class="cal-goal">✓ <strong>${goalText(d.goal)}</strong> ${d.artist ? "tổng " : ""}${d.unit} ${d.site}</div></div>
+      ${shareBtn(d, "btn ghost sm share-btn")}</div>`).join("")}</div></div>` : ""}
+    ${methodNote("Cách tính ngày dự kiến:", [
+      "Lấy số còn thiếu chia cho mức tăng mỗi ngày: Spotify theo trung bình 7 ngày gần nhất, YouTube theo 24&nbsp;giờ gần nhất.",
+      "Ngày tự đổi theo từng lần cập nhật. Mốc còn hơn 2 tháng chỉ ghi đầu, giữa hoặc cuối&nbsp;tháng.",
+      "Bài mới ra thường tăng chậm dần sau những ngày đầu, nên có thể chạm mốc muộn hơn dự&nbsp;kiến.",
+      "Không hiện mốc cần hơn 1 năm. Subscribers YouTube không có ngày dự kiến vì YouTube chỉ công bố số đã làm&nbsp;tròn.",
+    ])}
+  </section>`;
+}
+function afterMilestones() {
+  $$("#calDays button").forEach((b) => (b.onclick = () => { S.cal.days = Number(b.dataset.v); render(true); }));
+  $$("#calSite button").forEach((b) => (b.onclick = () => { S.cal.site = b.dataset.v; render(true); }));
+}
+
+/* ------------------------------------------------ pictures to post (private view) */
+// Drawn on a canvas in the browser, from the photos already on the website. face: its middle and height, as shares of
+// the photo; from: where the usable part starts (left of it the SUPERCAR cover has lettering); dark: a black
+// background, so it may be narrower than the picture; cut: background removed.
+const PIC_PHOTOS = [
+  { id: "newsong-wait.jpg", face: [.53, .21, .22], dark: true },
+  { id: "photo-rain.jpg", face: [.755, .25, .16] },
+  { id: "newsong-end.jpg", face: [.49, .4, .3] },
+  { id: "cover-supercar.jpg", face: [.535, .32, .34], from: .43 },
+  { id: "Tung3.webp", cut: true },
+  { id: "tung-cutout-1.png", cut: true },
+  { id: "tung-cutout-2.png", cut: true },
+  { id: "photo-social.jpg", face: [.57, .4, .46] },
+  { id: "photo-cardigan.jpg", face: [.56, .43, .32] },
+  { id: "photo-cap.jpg", face: [.58, .43, .5] },
+  { id: "photo-night.jpg", face: [.73, .36, .34] },
+  { id: "photo-track.jpg", face: [.48, .2, .14] },
+];
+// tall: apps cover the top and the bottom of a Story / TikTok, so the text ends well above the edge.
+const PIC_SIZES = {
+  tall: { w: 1080, h: 1920, label: "Dọc · Story, TikTok", faceY: 520, facePx: 380, end: 1640, k: 1.22, file: "doc" },
+  square: { w: 1080, h: 1080, label: "Vuông · Facebook, IG", faceY: 215, facePx: 215, end: 1044, k: .79, file: "vuong" },
+};
+const picImages = new Map();
+function picImage(id) {
+  if (!picImages.has(id)) {
+    const img = new Image();
+    img.src = `assets/${id}`;
+    picImages.set(id, img.decode().then(() => img).catch((e) => { picImages.delete(id); throw e; }));
+  }
+  return picImages.get(id);
+}
+function picTexts(it) {
+  const site = it.site, time = `${vnHM(it.at)} ${vnDate(it.at)}`;
+  const foot = `Nguồn: ${site} · ${it.type === "done" ? "Ghi nhận" : "Số liệu"} lúc ${time}`;
+  if (it.type === "soon") return { eyebrow: "Sắp chạm mốc", box: `${goalText(it.goal)} ${it.unit}`, value: it.value, under: `${it.unit} hiện tại trên ${site}`, bar: it.value / it.goal,
+    lines: [`Còn ${fmt(it.left)} ${it.unit} nữa`, it.eta ? `Dự kiến khoảng ${etaText(it.eta)} (ước tính)` : ""], foot };
+  if (it.type === "done") return { eyebrow: "Đã chạm mốc", box: `${goalText(it.goal)} ${it.unit}`, value: it.value, under: it.value ? `${it.unit} trên ${site}` : `trên ${site}`,
+    lines: [it.after ? `Chỉ ${it.after}` : ""], foot };
+  return { eyebrow: `Cập nhật ${vnDate(it.at)}`, box: it.label, value: it.value, under: `${it.unit}${it.unit === "stream" || it.unit === "lượt xem" ? ` trên ${site}` : ""}`,
+    lines: [it.gain > 0 ? `${signed(it.gain)} ${it.gainText}` : ""], foot };
+}
+function picCaption(it) {
+  const tags = [...new Set(["SonTungMTP", it.artist ? "" : slugify(it.name).split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(""), it.site])].filter(Boolean).map((t) => `#${t}`).join(" ");
+  const who = it.artist ? it.name : `${it.kind ? `${it.kind} ` : ""}“${it.name}”`;
+  const goal = it.goal && `${goalText(it.goal)} ${it.artist ? "tổng " : ""}${it.unit} trên ${it.site}`;
+  const time = `${vnHM(it.at)} ngày ${vnDate(it.at)}`;
+  if (it.type === "soon") return `🔥 ${who} sắp chạm mốc ${goal}!\n\nHiện tại: ${fmt(it.value)} ${it.unit}, chỉ còn ${fmt(it.left)} nữa thôi.\n${it.eta ? `Dự kiến chạm mốc khoảng ${etaText(it.eta)} (ước tính).\n` : ""}\nSố liệu lúc ${time}.\n\n${tags}`;
+  if (it.type === "done") return `🎉 ${who} đã chạm mốc ${goal}${it.after ? `, chỉ ${it.after}` : ""}!\n\n${it.value ? `Con số ghi nhận lúc ${time}: ${fmt(it.value)} ${it.unit}.` : `Ghi nhận lúc ${time}.`}\n\n${tags}`;
+  return `📊 ${who}: ${fmt(it.value)} ${it.unit} trên ${it.site}.\n${it.gain > 0 ? `${signed(it.gain)} ${it.gainText}.\n` : ""}\nSố liệu lúc ${time}.\n\n${tags}`;
+}
+// One line, or two lines of about the same width; never a word alone on a line.
+function picLines(text, width) {
+  const words = text.split(/\s+/);
+  if (words.length < 4) return [text];
+  const splits = [];
+  for (let i = 2; i <= words.length - 2; i++) splits.push([words.slice(0, i).join(" "), words.slice(i).join(" ")]);
+  return splits.sort((a, b) => Math.max(...a.map(width)) - Math.max(...b.map(width)))[0];
+}
+async function drawPicture(it, sizeKey, photoId) {
+  const z = PIC_SIZES[sizeKey], { w: W, h: H, k } = z, mid = W / 2, tx = picTexts(it);
+  const head = (px) => `400 ${px}px "ST Heading", "Be Vietnam Pro", sans-serif`, sub = (px) => `400 ${px}px "ST Sub", "Be Vietnam Pro", sans-serif`;
+  const body = (px, weight = 500) => `${weight} ${px}px "Be Vietnam Pro", system-ui, sans-serif`;
+  const every = Object.values(tx).flat().join(" ") + it.name + "0123456789.,+%";
+  const [img] = await Promise.all([picImage(photoId), ...[head(60), sub(40), body(40), body(40, 600), body(40, 900)].map((f) => document.fonts.load(f, every).catch(() => null))]);
+  const cv = Object.assign(document.createElement("canvas"), { width: W, height: H }), g = cv.getContext("2d");
+  const width = (t, f) => { g.font = f; return g.measureText(t).width; };
+  const fit = (t, font, max, room) => Math.min(max, Math.floor((max * room) / width(t, font(max))));
+
+  // The text block, from top to bottom: [height, draw(y of its top)].
+  const blocks = [], add = (h, draw) => blocks.push([h, draw]);
+  const line = (t, font, color, h, base = .78) => add(h, (y) => { g.font = font; g.fillStyle = color; g.fillText(t, mid, y + h * base); });
+  const name = it.name.toUpperCase();
+  let lines = [name], px = fit(name, head, 112 * k, 940);
+  if (px < 80 * k) {
+    lines = picLines(name, (t) => width(t, head(100)));
+    px = Math.min(100 * k, ...lines.map((l) => fit(l, head, 100 * k, 940)));
+  }
+  add(46 * k, (y) => {
+    g.save();
+    g.shadowColor = "rgba(0,0,0,.95)"; g.shadowBlur = 16;
+    g.font = sub(36 * k); g.fillStyle = "#ff4152";
+    for (let i = 0; i < 2; i++) g.fillText(tx.eyebrow.toUpperCase(), mid, y + 34 * k);
+    g.restore();
+  });
+  add(8 * k);
+  lines.forEach((l) => line(l, head(px), "#fff", px * 1.1, .84));
+  add(14 * k);
+  const box = tx.box.toUpperCase(), bpx = fit(box, head, 84 * k, 860), bh = bpx * 1.24;
+  add(bh, (y) => {
+    g.font = head(bpx);
+    const m = g.measureText(box), bw = m.width + bpx * .62;
+    g.fillStyle = "#e50914";
+    g.fillRect(mid - bw / 2, y, bw, bh);
+    g.fillStyle = "#fff";
+    g.fillText(box, mid, y + (bh + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+  });
+  add(20 * k);
+  if (tx.value) {
+    const v = fmt(tx.value), vpx = fit(v, (p) => body(p, 900), 124 * k, 940);
+    line(v, body(vpx, 900), "#fff", vpx * 1.02, .86);
+  }
+  line(tx.under, body(30 * k), "#c4c4cb", 44 * k);
+  if (tx.bar) {
+    add(18 * k);
+    add(20 * k, (y) => {
+      const x = 120, bw = W - 240, bh2 = 20 * k, fill = bw * Math.min(1, tx.bar);
+      g.fillStyle = "rgba(255,255,255,.14)";
+      g.fillRect(x, y, bw, bh2);
+      const lg = g.createLinearGradient(x, 0, x + bw, 0);
+      lg.addColorStop(0, "#8f0010"); lg.addColorStop(.6, "#e50914"); lg.addColorStop(1, "#ff2a3d");
+      g.fillStyle = lg;
+      g.fillRect(x, y, fill, bh2);
+      g.save();
+      g.beginPath(); g.rect(x, y, fill, bh2); g.clip();
+      g.strokeStyle = "rgba(255,255,255,.14)"; g.lineWidth = 11;
+      for (let i = x - 40; i < x + fill + 40; i += 28) { g.beginPath(); g.moveTo(i, y + bh2 + 6); g.lineTo(i + bh2 + 12, y - 6); g.stroke(); }
+      g.restore();
+    });
+    add(14 * k);
+  }
+  tx.lines.filter(Boolean).forEach((l, i) => line(l, body(Math.min((i ? 28 : 33) * k, fit(l, body, 33 * k, 940)), i ? 500 : 600), i ? "#c4c4cb" : "#fff", (i ? 40 : 46) * k));
+  add(26 * k);
+  add(34 * k, (y) => {
+    const a = "SƠN TÙNG M-TP's ", b = "DATA TRACKING";
+    g.font = head(30 * k);
+    const wa = g.measureText(a).width, x = mid - (wa + g.measureText(b).width) / 2;
+    g.textAlign = "left";
+    g.fillStyle = "#fff"; g.fillText(a, x, y + 27 * k);
+    g.fillStyle = "#ff2a3d"; g.fillText(b, x + wa, y + 27 * k);
+    g.textAlign = "center";
+  });
+  line(tx.foot, body(21 * k), "#a1a1aa", 34 * k);
+  const top = z.end - blocks.reduce((s, b) => s + b[0], 0);
+
+  // The photo, then a fade to black behind the text.
+  const photo = PIC_PHOTOS.find((p) => p.id === photoId), iw = img.naturalWidth, ih = img.naturalHeight;
+  g.fillStyle = "#050505";
+  g.fillRect(0, 0, W, H);
+  g.imageSmoothingQuality = "high";
+  const glow = (x, y, r, c) => { const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, c); rg.addColorStop(1, "rgba(229,9,20,0)"); g.fillStyle = rg; g.fillRect(0, 0, W, H); };
+  let bottom;
+  if (photo.cut) {
+    bottom = top + 150 * k;
+    const room = bottom - (sizeKey === "tall" ? 170 : 24), s = Math.min(room / ih, 980 / iw);
+    glow(mid, bottom - room * .45, room * .75, "rgba(229,9,20,.62)");
+    g.drawImage(img, mid - (iw * s) / 2, bottom - ih * s, iw * s, ih * s);
+  } else {
+    const [fx, fy, fh] = photo.face, from = (photo.from || 0) * iw, usable = iw - from;
+    const s = Math.max(photo.dark ? 0 : W / usable, (top + 170 * k) / ih, z.facePx / (fh * ih));
+    let x = mid - fx * iw * s, y = z.faceY - fy * ih * s;
+    if (!photo.dark || iw * s >= W) x = photo.from ? Math.max(x, W - iw * s) : Math.min(0, Math.max(x, W - iw * s));
+    y = Math.min(0, Math.max(y, top + 170 * k - ih * s));
+    const x0 = x + from * s;
+    g.drawImage(img, from, 0, usable, ih, x0, y, usable * s, ih * s);
+    const side = (edge, to) => { // the photo stops inside the picture: let that edge melt into the black
+      const lg = g.createLinearGradient(edge, 0, to, 0);
+      lg.addColorStop(0, "#050505"); lg.addColorStop(1, "rgba(5,5,5,0)");
+      g.fillStyle = lg;
+      g.fillRect(Math.min(edge, to) - 1, 0, Math.abs(to - edge) + 2, H);
+    };
+    if (x0 > 0) side(x0, x0 + 170);
+    if (x0 + usable * s < W) side(x0 + usable * s, x0 + usable * s - 170);
+    bottom = Math.min(H, y + ih * s);
+  }
+  const fadeEnd = Math.min(bottom - 4, top + 170 * k), fadeTop = top - 250 * k;
+  const fade = g.createLinearGradient(0, fadeTop, 0, fadeEnd);
+  [[0, 0], [.3, .32], [.58, .76], [.8, .93], [1, 1]].forEach(([p, a]) => fade.addColorStop(p, `rgba(5,5,5,${a})`));
+  g.fillStyle = fade;
+  g.fillRect(0, fadeTop, W, fadeEnd - fadeTop);
+  g.fillStyle = "#050505";
+  g.fillRect(0, fadeEnd - 1, W, H - fadeEnd + 1);
+  glow(mid, H + 160, H * .42, "rgba(229,9,20,.34)");
+
+  g.textAlign = "center";
+  let y = top;
+  blocks.forEach(([h, draw]) => { if (draw) draw(y); y += h; });
+  return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error("Không tạo được ảnh"))), "image/png"));
+}
+const PIC = { size: "tall", photo: null, url: null, blob: null, seq: 0 };
+function openShare(it) {
+  const songPhoto = /supercar/i.test(it.name) ? "cover-supercar.jpg" : null;
+  PIC.photo = songPhoto || PIC_PHOTOS[it.artist ? 0 : [...it.key].reduce((s, c) => s + c.charCodeAt(0), 0) % 3].id;
+  openModal(`<div class="pic">
+    <h2 class="h2">Tạo ảnh <span class="hl">để đăng.</span></h2>
+    <div class="pic-grid">
+      <div class="pic-view" id="picView"><img id="picImg" alt="Ảnh xem trước" hidden><span class="muted" id="picWait">Đang vẽ ảnh…</span></div>
+      <div class="pic-side">
+        <div class="field"><label>Khổ ảnh</label><div class="seg" id="picSize">${Object.entries(PIC_SIZES).map(([k, z]) => `<button type="button" data-v="${k}">${z.label}</button>`).join("")}</div></div>
+        <div class="field"><label>Hình nền</label><div class="pic-photos" id="picPhotos">${PIC_PHOTOS.map((p, i) => `<button type="button" data-v="${p.id}" class="${p.cut ? "cut" : ""}" aria-label="Hình nền ${i + 1}"><img src="assets/${p.id}" alt="" loading="lazy" ${p.face ? `style="object-position:${p.face[0] * 100}% ${p.face[1] * 100}%"` : ""}></button>`).join("")}</div></div>
+        <div class="row pic-do"><button type="button" class="btn" id="picSave" disabled>Tải ảnh</button><button type="button" class="btn ghost" id="picSend" hidden>Chia sẻ</button></div>
+        <div class="field"><label for="picCaption">Caption (sửa được)</label><textarea class="input" id="picCaption" rows="9">${esc(picCaption(it))}</textarea></div>
+        <button type="button" class="btn ghost" id="picCopy">Sao chép caption</button>
+        ${it.type === "soon" ? `<p class="faint pic-note">Mốc này chưa đạt, nên ảnh ghi “Sắp chạm mốc” và ngày ước&nbsp;tính. Khi đạt rồi, ảnh “Đã chạm mốc” nằm ở mục Vừa đạt trong tab Lịch&nbsp;mốc.</p>` : ""}
+      </div>
+    </div></div>`);
+  const file = () => `${slugify(it.name)}-${it.type === "soon" ? "sap-cham-" : it.type === "done" ? "da-cham-" : ""}${it.goal || slugify(it.label)}-${PIC_SIZES[PIC.size].file}.png`;
+  const draw = async () => {
+    const seq = ++PIC.seq;
+    PIC.blob = null;
+    $$("#picSize button").forEach((b) => b.classList.toggle("on", b.dataset.v === PIC.size));
+    $$("#picPhotos button").forEach((b) => b.classList.toggle("on", b.dataset.v === PIC.photo));
+    $("#picView").className = `pic-view ${PIC.size}`;
+    $("#picSave").disabled = $("#picSend").disabled = true;
+    try {
+      const blob = await drawPicture(it, PIC.size, PIC.photo);
+      if (seq !== PIC.seq || !$("#picImg")) return;
+      if (PIC.url) URL.revokeObjectURL(PIC.url);
+      PIC.blob = blob;
+      PIC.url = $("#picImg").src = URL.createObjectURL(blob);
+      $("#picImg").hidden = false;
+      $("#picWait").hidden = true;
+      $("#picSave").disabled = $("#picSend").disabled = false;
+      const f = new File([blob], file(), { type: "image/png" });
+      $("#picSend").hidden = !(navigator.canShare && navigator.canShare({ files: [f] }));
+    } catch (e) {
+      if (seq === PIC.seq) toast({ title: "Chưa vẽ được ảnh", body: "Kiểm tra mạng rồi chọn lại hình nền.", level: "warning" });
+    }
+  };
+  $$("#picSize button").forEach((b) => (b.onclick = () => { PIC.size = b.dataset.v; draw(); }));
+  $$("#picPhotos button").forEach((b) => (b.onclick = () => { PIC.photo = b.dataset.v; draw(); }));
+  $("#picSave").onclick = () => {
+    const a = Object.assign(document.createElement("a"), { href: PIC.url, download: file() });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+  $("#picSend").onclick = () => navigator.share({ files: [new File([PIC.blob], file(), { type: "image/png" })] }).catch(() => {});
+  $("#picCopy").onclick = async () => {
+    const box = $("#picCaption");
+    try { await navigator.clipboard.writeText(box.value); } catch (e) { box.select(); document.execCommand("copy"); }
+    toast({ title: "Đã sao chép caption", level: "success" });
+  };
+  draw();
+}
+
 /* ======================================================= chrome & render */
 const PAGES = {
-  dashboard: [pageDashboard, afterDashboard], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
+  dashboard: [pageDashboard, afterDashboard], milestones: [pageMilestones, afterMilestones], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
   tiktok: [pageTikTok, afterTikTok], youtube: [pageYoutube, afterYoutube], newsong: [pageNewSong, afterNewSong], social: [pageSocial, afterSocial],
   rivals: [pageRivals, afterRivals], top: [pageTop, afterTop], records: [pageRecords, afterRecords],
   viberate: [pageViberate, afterViberate], alerts: [pageAlerts, afterAlerts], settings: [pageSettings, afterSettings],
@@ -3463,6 +3830,8 @@ document.addEventListener("click", (e) => {
     const rival = streamRival(historyButton.dataset.rivalHistory);
     if (rival) return openStreamHistory(rival, historyButton);
   }
+  const pic = e.target.closest("[data-share]");
+  if (pic) return openShare(SHARES.get(pic.dataset.share));
   const csv = e.target.closest("[data-csv]");
   if (csv) return downloadCsv(csv.dataset.csv, csv.dataset.metric).catch((err) => toast({ title: err.message, level: "warning" }));
   if (e.target.closest("button, a, input, textarea, select, label")) return;
