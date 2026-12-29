@@ -8,6 +8,8 @@ TikTok is not here: tiktok.py already keeps the whole channel.
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
@@ -74,3 +76,17 @@ def view(db, network: str, interactions) -> Dict:
                          er=total / p["followers"] if total is not None and p.get("followers") else None))
     rows.sort(key=lambda p: -(p.get("at") or 0))
     return {"network": network, "fields": list(FIELDS[network]), "posts": rows}
+
+
+def times(db, network: str) -> List[int]:
+    """When every known post was made, oldest first: the kept ones, and those of 29/11–28/12/2026 that older versions
+    of the website still had (posts_before.json, [[when, post ID or, on Facebook, its first words]])."""
+    kept = db.get_setting("posts_" + network, {}) or {}
+    out = [k["at"] for k in kept.values() if k.get("at")]
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "posts_before.json"), encoding="utf-8") as f:
+        before = json.load(f).get(network) or []
+    words = [(norm_title(k.get("text"))[:30], k["at"]) for k in kept.values() if k.get("at")] if network == "facebook" else []
+    for at, key in before:
+        if key not in kept and not any(w == key[:30] and abs(t - at) <= FB_SAME for w, t in words):
+            out.append(at)
+    return sorted(out)
