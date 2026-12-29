@@ -12,6 +12,7 @@ from tracker.db import DB  # noqa: E402
 from tracker.publish import PUBLIC_ALERT_KINDS  # noqa: E402
 
 ME = "A" * 22
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 
 
 def vn(*a):
@@ -109,9 +110,12 @@ class AnniversaryTest(unittest.TestCase):
             date.fromisoformat(e["date"])
             self.assertIn(e["what"], ("MV", "Bài hát", "Lyrics video", "Bản remix", "Album", "EP", "Phim và album"))
             self.assertTrue(e["source"], e["title"])
+            if e.get("cover", "").startswith("assets/"):
+                self.assertTrue(os.path.exists(os.path.join(WEB, e["cover"])), e["cover"])
         for e in conf["special"]:
             date.fromisoformat("%d-%s" % (e.get("since", 2000), e["day"]))
             self.assertTrue(e["title"] and e["source"])
+            self.assertTrue(not e.get("photo") or os.path.exists(os.path.join(WEB, "assets", e["photo"])))
         ids = [(e.get("video") or e.get("track") or e["title"], e["date"]) for e in conf["list"]]
         self.assertEqual(len(ids), len(set(ids)))
 

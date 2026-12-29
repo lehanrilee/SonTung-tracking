@@ -3406,7 +3406,7 @@ function calName(g) {
 // An anniversary (tracker/anniversary.py): a real date, not an estimate. Its picture shows the MV's views, or the streams.
 function yearItem(a) {
   const mv = isNum(a.views);
-  return { ...(mv ? VIEW : STREAM), special: a.special, type: "year", key: `year:${a.id}`, id: a.id, name: a.title, what: a.what, years: a.years, eta: a.next_at, released: a.released,
+  return { ...(mv ? VIEW : STREAM), special: a.special, photo: a.photo, type: "year", key: `year:${a.id}`, id: a.id, name: a.title, what: a.what, years: a.years, eta: a.next_at, released: a.released,
     value: mv ? a.views : a.streams, at: mv ? a.views_at : a.streams_at, streams: mv ? a.streams : null, cover: a.cover, wide: a.wide,
     open: mv ? `data-yt="${esc(a.video)}"` : a.track ? `data-song="${esc(a.track)}"` : "" };
 }
@@ -3516,6 +3516,8 @@ const PIC_PHOTOS = [
   { id: "photo-cap.jpg", face: [.45, .43, .5] },
   { id: "photo-night.jpg", face: [.745, .36, .34], dark: true },
   { id: "photo-track.jpg", face: [.48, .2, .14] },
+  // Two people: the middle is between them; beside the text they move right, clear of its shadow. Only for its own day.
+  { id: "photo-birthday.jpg", face: [.5, .56, .25], only: true, wide: { face: [.37, .5, 0], dark: true } },
 ];
 // tall: apps cover the top and the bottom of a Story / TikTok, so the text ends well above the edge.
 // post: 4:5, the upright size of a Facebook / Instagram post.
@@ -3696,6 +3698,7 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
 }
 // Where the photo goes before anyone moves it: {x, y, w, h} of its usable part.
 function picPlace(photo, img, sizeKey, top) {
+  photo = { ...photo, ...photo[sizeKey] };
   const { w: W, h: H, k, faceX: mid, start, sky, chin, ...z } = PIC_SIZES[sizeKey], iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   if (photo.cut) {
     const bottom = start ? H : top + 150 * k, room = bottom - sky, s = Math.min(room / ih, (start ? 980 : W * .9) / iw);
@@ -3770,7 +3773,8 @@ async function picOwnPhoto(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 function openShare(it) {
-  const songPhoto = /supercar/i.test(it.name) ? "cover-supercar.jpg" : null;
+  const photos = PIC_PHOTOS.filter((p) => !p.only || p.id === it.photo);
+  const songPhoto = it.photo && photos.some((p) => p.id === it.photo) ? it.photo : /supercar/i.test(it.name) ? "cover-supercar.jpg" : null;
   PIC.photo = songPhoto || PIC_PHOTOS[it.artist ? 0 : [...it.key].reduce((s, c) => s + c.charCodeAt(0), 0) % 3].id;
   PIC.views = {};
   openModal(`<div class="pic">
@@ -3788,7 +3792,7 @@ function openShare(it) {
         <div class="field"><label>Hình nền</label>
           <div class="pic-own"><button type="button" class="btn ghost mine" id="picMine" aria-label="Ảnh của bạn" hidden><img alt=""></button><button type="button" class="btn ghost" id="picPick">↑ Tải ảnh của bạn lên</button><input type="file" id="picFile" accept="image/*" hidden></div>
           <p class="faint pic-hint">Ảnh chỉ mở trên máy bạn, không gửi đi và không lưu&nbsp;lại.</p>
-          <div class="pic-photos" id="picPhotos">${PIC_PHOTOS.map((p, i) => `<button type="button" data-v="${p.id}" class="${p.cut ? "cut" : ""}" aria-label="Hình nền ${i + 1}"><img src="assets/${p.id}" alt="" loading="lazy" ${p.face ? `style="object-position:${p.face[0] * 100}% ${p.face[1] * 100}%"` : ""}></button>`).join("")}</div></div>
+          <div class="pic-photos" id="picPhotos">${photos.map((p, i) => `<button type="button" data-v="${p.id}" class="${p.cut ? "cut" : ""}" aria-label="Hình nền ${i + 1}"><img src="assets/${p.id}" alt="" loading="lazy" ${p.face ? `style="object-position:${p.face[0] * 100}% ${p.face[1] * 100}%"` : ""}></button>`).join("")}</div></div>
         <div class="row pic-do"><button type="button" class="btn" id="picSave" disabled>Lưu ảnh về máy</button><button type="button" class="btn ghost" id="picSend" hidden>Chia sẻ</button></div>
         <div class="field"><label for="picCaption">Caption (sửa được)</label><textarea class="input" id="picCaption" rows="9">${esc(picCaption(it))}</textarea></div>
         <button type="button" class="btn ghost" id="picCopy">Sao chép caption</button>
