@@ -3970,6 +3970,8 @@ const wkClip = (v, own) => `<a class="wk-clip" href="${TT_ROOT}/@${encodeURIComp
   <b class="num">${own && !v.new ? `${v.rounded ? "≈ " : ""}${signed(v.gain)}` : wkViews(v)}</b><small>${own && !v.new ? "lượt xem trong tuần" : "lượt xem"}</small>
   <span class="wk-who">${own ? (v.new ? "Video mới" : `Đăng ${vnDate(v.at)}`) : `@${esc(v.handle)}`}</span>
   ${v.stance ? `<i class="tt-mood ${esc(v.stance)}">${esc(v.stance)}</i>` : ""}<span class="wk-cap">${esc(v.text || "")}</span></a>`;
+// Spotify had not counted Sunday yet when the bulletin was written: said wherever the week's streams are shown.
+const wkStreams = (r) => `Stream Spotify${(r.spotify_missing || []).includes("end") ? " (thiếu\u00a0Chủ\u00a0nhật)" : ""}`;
 async function pageWeekly() {
   const { reports } = await api("/api/weekly");
   const head = (line) => pageHead("Bản tin", "tuần.", line, "photo-social.jpg", "Sơn Tùng M-TP", "r");
@@ -3983,7 +3985,8 @@ async function pageWeekly() {
       <button class="btn ghost" id="wkCopy">Sao chép bản chữ</button>
       ${navigator.share ? `<button class="btn ghost" id="wkSend">Gửi bản chữ</button>` : ""}
     </div>
-    <div class="grid g4 wk-kpis">${wkKpi("Stream Spotify", sp.total)}${wkKpi("Lượt xem YouTube", r.youtube)}${wkKpi("Monthly listeners", sp.ml)}${wkKpi("Followers Spotify", sp.followers)}</div>
+    ${(r.spotify_missing || []).includes("end") && Date.now() / 1000 < r.t1 + 5 * 3600 ? `<div class="card wk-wait">Spotify chưa có số của Chủ nhật. Khi có, app tự bổ sung vào bản tin rồi gửi thông báo cho bạn, trễ nhất khoảng 13:00 thứ&nbsp;Hai.</div>` : ""}
+    <div class="grid g4 wk-kpis">${wkKpi(wkStreams(r), sp.total)}${wkKpi("Lượt xem YouTube", r.youtube)}${wkKpi("Monthly listeners", sp.ml)}${wkKpi("Followers Spotify", sp.followers)}</div>
     ${r.milestones.length ? `<div class="card card-red wk-done"><h3 class="card-title">Mốc đạt trong tuần</h3><ul>${r.milestones.map((m) => `<li><b>${esc(m.title)}</b> <span class="faint">${vnDay(m.ts)}</span></li>`).join("")}</ul></div>` : ""}
     <div class="grid g2 wk-pair">${wkTop("Bài hát tăng nhiều stream nhất", r.songs, "stream", "data-song", false)}${wkTop("MV tăng nhiều lượt xem nhất", r.mvs, "lượt xem", "data-yt", true)}</div>
     <div class="section"><h2 class="h3">Hạng Spotify Việt Nam</h2>${wkChart(r.chart)}</div>
@@ -3996,13 +3999,13 @@ async function pageWeekly() {
       <textarea class="input wk-text" id="wkText" rows="14" aria-label="Nội dung bản tin, sửa được trước khi sao chép">${esc(r.text)}</textarea>
       <p class="faint wk-hint">Bạn có thể sửa ở đây trước khi sao&nbsp;chép.</p></div>
     ${methodNote("Ghi chú:", [...r.notes.map(esc),
-      "Mỗi bản tin được giữ nguyên như lúc làm, không đổi theo số mới.",
+      "Mỗi bản tin được giữ nguyên như lúc làm. Chỉ phần Spotify được bổ sung nếu Spotify cập nhật thêm trước 13:00 thứ&nbsp;Hai.",
       "Hạng Spotify Việt Nam lấy bảng mới nhất có được lúc làm bản tin. Bảng này thường ra chậm 1–2&nbsp;ngày.",
       "Clip TikTok về Sơn Tùng là clip đăng trong tuần từ các kênh app theo dõi. App đọc lượt xem trong khoảng 2 ngày đầu sau khi clip&nbsp;đăng.",
       "Dấu ≈ là số ước tính, hoặc số TikTok và YouTube đã làm&nbsp;tròn.",
     ])}
     ${src([["Spotify", tungSpotify()], ["YouTube", YT_CHANNEL], ["kworb.net", VN_CHART_URL], ["Facebook", "https://www.facebook.com/MTP.Fan"], ["Instagram", "https://www.instagram.com/sontungmtp/"], ["TikTok", `${TT_ROOT}/@${TT_OWN}`], ["Threads", "https://www.threads.com/@sontungmtp"], ["X", "https://x.com/sontungmtp777"]])}
-    <p class="faint wk-made">Làm lúc ${fmtDT(r.made_at)}</p>
+    <p class="faint wk-made">Làm lúc ${fmtDT(r.made_at)}${r.completed_at ? `, bổ sung số Spotify lúc&nbsp;${fmtDT(r.completed_at)}` : ""}</p>
   </section>`;
 }
 function afterWeekly() {
@@ -4160,7 +4163,7 @@ function pdfCover(p, r, img) {
       p.text(signed(n), x + cw - 30, yy, pgBody(20, 700), "#fff", "right");
     });
   };
-  tile("Stream Spotify", sp.total, X, 850 + down, 296, true);
+  tile(wkStreams(r), sp.total, X, 850 + down, 296, true);
   tile("Lượt xem YouTube", r.youtube, X + cw + 24, 850 + down, 296, true);
   tile("Monthly listeners Spotify", sp.ml, X, 1170 + down, 208, false);
   tile("Followers Spotify", sp.followers, X + cw + 24, 1170 + down, 208, false);
