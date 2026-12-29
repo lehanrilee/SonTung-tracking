@@ -123,6 +123,29 @@ class WeeklyTest(unittest.TestCase):
         self.assertEqual(self.db.get_setting("weekly_reports")[0]["spotify"]["total"]["gain"], 740)
         self.assertEqual(len(n.sent), 2)
 
+    def test_a_week_is_whole_days(self):
+        self.daily()
+        self.series("yc:UC", "views", [(MONDAY - 15 * DAY + i * 6 * HOUR - 60, 5_000 + 25 * i) for i in range(66)])
+        song = lambda ts, title: self.db.x("INSERT INTO alerts(ts,kind,level,title,body,artist_id,track_id) VALUES(?,?,?,?,?,?,?)",
+                                           (ts, "song_milestone", "success", title, "", ME, SONG))
+        view = lambda ts, title: self.db.x("INSERT INTO alerts(ts,kind,level,title,body,artist_id,track_id) VALUES(?,?,?,?,?,?,?)",
+                                           (ts, "yt_milestone", "success", title, "", ME, None))
+        song(MONDAY - WEEK + 4 * HOUR, "🎶 last week's Sunday"); song(MONDAY + 4 * HOUR, "🎶 this Sunday")
+        view(MONDAY - WEEK + HOUR, "🎬 this week"); view(MONDAY + HOUR, "🎬 next week")
+        n = Notes()
+        r = weekly.run(self.db, n, ME, "UC", MONDAY + weekly.OPEN + 60)
+        self.assertEqual((r["t0"], r["t1"], r["youtube"]["gain"], r["youtube"]["prev"]), (MONDAY - WEEK, MONDAY, 700, 700))
+        self.assertEqual([m["title"] for m in r["milestones"]], ["🎬 this week", "🎶 this Sunday"])
+        self.assertEqual(r["milestones"][1]["ts"], MONDAY - 1)
+        self.assertIn("0:00 thứ Hai 21/12 đến hết Chủ nhật 27/12", r["text"])
+        # A bulletin counted from 08:00 to 08:00 is made again, once.
+        self.db.set_setting("weekly_reports", [dict({k: v for k, v in r.items() if k != "rules"}, youtube=None, made_at=5)])
+        for t in (DAY, DAY + HOUR):
+            weekly.run(self.db, n, ME, "UC", MONDAY + t)
+        again = self.db.get_setting("weekly_reports")[0]
+        self.assertEqual((again["youtube"], again["made_at"], again["completed_at"]), (r["youtube"], 5, MONDAY + DAY))
+        self.assertEqual([s[3] for s in n.sent], ["weekly:2026-12-21", "weekly-rules2:2026-12-21"])
+
     def test_growth_across_a_hole_is_an_estimate(self):
         t0, t1 = MONDAY + 8 * HOUR, MONDAY + 8 * HOUR + WEEK
         pts = [(t0 - 10 * DAY, 0, "initial"), (t0 + 2 * DAY, 1200, "change"), (t1 - HOUR, 1700, "change")]
