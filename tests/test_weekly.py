@@ -7,7 +7,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tracker import publish, tiktok, weekly  # noqa: E402
+from tracker import publish, social, tiktok, weekly  # noqa: E402
 from tracker.app import App  # noqa: E402
 from tracker.weekly import DAY, HOUR, VN, WEEK  # noqa: E402
 
@@ -35,6 +35,9 @@ class WeeklyTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.app = App(self.dir.name)
         self.db = self.app.db
+        self.asked, real = [], social.http_bytes
+        social.http_bytes = lambda url, timeout=20: self.asked.append(url) or b"\xff\xd8" + url.encode()
+        self.addCleanup(setattr, social, "http_bytes", real)
         self.db.upsert_artist(ME, name="Sơn Tùng M-TP", role="main")
         self.db.upsert_track(SONG, name="SUPERCAR", artists=[{"id": ME}])
         self.db.link_track(ME, SONG, "solo")
@@ -138,6 +141,42 @@ class WeeklyTest(unittest.TestCase):
         weekly.collect(self.db, MONDAY + 30 * DAY)
         self.assertEqual(self.db.get_setting("weekly_clips"), {})
         self.assertEqual(set(weekly.pictures(self.db)), {"1", "2"})  # still in a bulletin on the page
+
+    def test_days_add_up_to_the_week(self):
+        self.daily()
+        # Sunday's count came in two steps: the late part still belongs to Saturday
+        self.db.x("UPDATE series SET value=value-40 WHERE entity=? AND metric='total' AND ts=?", ("a:" + ME, MONDAY - 20 * HOUR))
+        self.db.x("INSERT INTO series VALUES(?,?,?,?,'change')", ("a:" + ME, "total", MONDAY - 14 * HOUR, 9_900))
+        r = weekly.run(self.db, Notes(), ME, "UC", MONDAY + 9 * HOUR)
+        self.assertEqual(r["days"], [100] * 7)
+        self.db.x("DELETE FROM series WHERE metric='total' AND ts BETWEEN ? AND ?", (MONDAY - 5 * DAY, MONDAY - 4 * DAY))
+        self.assertIsNone(weekly.daily(self.db.points("a:" + ME, "total"), MONDAY, 700))
+
+    def test_covers_are_downloaded_once_and_given_up_after_three_failures(self):
+        self.daily()
+        self.db.upsert_track(SONG, cover="https://i.scdn.co/image/a")
+        run = lambda: weekly.run(self.db, Notes(), ME, "UC", MONDAY + 9 * HOUR)
+        ok, social.http_bytes = social.http_bytes, lambda url, timeout=20: self.asked.append(url) or b"<html>"
+        run()
+        self.assertNotIn("pic", weekly.view(self.db)["reports"][0]["songs"][0])
+        social.http_bytes = ok
+        run(), run()
+        self.assertEqual(self.asked, ["https://i.scdn.co/image/a"] * 2)
+        self.assertTrue(weekly.view(self.db)["reports"][0]["songs"][0]["pic"].startswith("data/wk/"))
+        self.assertNotIn("pic", self.db.get_setting("weekly_reports")[0]["songs"][0])
+        self.db.keep_pictures("wk:", [])
+        social.http_bytes = lambda url, timeout=20: self.asked.append(url) or b""
+        for _ in range(6):
+            run()
+        self.assertEqual(len(self.asked), 5)
+
+    def test_older_bulletins_get_their_daily_chart(self):
+        self.daily()
+        run = lambda: weekly.run(self.db, Notes(), ME, "UC", MONDAY + 9 * HOUR)
+        report = run()
+        self.db.set_setting("weekly_reports", [{k: v for k, v in report.items() if k != "days"}])
+        run()
+        self.assertEqual(self.db.get_setting("weekly_reports"), [report])
 
     def test_only_the_private_view_has_it(self):
         self.daily()
