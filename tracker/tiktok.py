@@ -465,7 +465,8 @@ class Refresh:
             others = sorted((x for x in d["accounts"].items() if x[0] not in self.follow
                              and (x[1].get("viral") or self.ts - x[1].get("at", 0) <= CANDIDATE)), key=lambda x: -x[1]["at"])
             d["accounts"] = dict([(a, d["accounts"][a]) for a in self.follow] + others[:FOLLOWED])
-            self.db.keep_pictures("tt:", ["tt:" + v for v in list(d["mentions"]) + list(d["channel"])])
+            from .weekly import pictures
+            self.db.keep_pictures("tt:", ["tt:" + v for v in [*d["mentions"], *d["channel"], *pictures(self.db)]])
             self.db.x("DELETE FROM series WHERE entity LIKE 'tt:v:%' AND ts<?", (self.ts - 60 * DAY,))
             d.update(checked=self.ts, next=self.ts + EVERY - 120, log=self.log)
             self.db.set_setting("tt_listen", d)
