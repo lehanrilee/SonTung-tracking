@@ -117,11 +117,12 @@ def private_bundle(app: App, ts: int) -> Dict:
         if a["in_pool"] or a["role"] in ("main", "rival"):
             view = app._artist_view(a, s, main)
             extras[a["id"]] = {k: view[k] for k in PRIVATE_FIELDS + ("role",) if view.get(k) is not None}
-    from . import tiktok, weekly
+    from . import tiktok, weekly, wrapped
     password = (os.environ.get("TAG_PASSWORD") or "").strip()
     return {"state": state, "tag_password": tag_password(password) if password else None,
             "leaderboard": app.leaderboard({}, {}), "alerts": {"alerts": alerts, "unseen": 0},
-            "artists": extras, "weekly": weekly.view(app.db), "stances": {i: s.get("why", "") for i, s in tiktok.stances(app.db, ts).items()}}
+            "artists": extras, "weekly": weekly.view(app.db), "wrapped": wrapped.view(app.db),
+            "stances": {i: s.get("why", "") for i, s in tiktok.stances(app.db, ts).items()}}
 
 
 def _version_assets(out: str) -> None:
@@ -239,7 +240,7 @@ def export_site(app: App, out: str, private_key: Optional[str] = None, goatcount
     dump("newsong.json", app.new_song({}, {}))
     dump("anniversaries.json", app.anniversaries({}, {}))
     dump("tiktok.json", app.tiktok({}, {}))
-    for p in app.db.pictures("tt:") + (app.db.pictures("wk:") if private_key else []):  # "wk": covers for the bulletin
+    for p in app.db.pictures("tt:") + (app.db.pictures("wk:") + app.db.pictures("wr:") if private_key else []):  # covers: bulletin, Wrapped
         path = os.path.join(out, "data", p["id"][:2], "%s.jpg" % p["id"][3:])
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:

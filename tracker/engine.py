@@ -249,6 +249,12 @@ class Engine:
                     weekly.run(self.db, self.notifier, main_id, (s.get("youtube") or {}).get("channel"), now())
             except Exception:
                 traceback.print_exc()
+            try:
+                from . import wrapped
+                if os.environ.get("GITHUB_ACTIONS"):
+                    wrapped.run(self.db, self.notifier, main_id, (s.get("youtube") or {}).get("channel"), now())
+            except Exception:
+                traceback.print_exc()
             self._check_mmv(s)
             self._check_pool(s, force)
             self.evaluate(s)

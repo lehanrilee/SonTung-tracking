@@ -156,6 +156,7 @@ async function staticApi(path, opts) {
     if (p === "/api/leaderboard") return copy(v.leaderboard);
     if (p === "/api/alerts") return copy(v.alerts);
     if (p === "/api/weekly") return copy(v.weekly || { reports: [] });
+    if (p === "/api/wrapped") return copy(v.wrapped || { reports: [] });
   }
   for (const [re, file] of STATIC_FILES) {
     const m = p.match(re);
@@ -275,13 +276,13 @@ const S = {
   songs: { sort: "playcount", q: "", sel: new Set() },
   yt: { sort: "views", q: "", sel: new Set() },
   cal: { days: 90, site: "all" },
-  week: "",
+  week: "", wrapped: "",
   zonesOpen: new Set(),
   recap: null, recapSel: new Set(), // New Songs recaps: the box that is open, the songs ticked to compare
   bioOpen: false,
 };
 const ROUTES = {
-  "": "dashboard", "lich-moc": "milestones", "ban-tin": "weekly", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "tiktok": "tiktok", "new-songs": "newsong", "tong-ket": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
+  "": "dashboard", "lich-moc": "milestones", "ban-tin": "weekly", "wrapped": "wrapped", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "tiktok": "tiktok", "new-songs": "newsong", "tong-ket": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
   "ky-luc": "records", "viberate": "viberate", "thong-bao": "alerts", "cai-dat": "settings",
 };
 
@@ -3525,11 +3526,11 @@ const PIC_PHOTOS = [
 // wide: 1.91:1 (1200 × 630, drawn 1.6 times larger to stay sharp), the text on the left and the photo on the right.
 // mid, room: the middle and the width of the text; faceX, faceY, facePx: where the face goes and its height.
 // start (wide): the text sits in the middle between start and end; end: bottom of the numbers; foot: bottom of the
-// site's name and the source; sky: free space above a cut-out figure; chin: move the face up when the text would reach it; gap: extra room around the red box.
+// site's name and the source; logo: the cloud's width and its distance from the right and the top; sky: free space above a cut-out figure; chin: move the face up when the text would reach it; gap: extra room around the red box.
 const PIC_SIZES = {
-  tall: { w: 1080, h: 1920, label: ["Dọc 9:16", "Story, TikTok"], sky: 170, mid: 540, room: 940, faceX: 540, faceY: 480, facePx: 350, end: 1530, foot: 1740, gap: 2.3, k: 1.22, file: "doc" },
-  post: { w: 1440, h: 1800, label: ["Đứng 4:5", "Facebook, IG"], sky: 50, chin: true, mid: 720, room: 1250, faceX: 720, faceY: 350, facePx: 380, end: 1570, foot: 1736, gap: 1.7, k: 1.36, file: "dung-4x5" },
-  wide: { w: 1920, h: 1008, label: ["Ngang", "Facebook"], sky: 40, mid: 610, room: 1000, faceX: 1470, faceY: 390, facePx: 330, start: 56, end: 806, foot: 962, gap: 1.7, k: 1.22, file: "ngang" },
+  tall: { w: 1080, h: 1920, label: ["Dọc 9:16", "Story, TikTok"], sky: 170, mid: 540, room: 940, faceX: 540, faceY: 480, facePx: 350, end: 1530, foot: 1740, logo: [160, 60, 150], gap: 2.3, k: 1.22, file: "doc" },
+  post: { w: 1440, h: 1800, label: ["Đứng 4:5", "Facebook, IG"], sky: 50, chin: true, mid: 720, room: 1250, faceX: 720, faceY: 350, facePx: 380, end: 1570, foot: 1736, logo: [205, 80, 72], gap: 1.7, k: 1.36, file: "dung-4x5" },
+  wide: { w: 1920, h: 1008, label: ["Ngang", "Facebook"], sky: 40, mid: 610, room: 1000, faceX: 1470, faceY: 390, facePx: 330, start: 56, end: 806, foot: 962, logo: [150, 50, 46], gap: 1.7, k: 1.22, file: "ngang" },
 };
 Object.entries(PIC_SIZES).forEach(([key, z]) => (z.key = key));
 // Small logos beside the numbers (Simple Icons, CC0 licence), on a 24 × 24 grid.
@@ -3548,6 +3549,7 @@ function picImage(id) {
 }
 // cols: one or two numbers side by side, each under its site's logo.
 function picTexts(it) {
+  if (it.type === "wrap") return it.tx;
   const time = `${vnHM(it.at)} ${vnDate(it.at)}`, col = (site, value, label) => ({ site, value, label });
   const main = col(it.site, it.value, it.unit), foot = `Nguồn: ${it.site} · ${time}`;
   if (it.type === "recap") return { eyebrow: "Tổng kết", box: "15 ngày đầu",
@@ -3564,6 +3566,7 @@ function picTexts(it) {
 function picCaption(it) {
   const tags = [...new Set(["SonTungMTP", it.artist ? "" : slugify(it.name).split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(""), it.site])].filter(Boolean).map((t) => `#${t}`).join(" ");
   const who = it.artist ? it.name : `${it.kind ? `${it.kind} ` : ""}“${it.name}”`;
+  if (it.type === "wrap") return it.caption;
   if (it.type === "recap") return `📊 “${it.name}” sau 15 ngày đầu:\n\n${[
     `▶️ ${fmt(it.value)} lượt xem trên YouTube`, isNum(it.first24h) && `⏱ ${fmt(it.first24h)} lượt xem trong 24 giờ đầu`, isNum(it.peak) && `👀 ${fmt(it.peak)} người xem cùng lúc khi công chiếu`,
     isNum(it.trend) && `🔥 #${it.trend} thịnh hành YouTube Việt Nam`, isNum(it.plays) && `🎧 ${fmt(it.plays)} stream trên Spotify`,
@@ -3593,6 +3596,8 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
   const every = JSON.stringify(tx) + it.name + "0123456789.,+%";
   await Promise.all([head(60), sub(40), body(40), body(40, 600), body(40, 900)].map((f) => document.fonts.load(f, every).catch(() => null)));
   const cv = Object.assign(document.createElement("canvas"), { width: W, height: H }), g = cv.getContext("2d");
+  // Wrapped: a list with covers, and the owner's cloud in the corner.
+  const pen = pdfPen(cv), [cloud, ...pics] = it.type === "wrap" ? await Promise.all([pdfImage("assets/logo-be-may.png"), ...(tx.list || []).map((s) => pdfImage(s.pic))]) : [];
   const width = (t, f) => { g.font = f; return g.measureText(t).width; };
   const fit = (t, font, max, room) => Math.min(max, Math.floor((max * room) / width(t, font(max))));
 
@@ -3650,6 +3655,32 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
     const h = blocks.slice(colsTop).reduce((n, b) => n + b[0], 0), first = blocks[colsTop], draw = first[1];
     first[1] = (y) => { draw(y); g.fillStyle = "rgba(255,255,255,.22)"; g.fillRect(mid - 1, y + 4 * k, 2, h - 8 * k); };
   }
+  if (tx.list) {
+    const rh = 78 * k, ph = 60 * k, x0 = mid - room / 2, x1 = mid + room / 2;
+    tx.list.forEach((s, i) => add(rh, (y) => {
+      const cy = y + rh / 2, pw = s.wide ? ph * 1.6 : ph;
+      let x = x0;
+      const put = (t, font, color, at, base, align = "left") => { g.textAlign = align; g.font = font; g.fillStyle = color; g.fillText(t, at, base); g.textAlign = "center"; };
+      if (i) { g.fillStyle = "rgba(255,255,255,.14)"; g.fillRect(x0, y, room, 1.5); }
+      if (!s.icon && tx.list.length > 1 && !s.side) { put(String(i + 1), head(30 * k), i ? "#c4c4cb" : "#ff2a3d", x + 16 * k, cy + 11 * k, "center"); x += 46 * k; }
+      if (s.icon) {
+        const d = PIC_LOGOS[SO[s.icon].name] || SO_ICON[s.icon], z = 38 * k;
+        g.save(); g.translate(x + 4 * k, cy - z / 2); g.scale(z / 24, z / 24);
+        if (s.icon === "youtube") { g.fillStyle = "#fff"; g.fillRect(8, 7, 9, 10); }
+        g.fillStyle = SO[s.icon].color; g.fill(new Path2D(d)); g.restore();
+        x += 60 * k;
+      } else {
+        pen.pic(pics[i], x, cy - ph / 2, pw, ph, 8 * k, [...s.name][0]);
+        x += pw + 18 * k;
+      }
+      const vf = body(28 * k, 900), side = s.value || s.side || "", vw = side ? width(side, vf) + 20 * k : 0, space = x1 - x - vw;
+      put(side, vf, "#fff", x1, cy + 10 * k, "right");
+      const nf = body(Math.max(20 * k, Math.min(28 * k, fit(s.name, (p) => body(p, 700), 28 * k, space))), 700);
+      put(pen.cut(s.name, nf, space), nf, "#fff", x, cy + (s.note ? -3 : 10) * k);
+      if (s.note) put(s.note, body(Math.min(21 * k, fit(s.note, body, 21 * k, space))), "#c4c4cb", x, cy + 25 * k);
+    }));
+    add(8 * k);
+  }
   if (tx.bar) {
     add(18 * k);
     add(20 * k, (y) => {
@@ -3694,6 +3725,13 @@ async function picTextLayer(it, sizeKey, k = PIC_SIZES[sizeKey].k) {
   const tall = (list) => list.reduce((s, b) => s + b[0], 0), foot = blocks.splice(numbers), h = tall(blocks), space = z.end - (z.start || 0);
   if (z.start && h > space && k > .7) return picTextLayer(it, sizeKey, k * Math.max(.8, space / h * .99));
   const top = z.start ? z.start + (space - h) / 2 : z.end - h;
+  if (cloud) {
+    const cw = z.logo[0];
+    g.save();
+    g.globalAlpha = .75; g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = 22;
+    g.drawImage(cloud, W - z.logo[1] - cw, z.logo[2], cw, cw * cloud.naturalHeight / cloud.naturalWidth);
+    g.restore();
+  }
   g.textAlign = "center";
   [[blocks, top], [foot, z.foot - tall(foot)]].forEach(([list, y]) => list.forEach(([h, draw]) => { if (draw) draw(y); y += h; }));
   return { cv, top };
@@ -3938,8 +3976,8 @@ function openShare(it) {
         ${it.type === "year" && isNum(it.value) ? `<p class="faint pic-note">Số trên ảnh là số lúc này. Gần đến ngày đăng, bạn mở lại để lấy số mới&nbsp;nhất.</p>` : ""}
       </div>
     </div></div>`);
-  const file = () => `${slugify(it.name)}-${it.type === "soon" ? "sap-cham-" : it.type === "done" ? "da-cham-" : ""}${it.type === "year" ? (it.years ? `${it.years}-nam` : vnDate(it.eta).replace(/\//g, "-")) : it.goal || slugify(it.label)}-${PIC_SIZES[PIC.size].file}.png`;
-  const layers = {}, size = () => PIC_SIZES[PIC.size];
+  const file = () => it.file ? `${it.file}-${PIC_SIZES[PIC.size].file}.png` : `${slugify(it.name)}-${it.type === "soon" ? "sap-cham-" : it.type === "done" ? "da-cham-" : ""}${it.type === "year" ? (it.years ? `${it.years}-nam` : vnDate(it.eta).replace(/\//g, "-")) : it.goal || slugify(it.label)}-${PIC_SIZES[PIC.size].file}.png`;
+  const layers = {}, size = () => (it.type === "wrap" ? WR_SIZES : PIC_SIZES)[PIC.size];
   const draw = picEditor({
     size, layer: () => (layers[PIC.size] ||= picTextLayer(it, PIC.size)),
     drawn: () => { $$("#picSize button").forEach((b) => b.classList.toggle("on", b.dataset.v === PIC.size)); $(".pic-grid").dataset.size = PIC.size; },
@@ -4425,9 +4463,177 @@ async function openPdf(r, post = false) {
   });
 }
 
+/* ------------------------------------------------ Wrapped (private view) */
+// A month or a year (tracker/wrapped.py) as a set of pictures: the page shows them, each opens in "Tạo ảnh".
+const wrYear = (r) => r.id.length === 4;
+const wrName = (r) => (wrYear(r) ? r.id : `tháng ${Number(r.id.slice(5))}`);
+const wrFull = (r) => (wrYear(r) ? `năm ${r.id}` : `tháng ${Number(r.id.slice(5))}/${r.id.slice(0, 4)}`);
+const wrDays = (a, b) => `từ ${a.slice(0, 4) === b.slice(0, 4) ? isoDM(a) : isoFull(a)} đến ${isoFull(b)}`;
+// The days behind a number. Said in full unless the month or year is over and was counted whole.
+const wrTo = (r, site) => (r.final ? r.to : (site === "Spotify" && r.spotify_to) || vnIso(r.until - 1));
+const wrSpan = (r, site) => (r.partial || !r.final ? wrDays(r.from, wrTo(r, site)) : `trong ${wrFull(r)}`);
+// Lists fill much of an upright picture: his face moves up, clear of the text.
+const WR_SIZES = { ...PIC_SIZES, tall: { ...PIC_SIZES.tall, chin: true } };
+const wrGoal = (m) => { const d = doneItem({ ...m, id: m.ts, body: "" }); return d && { ...d, id: `${d.name}:${d.site}`, label: d.artist ? `Tổng ${d.unit}` : d.name }; };
+// The highest milestone of each song, MV or total.
+function wrGoals(r) {
+  const best = new Map();
+  r.milestones.map(wrGoal).filter(Boolean).forEach((d) => { if (!best.has(d.id) || best.get(d.id).goal < d.goal) best.set(d.id, d); });
+  return [...best.values()].sort((a, b) => b.goal - a.goal);
+}
+function wrCards(r) {
+  const year = wrYear(r), head = `Wrapped ${wrName(r)}`, eyebrow = r.final ? head : `${head} · tạm tính`, cards = [];
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1), dm = isoDM, st = r.streams, vw = r.views, ml = r.ml, rel = r.releases;
+  const foot = (...sites) => `Nguồn: ${sites.join(", ")} · ${r.final ? `số chốt ${dm(r.to)}/${r.to.slice(0, 4)}` : `số tính đến ${isoFull(wrTo(r, sites[0]))}`}`;
+  const add = (id, name, tx, text) => cards.push({ type: "wrap", key: `wrap:${r.id}:${id}`, id, name, tx: { eyebrow, cols: [], lines: [], ...tx }, text,
+    file: `wrapped-${r.id}-${String(cards.length + 1).padStart(2, "0")}-${id}`, tags: `#SonTungMTP #Wrapped${year ? r.id : `Thang${Number(r.id.slice(5))}`}` });
+  const row = (s, text, extra = {}) => ({ pic: s.pic, name: (s.name || s.title) + (s.kind ? ` (${s.kind})` : ""), value: text, ...extra });
+  const col = (site, value, label) => isNum(value) && { site, value, label };
+  const goals = wrGoals(r), whole = !r.partial;
+  // A number that does not cover the whole year has its days in the place of "Wrapped 2026".
+  const part = (site) => (whole ? {} : { eyebrow: `${dm(r.from)} – ${isoFull(wrTo(r, site))}${r.final ? "" : " · tạm tính"}` });
+  const span = (site, what = "") => (whole ? cap(`${what ? `${what} ` : ""}${wrSpan(r, site)}`) : "");
+
+  // What a year only partly counted can say about all of it: where the totals stand, what came out, the best on record.
+  add("tong-ket", r.name, { eyebrow: r.final ? "Nhìn lại" : "Nhìn lại · tạm tính", box: head,
+    cols: (whole ? [col("Spotify", st.gain, "stream mới"), col("YouTube", vw && vw.gain, "lượt xem mới")] : [col("Spotify", st.value, "tổng stream"), col("YouTube", vw && vw.value, "tổng lượt xem")]).filter(Boolean),
+    lines: whole ? [r.songs[0] && `Bài hát số 1: ${r.songs[0].name}`, r.mvs[0] && `MV số 1: ${r.mvs[0].name}`] : [rel.length ? `${rel.length} sản phẩm mới trong năm` : ""], foot: foot("Spotify", "YouTube") },
+  whole ? [`🎧 ${fmt(st.gain)} stream mới trên Spotify`, vw && `▶️ ${fmt(vw.gain)} lượt xem mới trên YouTube`, r.songs[0] && `🏆 Bài hát số 1: ${r.songs[0].name}`, r.mvs[0] && `🎬 MV số 1: ${r.mvs[0].name}`]
+    : [`🎧 ${fmt(st.value)} tổng stream trên Spotify`, vw && `▶️ ${fmt(vw.value)} tổng lượt xem trên YouTube`, rel.length && `🎁 ${rel.length} sản phẩm mới trong năm`]);
+  if (rel.length === 1) {
+    const x = rel[0], pr = r.premiere && r.premiere.title === x.title ? r.premiere.peak : null;
+    add("san-pham-moi", x.title, { box: `Ra mắt ${dm(x.date)}/${x.date.slice(0, 4)}`, cols: [col("YouTube", x.views, "lượt xem"), col("Spotify", x.streams, "stream")].filter(Boolean),
+      lines: [pr && ["", fmt(pr), " người cùng xem công chiếu"]], foot: foot("YouTube", "Spotify") },
+    [`🆕 “${x.title}” ra mắt ${isoFull(x.date)}`, isNum(x.views) && `▶️ ${fmt(x.views)} lượt xem`, isNum(x.streams) && `🎧 ${fmt(x.streams)} stream`, pr && `👀 ${fmt(pr)} người cùng xem công chiếu`]);
+  } else if (rel.length) {
+    const num = (x) => (isNum(x.views) ? `${fmt(x.views)} lượt xem` : isNum(x.streams) ? `${fmt(x.streams)} stream` : NA);
+    const top = rel.slice(0, 5).sort((a, b) => a.date.localeCompare(b.date));
+    add("san-pham-moi", "Sản phẩm mới", { box: `Ra mắt ${wrFull(r)}`, list: top.map((x) => row(x, "", { note: num(x) + (isNum(x.views) && isNum(x.streams) ? ` · ${fmt(x.streams)} stream` : ""), side: dm(x.date) })),
+      lines: ["Tính từ ngày ra mắt"], foot: foot("YouTube", "Spotify") }, top.map((x) => `🆕 ${x.title} (${dm(x.date)}): ${num(x)}`));
+  }
+  if (ml) {
+    const p = ml.peak, top = year && p, when = top && (p.when || isoFull(p.date));
+    // Without the owner's record, a year only partly counted has no "highest of the year".
+    const best = top && (whole || p.when);
+    add("monthly-listeners", fmt(best ? p.n : ml.value), { box: "Monthly listeners", lines: best ? [`Cao nhất năm ${r.id}, ${p.when ? when : `ngày ${when}`}`, `${r.final ? "Cuối năm" : "Hiện tại"}: ${fmt(ml.value)}`] : [`${signed(ml.gain)} so với đầu tháng`],
+      foot: foot("Spotify", ...(best && p.source ? [p.source] : [])) }, best ? [`🎧 Cao nhất năm: ${fmt(p.n)} monthly listeners (${when})`, `📍 ${r.final ? "Cuối năm" : "Hiện tại"}: ${fmt(ml.value)}`] : [`🎧 ${fmt(ml.value)} monthly listeners (${signed(ml.gain)} so với đầu tháng)`]);
+  }
+  add("stream", signed(st.gain), { box: "Stream Spotify", ...part("Spotify"), lines: [span("Spotify"), `Trung bình ${fmt(st.gain / Math.max(1, st.days))} mỗi ngày`], foot: foot("Spotify") },
+    [`🎧 ${signed(st.gain)} stream Spotify ${wrSpan(r, "Spotify")}`, `📈 Trung bình ${fmt(st.gain / Math.max(1, st.days))} stream mỗi ngày`]);
+  if (r.songs.length) add("top-bai-hat", `Top ${r.songs.length} bài hát`, { box: "Nhiều stream nhất", list: r.songs.map((s) => row(s, fmt(s.gain))), ...part("Spotify"), lines: [span("Spotify", "stream") || "Stream tăng thêm"], foot: foot("Spotify") },
+    r.songs.map((s, i) => `${i + 1}. ${s.name}: ${fmt(s.gain)} stream`));
+  if (vw) add("luot-xem", signed(vw.gain), { box: "Lượt xem YouTube", ...part("YouTube"), lines: [span("YouTube"), "Không tính Shorts"], foot: foot("YouTube") }, [`▶️ ${signed(vw.gain)} lượt xem YouTube ${wrSpan(r, "YouTube")} (không tính Shorts)`]);
+  if (r.mvs.length) add("top-mv", `Top ${r.mvs.length} MV`, { box: "Nhiều lượt xem nhất", list: r.mvs.map((s) => row(s, fmt(s.gain), { wide: true })), ...part("YouTube"), lines: [span("YouTube", "lượt xem") || "Lượt xem tăng thêm"], foot: foot("YouTube") },
+    r.mvs.map((s, i) => `${i + 1}. ${s.name}: ${fmt(s.gain)} lượt xem`));
+  if (whole) { // "nhiều nhất", "cao nhất" need every day of the period
+    const bs = st.best, bv = vw && vw.best;
+    if (bs && bv) add("ngay-dinh", "Ngày đỉnh", { box: "Nhiều nhất một ngày", cols: [col("Spotify", bs.n, `stream ngày ${dm(bs.date)}`), col("YouTube", bv.n, `lượt xem ngày ${dm(bv.date)}`)], lines: [cap(wrSpan(r, "Spotify"))], foot: foot("Spotify", "YouTube") },
+      [`🔥 ${dm(bs.date)}: ${fmt(bs.n)} stream Spotify trong một ngày`, `🔥 ${dm(bv.date)}: ${fmt(bv.n)} lượt xem YouTube trong một ngày`]);
+    if (r.chart) add("bxh-spotify", `Hạng ${r.chart.pos}`, { box: "BXH Spotify Việt Nam", lines: [`${r.chart.name}, ngày ${dm(r.chart.date)}`, `${r.chart.songs} bài hát vào Top 200`], foot: foot("Spotify", "kworb.net") },
+      [`📊 Cao nhất #${r.chart.pos} BXH Spotify Việt Nam: ${r.chart.name} (${dm(r.chart.date)})`, `🎶 ${r.chart.songs} bài hát vào Top 200`]);
+    const up = r.followers.filter((f) => f.gain > 0).sort((a, b) => b.gain - a.gain).slice(0, 3);
+    if (up.length > 1) add("follower", "Follower mới", { box: "Tăng nhiều nhất", list: up.map((f) => ({ icon: f.key, name: f.name, value: signed(f.gain) })), lines: [cap(wrSpan(r))], foot: foot(...up.map((f) => f.name)) }, up.map((f) => `👥 ${f.name}: ${signed(f.gain)} follower`));
+    if (goals.length > 1) add("moc", `${r.milestones.length} mốc mới`, { box: `Đạt được trong ${year ? "năm" : "tháng"}`, list: goals.slice(0, 5).map((d) => ({ icon: d.site.toLowerCase(), name: d.label, value: goalText(d.goal) })), lines: [cap(wrSpan(r))], foot: foot("Spotify", "YouTube") },
+      goals.slice(0, 5).map((d) => `🎉 ${d.label}: ${goalText(d.goal)} ${d.unit}`));
+  }
+  // Another photo on each picture, and another first one for each edition. A list leaves no room for a close-up.
+  const pool = PIC_PHOTOS.filter((p) => !p.only && p.id !== "cover-supercar.jpg"), far = pool.filter((p) => p.cut || p.dark || p.id === "photo-rain.jpg");
+  let next = year ? 0 : Number(r.id.slice(5)) * 5;
+  const used = new Set(), photo = (c) => {
+    if (/supercar/i.test(c.name)) return "cover-supercar.jpg";
+    const from = c.tx.list ? far : pool, i = next++, turn = from.map((_, n) => from[(i + n) % from.length]);
+    const p = turn.find((x) => !used.has(x.id)) || turn[0];
+    used.add(p.id);
+    return p.id;
+  };
+  cards.forEach((c) => { c.photo = photo(c); c.caption = `🎁 Wrapped ${wrFull(r)} của ${r.name}${r.final ? "" : " (tạm tính)"}\n\n${c.text.filter(Boolean).join("\n")}\n\n${c.tx.foot}.\n\n${c.tags}`; });
+  return cards;
+}
+const WR = { key: "", cards: [], seq: 0 }; // the pictures of the edition on show: {item, url, blob}
+async function wrPictures(r) {
+  const key = `${r.id}:${r.made_at}:${r.final}`, seq = ++WR.seq;
+  if (WR.key !== key) {
+    WR.cards.forEach((c) => c.url && URL.revokeObjectURL(c.url));
+    WR.key = key;
+    WR.cards = wrCards(r).map((item) => ({ item }));
+  }
+  const size = WR_SIZES.tall, all = $("#wrAll");
+  for (const c of WR.cards) {
+    if (!c.url) {
+      const photo = PIC_PHOTOS.find((p) => p.id === c.item.photo), cv = Object.assign(document.createElement("canvas"), { width: size.w, height: size.h });
+      const [img, layer] = await Promise.all([picImage(photo.id), picTextLayer(c.item, "tall")]);
+      paintPicture(cv, layer, photo, img, size, { x: 0, y: 0, z: 1 });
+      const blob = await new Promise((done) => cv.toBlob(done, "image/jpeg", .92));
+      if (!c.url) { c.blob = blob; c.url = URL.createObjectURL(blob); }
+    }
+    if (seq !== WR.seq) return;
+    const box = $(`[data-share="${CSS.escape(c.item.key)}"]`);
+    if (box) box.innerHTML = `<img src="${c.url}" width="1080" height="1920" alt="${esc(c.item.text.filter(Boolean).join(". "))}">`;
+  }
+  if (all) all.disabled = false;
+}
+async function wrSaveAll() {
+  const files = WR.cards.filter((c) => c.blob).map((c) => new File([c.blob], `${c.item.file}-doc.jpg`, { type: "image/jpeg" }));
+  // A phone puts them all in its photo library through the share sheet; a computer downloads them one by one.
+  if (matchMedia("(pointer: coarse)").matches && navigator.canShare && navigator.canShare({ files })) return navigator.share({ files }).catch(() => {});
+  for (const [i, f] of files.entries()) {
+    const a = Object.assign(document.createElement("a"), { href: WR.cards[i].url, download: f.name });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    await new Promise((done) => setTimeout(done, 250));
+  }
+}
+const wrPicked = (reports) => reports.find((x) => x.id === S.wrapped) || reports[0];
+async function pageWrapped() {
+  const { reports } = await api("/api/wrapped");
+  if (!reports.length) return `<section class="page wr">${pageHead("Wrapped", "của Tùng.", "Tổng kết số liệu mỗi tháng và mỗi&nbsp;năm.", "photo-stadium.jpg", "Sơn Tùng M-TP", "r")}<div class="card"><div class="empty">Wrapped đầu tiên sẽ có trong tuần cuối của tháng&nbsp;này.</div></div></section>`;
+  const r = wrPicked(reports), year = wrYear(r), next = vnDate(r.t1), cards = wrCards(r);
+  cards.forEach((c) => SHARES.set(c.key, c));
+  const goals = r.milestones.map(wrGoal).filter(Boolean);
+  const kpi = (label, g, d) => `<div class="card kpi"><small>${label}</small>${g ? `<div class="v num">${wkGain(g)}</div><div class="d">${r.final ? "Cuối kỳ" : "Hiện có"} <b class="num">${fmt(g.value)}</b></div>` : `<div class="v">${NA}</div>`}${d ? `<div class="d">${d}</div>` : ""}</div>`;
+  const late = (f) => (f.from && f.from - r.t0 > 3 * 3600 ? ` <small class="faint nb">từ ${vnDay(f.from)}</small>` : "");
+  return `<section class="page wr">
+    ${pageHead("Wrapped", `${wrName(r)}.`, r.partial ? `Số chi tiết tính ${wrDays(r.from, r.to)},<br>vì web bắt đầu đếm từ&nbsp;ngày&nbsp;${isoDM(r.from)}.` : `${year ? "Cả năm" : "Cả tháng"} của Sơn&nbsp;Tùng&nbsp;M-TP,<br>${wrDays(r.from, r.to)}.`, "photo-stadium.jpg", "Sơn Tùng M-TP", "r")}
+    <div class="row toolbar wr-tools">
+      ${reports.length > 4 ? `<select class="input" id="wrPick" aria-label="Chọn tháng hoặc năm">${reports.map((x) => `<option value="${x.id}" ${x === r ? "selected" : ""}>Wrapped ${wrFull(x)}</option>`).join("")}</select>`
+      : reports.length > 1 ? `<div class="seg" id="wrPick">${reports.map((x) => `<button type="button" data-v="${x.id}" class="${x === r ? "on" : ""}">${wrFull(x).replace(/^./, (c) => c.toUpperCase())}</button>`).join("")}</div>` : ""}
+      <button type="button" class="btn" id="wrAll" disabled>Lưu cả ${cards.length} hình</button>
+    </div>
+    ${r.final ? "" : `<div class="card wr-wait"><b>Số tạm tính.</b> ${r.waiting ? "Đang chờ Spotify cập nhật số của ngày&nbsp;cuối." : `Tự chốt vào khoảng 13:00 ngày&nbsp;${next}.`}</div>`}
+    <div class="wr-cards" style="--per:${cards.length > 6 ? Math.ceil(cards.length / 2) : cards.length}">${cards.map((c) => `<button type="button" class="wr-card" data-share="${esc(c.key)}" aria-haspopup="dialog" aria-label="Mở hình ${esc(c.name)}"><span class="faint">Đang vẽ…</span></button>`).join("")}</div>
+    <p class="faint wr-hint">Bấm vào hình để đổi ảnh nền, đổi khổ và lưu&nbsp;về.</p>
+    <div class="section"><h2 class="h3">Số chi tiết</h2>
+      <div class="grid g3">${kpi("Stream Spotify", r.streams)}${kpi("Lượt xem YouTube", r.views)}${kpi("Monthly listeners", r.ml)}</div></div>
+    <div class="section"><h2 class="h3">Follower</h2><div class="table-wrap"><table class="wk-table"><thead><tr><th>Nền tảng</th><th class="r">${r.final ? "Cuối kỳ" : "Hiện có"}</th><th class="r">Thay đổi</th></tr></thead>
+      <tbody>${r.followers.map((f) => `<tr><td><b>${esc(f.name)}</b>${late(f)}</td><td class="r num">${f.est_value ? "≈ " : ""}${fmt(f.value)}</td><td class="r num">${wkGain(f)}</td></tr>`).join("")}</tbody></table></div></div>
+    ${goals.length ? `<div class="section"><h2 class="h3">Mốc đã đạt</h2><div class="card wr-goals"><ul>${goals.map((d) => `<li><span class="faint num">${vnDay(d.at)}</span><b>${esc(d.label)}</b><span class="num">${goalText(d.goal)} ${d.unit}</span></li>`).join("")}</ul></div></div>` : ""}
+    ${methodNote("Ghi chú:", [
+      ...(r.partial ? [`Trước ngày ${isoFull(r.from)}, web chưa lưu số mỗi ngày. Vì vậy hình của năm ${r.id} không ghi “nhiều nhất năm” cho stream, lượt xem hay thứ&nbsp;hạng.`, "Riêng số của các sản phẩm mới là đủ từ ngày ra mắt, vì bài mới bắt đầu từ số&nbsp;0."] : []),
+      ...(year && r.ml && r.ml.peak && r.ml.peak.when ? [`Monthly listeners cao nhất năm lấy từ ${esc(r.ml.peak.source || "nguồn ngoài")} (${esc(r.ml.peak.when)}).`] : []),
+      ...(r.late_start ? ["Spotify không cập nhật số vào ngày đầu kỳ, nên phần stream có thể dư một&nbsp;ngày."] : []),
+      ...(r.missing_end ? ["Spotify không cập nhật số của ngày cuối kỳ, nên phần stream có thể thiếu một&nbsp;ngày."] : []),
+      "Spotify tới hôm sau mới có số của hôm trước, nên số tạm tính của Spotify thường chậm hơn YouTube một&nbsp;ngày.",
+      `Wrapped tháng và năm tự hiện trong tuần cuối, tự chốt vào ngày đầu của tháng&nbsp;sau. Đã chốt thì giữ&nbsp;nguyên.`,
+      ...(r.chart && !r.partial ? ["Bảng xếp hạng Spotify Việt Nam ra chậm 1–2 ngày, nên hạng cao nhất có thể được bổ sung sau khi&nbsp;chốt."] : []),
+    ])}
+    ${src([["Spotify", tungSpotify()], ["YouTube", YT_CHANNEL], ["kworb.net", VN_CHART_URL], ["TikTok", `${TT_ROOT}/@${TT_OWN}`], ["Facebook", "https://www.facebook.com/MTP.Fan"], ["Instagram", "https://www.instagram.com/sontungmtp/"], ["Threads", "https://www.threads.com/@sontungmtp"], ["X", "https://x.com/sontungmtp777"]])}
+    <p class="faint wk-made">${r.final ? "Chốt" : "Cập nhật"} lúc ${fmtDT(r.made_at)}</p>
+  </section>`;
+}
+async function afterWrapped() {
+  const pick = $("#wrPick"), go = (v) => { S.wrapped = v; render(true); };
+  if (pick && pick.tagName === "SELECT") pick.onchange = (e) => { e.target.blur(); go(e.target.value); };
+  else if (pick) $$("button", pick).forEach((b) => (b.onclick = () => go(b.dataset.v)));
+  if (!$("#wrAll")) return;
+  $("#wrAll").onclick = wrSaveAll;
+  const { reports } = await api("/api/wrapped");
+  wrPictures(wrPicked(reports)).catch((e) => { console.error(e); toast({ title: "Chưa vẽ được hình", body: "Kiểm tra mạng rồi mở lại tab này.", level: "warning" }); });
+}
+
 /* ======================================================= chrome & render */
 const PAGES = {
-  dashboard: [pageDashboard, afterDashboard], milestones: [pageMilestones, afterMilestones], weekly: [pageWeekly, afterWeekly], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
+  dashboard: [pageDashboard, afterDashboard], milestones: [pageMilestones, afterMilestones], weekly: [pageWeekly, afterWeekly], wrapped: [pageWrapped, afterWrapped], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
   tiktok: [pageTikTok, afterTikTok], youtube: [pageYoutube, afterYoutube], newsong: [pageNewSong, afterNewSong], social: [pageSocial, afterSocial],
   rivals: [pageRivals, afterRivals], top: [pageTop, afterTop], records: [pageRecords, afterRecords],
   viberate: [pageViberate, afterViberate], alerts: [pageAlerts, afterAlerts], settings: [pageSettings, afterSettings],
@@ -4483,7 +4689,7 @@ function route() {
   const key = location.hash.replace(/^#\/?/, "").split("?")[0];
   const [tab, song] = key.split("/");
   let page = ROUTES[tab] || "dashboard";
-  if (STATIC && (page === "settings" || (NEUTRAL && ["rivals", "weekly"].includes(page)))) {
+  if (STATIC && (page === "settings" || (NEUTRAL && ["rivals", "weekly", "wrapped"].includes(page)))) {
     page = "dashboard";
     history.replaceState(null, "", "#/");
   }
@@ -4764,7 +4970,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeading
   if (LEAVING) return;
   if (STATIC) {
     $$('#tabs a[data-page="settings"]').forEach((a) => a.remove());
-    if (NEUTRAL) $$('#tabs a:is([data-page="rivals"], [data-page="weekly"])').forEach((a) => a.remove());
+    if (NEUTRAL) $$('#tabs a:is([data-page="rivals"], [data-page="weekly"], [data-page="wrapped"])').forEach((a) => a.remove());
     if (PRIVATE_PAGE || localStorage.getItem("st_vault_key")) {
       // Only on the owner's devices: says which version this is and switches to the other one.
       const chip = Object.assign(document.createElement("a"), PRIVATE_PAGE
