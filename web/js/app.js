@@ -531,7 +531,7 @@ function pageHead(word, hl, tagline, photo, caption, rotate = "") {
   return `
   <div class="page-head${cut ? " has-cutout" : ""}">
     <div>
-      <h1 class="h2" data-fit="60" data-min="18"><span class="line">${esc(word)} <span class="hl hl-wide">${esc(hl)}</span></span></h1>
+      <h1 class="h2" data-fit="60" data-min="18"><span class="line">${esc(word)} <span class="hl">${esc(hl)}</span></span></h1>
       <p class="tagline">${tagline}</p>
     </div>
     <figure class="${cut ? "head-cutout" : `frame ${rotate}`}"><img src="assets/${photo}" alt="${esc(caption)}" loading="lazy"></figure>
@@ -665,7 +665,7 @@ function pageDashboard() {
       <div class="intro-grid">
         <div class="intro-head">
           <div class="eyebrow">M-TP DATA TRACKING</div>
-          <h1 class="display" data-fit="112" data-min="18"><span class="line">Our Vpop Goat</span><span class="line"><span class="hl hl-wide">${esc(m.name)}.</span></span></h1>
+          <h1 class="display" data-fit="112" data-min="18"><span class="line">Our Vpop Goat</span><span class="line"><span class="hl">${esc(m.name)}.</span></span></h1>
         </div>
         <div class="intro-text">
           ${bioHtml(m.bio)}
@@ -708,7 +708,7 @@ function pageDashboard() {
       <div class="journey">
         <figure class="frame wide"><img src="assets/photo-rain.jpg" alt="Sơn Tùng M-TP" loading="lazy"></figure>
         <div>
-          <h2 class="h2" data-fit="60" data-min="18"><span class="line">Hành trình <span class="hl hl-wide">1 TỶ.</span></span></h2>
+          <h2 class="h2" data-fit="60" data-min="18"><span class="line">Hành trình <span class="hl">1 TỶ.</span></span></h2>
           <div class="big-number num" style="margin-top:22px">${fmt(m.value)}<span class="of">trên mục tiêu ${fmt(m.target)} stream</span></div>
           <div class="bar"><div class="bar-fill" style="width:${((m.progress || 0) * 100).toFixed(3)}%"></div><div class="bar-ticks">${"<span></span>".repeat(10)}</div></div>
           <div class="bar-legend num"><span>0</span><span>${fmt(m.target / 2)}</span><span>${fmt(m.target)}</span></div>
@@ -1769,7 +1769,7 @@ function recapHtml(d) {
   if (!all.length) return "";
   return `<div class="section nr" id="nsRecap">
     <div class="nr-head"><div class="eyebrow">New Songs</div>
-      <h2 class="h2" data-fit="60" data-min="18"><span class="line">Tổng kết <span class="hl hl-wide">15 ngày đầu.</span></span></h2>
+      <h2 class="h2" data-fit="60" data-min="18"><span class="line">Tổng kết <span class="hl">15 ngày đầu.</span></span></h2>
       ${several ? `<div class="row nr-tools"><button type="button" class="btn ghost sm" id="nrCmpBtn" ${picked > 1 ? "" : "disabled"}>So sánh ${picked || ""} bài đã chọn</button>
         ${picked > 1 ? "" : `<span class="faint">Chọn từ 2 bài để so&nbsp;sánh.</span>`}</div>` : ""}</div>
     ${all.map((r) => {

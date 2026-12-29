@@ -172,7 +172,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: inline-block; background: var(--red); color: #fff; padding: .04em .22em .02em; margin-left: .08em;
   box-decoration-break: clone; -webkit-box-decoration-break: clone;
 }
-.hl-wide { padding-right: 1.4em; }
 .tagline { font-style: italic; font-size: clamp(16px, 1.6vw, 20px); color: var(--muted); margin: 18px 0 0; }
 .eyebrow { font-family: var(--f-sub); color: var(--red-2); font-size: 15px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 10px; }
 .lead { font-size: clamp(16px, 1.45vw, 18.5px); line-height: 1.85; margin: 26px 0 0; max-width: 760px; }
