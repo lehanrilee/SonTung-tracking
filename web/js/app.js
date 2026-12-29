@@ -992,7 +992,7 @@ function vnChartCard(c, songs) {
   }).join("");
   return `<div class="section" id="vnChart"><div class="card">
     ${title(`BXH ngày ${isoDate(c.date)} · ${(c.songs || []).length} bài trong Top ${c.size}`)}
-    ${rows ? `<div class="table-wrap"><table><thead><tr><th>Hạng</th><th class="r">Thay đổi</th><th>Bài hát</th><th class="r">Stream trong ngày</th><th class="r">Hạng cao nhất</th><th class="r">Số ngày trên BXH</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    ${rows ? `<div class="table-wrap"><table><thead><tr><th>Hạng</th><th class="r">Thay đổi</th><th>Bài hát</th><th class="r">Stream trong ngày</th><th class="r">Hạng cao nhất</th><th class="r">Số ngày trên BXH</th></tr></thead><tbody>${rows}</tbody></table></div><div class="chart-hint">↔ Kéo ngang để xem hết</div>`
       : `<div class="empty">Ngày này không có bài nào của Sơn Tùng M-TP trong Top ${c.size}.</div>`}
     <p class="faint" style="font-size:12.5px;margin-bottom:0">Stream trong ngày chỉ tính tại Việt Nam, nên thấp hơn “Tăng 1 ngày” ở bảng dưới (toàn cầu). BXH ra chậm khoảng 1–2 ngày${c.checked_at ? `, app kiểm tra mỗi 3 giờ (lần cuối ${fmtDT(c.checked_at)})` : ""}. Bấm vào bài để xem hạng từng ngày.</p>
     ${from}

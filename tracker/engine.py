@@ -866,16 +866,17 @@ class Engine:
         if (state.get("date") or "") > chart["date"]:  # an older copy of the page: keep the newer ranks
             self.db.set_setting("vn_chart", dict(state, error=None, next_at=now() + PEAKS_SECONDS))
             return
-        ids, by_title = {t["id"] for t in self.db.tracks_of(main_id)}, {}
-        for t in self.db.tracks_of(main_id):
+        tracks, by_title = self.db.tracks_of(main_id), {}
+        ids = {i: t["id"] for t in tracks for i in json.loads(t["aliases"] or "[]")}  # other releases of the same song
+        ids.update((t["id"], t["id"]) for t in tracks)
+        for t in tracks:
             cur = by_title.get(norm_title(t["name"]))
             if cur is None or (t["playcount"] or 0) > (cur["playcount"] or 0):
                 by_title[norm_title(t["name"])] = t
         days, filled = dict(state.get("days") or {}), set(state.get("filled") or [])
         for r in chart["songs"]:
             r["kworb_id"] = r["track_id"]
-            if r["track_id"] not in ids:  # kworb may list another release of a song tracked here
-                r["track_id"] = (by_title.get(norm_title(r["title"])) or {"id": r["track_id"]})["id"]
+            r["track_id"] = ids.get(r["track_id"]) or (by_title.get(norm_title(r["title"])) or {"id": r["track_id"]})["id"]
             mine = days[r["track_id"]] = dict(days.get(r["track_id"]) or {})
             if r["track_id"] not in filled:
                 try:
