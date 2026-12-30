@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from tracker import posts, social, talk
+from tracker import posts, social, talk, words
 from tracker.db import DB
 from tracker.youtube import CommentsOff, YouTubeClient
 
@@ -54,6 +54,10 @@ class TalkTest(unittest.TestCase):
         self.read(items, refuse, self.ts + 3 * DAY)
         rest = self.db.get_setting("talk")["rests"]["youtube"]
         self.assertEqual((rest["n"], rest["until"]), (2, self.ts + 3 * DAY + 7200))
+
+    def test_spellings_of_one_word(self):
+        said = ["Son Tùng", "son tung", "sơn tùng", "comment", "bình luận", "cmt", "chill", "chil", "chilll"]
+        self.assertEqual(dict(map(tuple, words.top(enumerate(said)))), {"sơn tùng": 3, "bình luận": 3, "chill": 3})
 
     def test_youtube_pages(self):
         item = lambda i: {"snippet": {"topLevelComment": {"id": "c%d" % i, "snippet": {
