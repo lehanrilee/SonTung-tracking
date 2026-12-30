@@ -2589,6 +2589,17 @@ function ttTotals(rows, extra = "") {
   return `<div class="tt-totals">${cell("works", "Số video", fmt(rows.length))}${extra}${Object.entries(TT_FIELDS).map(([k, label]) =>
     cell(k, label, rows.length ? `${rows.some((v) => ttApprox(v, k)) ? "≈ " : ""}${fmt(ttSum(rows, k))}` : NA)).join("")}</div>`;
 }
+// How many of the channel's videos reached a million, out of TikTok's own count of videos (some have no readable numbers).
+function ttMillions(own, total) {
+  const unread = total - own.length;
+  const cell = (k, label) => {
+    const n = own.filter((v) => v[k] >= 1e6).length, share = total ? n / total * 100 : 0;
+    return `<div class="tt-mark">${ttIcon(k)}<span><small>${label}</small><b class="num">${fmt(n)}<em> / ${fmt(total)} video</em></b>
+      <i class="tt-share" aria-hidden="true"><i style="width:${share.toFixed(1)}%"></i></i><small class="num">${share.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}% tổng số video</small></span></div>`;
+  };
+  return `<div class="tt-marks">${cell("likes", "Số lượng video <span>trên 1M tim</span>")}${cell("views", "Số lượng video <span>trên 1M view</span>")}</div>
+    ${unread > 0 ? `<p class="faint tt-when">${fmt(unread)} video chưa đọc được số nên chưa tính là đạt mốc.</p>` : ""}`;
+}
 function ttPoster(v, inside) {
   return `<span class="tt-poster">${v.cover ? `<img src="${esc(v.cover)}" alt="" loading="lazy">` : ""}${inside}</span>`;
 }
@@ -2634,6 +2645,7 @@ function ttChannel(d, net) {
     <div class="tt-bar"><h3 class="h3">Kênh của Sơn Tùng M-TP</h3>
       <span class="muted">${ttLink(`${TT_ROOT}/@${TT_OWN}`, `@${TT_OWN} ↗`)} · <b class="num">${na(net.followers)}</b> follower · <b class="num">${na(net.posts)}</b> video</span></div>
     ${ttTotals(own)}
+    ${own.length ? ttMillions(own, Math.max(net.posts || 0, all.length)) : ""}
     <p class="faint tt-when">Cả kênh đọc lúc ${d.full_at ? fmtDT(d.full_at) : NA} · video mới nhất đọc lúc ${d.checked ? fmtDT(d.checked) : NA}</p>
     ${own.length ? `${ttBest(own)}
     <div class="tt-bar"><h3 class="h3">Tất cả video</h3>

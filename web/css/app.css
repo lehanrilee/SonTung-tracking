@@ -916,6 +916,16 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 .tt-totals { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 20px; padding: 16px 18px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); }
 .tt-totals > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .tt-totals .tt-ico { width: 34px; height: 34px; padding: 8px; border-radius: 10px; color: var(--red-2); background: var(--red-soft); }
+.tt-marks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.tt-mark { display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 16px 18px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); }
+.tt-mark .tt-ico { flex: none; width: 34px; height: 34px; padding: 8px; border-radius: 10px; color: var(--red-2); background: var(--red-soft); }
+.tt-mark > span { flex: 1; min-width: 0; }
+.tt-mark small { display: block; color: var(--muted); font-size: 12px; }
+.tt-mark small span { white-space: nowrap; }
+.tt-mark b { font-size: 26px; line-height: 1.3; }
+.tt-mark em { font-style: normal; font-weight: 400; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.tt-share { display: block; height: 6px; margin: 6px 0; border-radius: 3px; overflow: hidden; background: var(--line-2); }
+.tt-share i { display: block; height: 100%; border-radius: 3px; background: var(--red); }
 .tt-totals small { display: block; color: var(--muted); font-size: 12px; }
 .tt-totals b { font-size: 17px; white-space: nowrap; }
 .tt-grid { display: grid; gap: 14px; grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -1009,6 +1019,9 @@ code { background: var(--card-2); border: 1px solid var(--line); padding: 1px 6p
 @media (max-width: 560px) {
   .tt-grid, .tt-best, .tt-moods { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .tt-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; padding: 14px 12px; }
+  .tt-mark { padding: 14px 12px; }
+  .tt-mark .tt-ico { display: none; }
+  .tt-mark em { font-size: 12.5px; }
   .tt-totals .tt-ico { width: 28px; height: 28px; padding: 6px; }
   .tt-totals b { font-size: 14px; }
   .tt-page .head-cutout { max-width: 220px; }
