@@ -2622,6 +2622,24 @@ function ttClosed(v) {
     <span class="tt-body"><span class="tt-line">App chưa đọc được số</span>
       <span class="tt-stats">${Object.entries(TT_FIELDS).map(([k, label]) => `<span title="${label}">${ttIcon(k)}<span class="faint">${NA}</span></span>`).join("")}</span></span></a>`;
 }
+// What people say most under a video: three words below its card, all of them (bigger = said by more people) in a window.
+function ttSaid(v, card) {
+  const t = v.talk, w = t?.words || [];
+  return `<div class="tt-cell">${card}${w.length ? `<button class="tt-say" data-talk="${esc(v.id)}" title="Xem từ khoá trong bình luận"><small>Bình luận nhắc nhiều ›</small><b>${w.slice(0, 3).map(([x]) => esc(x)).join(" · ")}</b></button>`
+    : `<span class="tt-say"><small>Bình luận nhắc nhiều</small><span class="faint">${t ? "Chưa có từ nào lặp lại" : "Đang chờ đọc"}</span></span>`}</div>`;
+}
+function ttCloud(v) {
+  const t = v.talk, max = t.words[0][1], min = t.words[t.words.length - 1][1], row = [];
+  t.words.forEach(([w, n], i) => row[i % 2 ? "push" : "unshift"](`<li class="c${i % 5}" style="--k:${max > min ? Math.sqrt((n - min) / (max - min)).toFixed(3) : 0.5}">${esc(w)}<small class="num">${fmt(n)}</small></li>`)); // the biggest in the middle
+  openModal(`<div class="eyebrow" style="margin:0;padding-right:44px">Từ khoá bình luận · ${fmtDate(v.at)}</div>
+    <h3 class="h3 tt-cloud-of">${esc(v.text || "Không có mô tả")}</h3>
+    <ul class="tt-cloud">${row.join("")}</ul>
+    <p class="faint tt-when">Dựa trên <b class="num">${fmt(t.read)}</b> bình luận đọc được${isNum(t.total) ? ` trong tổng số <b class="num">${fmt(t.total)}</b>` : ""}, lúc ${fmtDT(t.at)}.</p>
+    ${methodNote("", ["Số nhỏ cạnh mỗi từ là số người đã viết từ đó; một người viết nhiều lần chỉ tính một.",
+    "App đọc khoảng 200 bình luận mà TikTok xếp lên đầu ở mỗi video, không phải tất cả, và không tính phần trả lời bên dưới từng bình luận.",
+    "Từ đệm (là, của, thì…), emoji, tên tài khoản và từ tục được bỏ ra. Máy tự gộp cụm từ nên đôi lúc có từ bị tách chưa trọn nghĩa."])}
+    ${nsSrc([["TikTok", ttUrl(v), "bình luận công khai của video"]])}`);
+}
 function ttBest(rows) {
   const list = ttAds ? rows : rows.filter((v) => !v.ad);
   const row = (ico, html) => `<span>${ico}<b class="num">${html}</b></span>`;
@@ -2650,11 +2668,12 @@ function ttChannel(d, net) {
     ${own.length ? `${ttBest(own)}
     <div class="tt-bar"><h3 class="h3">Tất cả video</h3>
       <select class="input" id="ttSort" aria-label="Sắp xếp video">${Object.entries(TT_SORT).map(([k, label]) => `<option value="${k}" ${k === ttSort ? "selected" : ""}>${label}</option>`).join("")}</select></div>
-    <div class="tt-grid">${rows.slice(0, ttLimit).map((v) => (isNum(v.views) ? ttCard(v) : ttClosed(v))).join("")}</div>
+    <div class="tt-grid">${rows.slice(0, ttLimit).map((v) => ttSaid(v, isNum(v.views) ? ttCard(v) : ttClosed(v))).join("")}</div>
     ${left > 0 ? `<div class="tt-more"><button class="btn ghost" id="ttMore">Xem thêm (còn ${fmt(left)} video)</button></div>` : ""}` : `<div class="empty">Chưa đọc được video của kênh.</div>`}
     ${nsSrc([["TikTok", `${TT_ROOT}/@${TT_OWN}`, "trang kênh công khai"]])}
     ${methodNote("", [
     "Bình luận và lượt lưu là số chính xác. Lượt xem, lượt thích, chia sẻ được TikTok làm tròn khi lớn: hiện kèm dấu ≈, nên phần tăng của các số này nhảy theo từng nấc.",
+    "\"Bình luận nhắc nhiều\": bấm vào để xem đủ từ khoá của video đó, tính trên khoảng 200 bình luận mỗi video. Video mới đọc lại mỗi ngày trong tuần đầu, sau đó thưa dần.",
     "Video mới nhất cập nhật 30 phút/lần, cả kênh 3 giờ/lần. ER = (lượt thích + bình luận + chia sẻ) / lượt xem.",
     ...(vn.length ? [`${vn.length} video TikTok chỉ cho xem tại Việt Nam được đọc riêng, tối đa 2 lần/ngày: giờ đọc ghi ở từng video.`] : []),
     ...(closed.length ? [`${closed.length} video TikTok chỉ cho xem tại Việt Nam nên máy cập nhật (ở nước ngoài) không đọc được số, chưa tính vào tổng và "Video nổi bật nhất".`] : []),
@@ -2952,6 +2971,7 @@ function afterTikTok() {
   $$("#ttHours button").forEach((b) => b.onclick = () => { ttHours = +b.dataset.hours; ttTopic = ""; render(true); });
   $$("[data-topic]").forEach((b) => b.onclick = () => { ttTopic = b.dataset.topic === ttTopic ? "" : b.dataset.topic; render(true); });
   ttTagState();
+  $$("[data-talk]").forEach((b) => b.onclick = async () => ttCloud((await api("/api/tiktok")).channel.find((v) => v.id === b.dataset.talk)));
   $$("[data-tag]").forEach((s) => s.onchange = () => ttSetTag(s.dataset.tag, s.value));
   $$("[data-mood]").forEach((b) => b.onclick = () => { ttMood = b.dataset.mood === ttMood ? "" : b.dataset.mood; render(true); });
   if ($("#ttClear")) $("#ttClear").onclick = () => { ttTopic = ttMood = ""; render(true); };

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from tracker import social, tags, tiktok as tt, trending, vault
+from tracker import social, tags, tiktok as tt, trending, vault, words
 from tracker.db import DB
 from tracker.publish import PUBLIC_ALERT_KINDS
 from tracker.stance import judge
@@ -44,6 +44,10 @@ class TikTokTest(unittest.TestCase):
 
         def http_get(url, headers=None, timeout=0):
             self.asked.append(url)
+            if "/api/comment/list/" in url:
+                return 200, json.dumps({"status_code": 0, "total": 9, "has_more": 0, "comments": [
+                    {"cid": i, "user": {"uid": i}, "text": "Đẹp trai quá @ban.a ơiii ❤️",
+                     "text_extra": [{"user_unique_id": "ban.a"}]} for i in range(4)]})
             if "/embed/music/" in url:
                 return 200, embed({"videoCount": 8512})
             if "/embed/tag/" in url:
@@ -85,13 +89,32 @@ class TikTokTest(unittest.TestCase):
         self.assertEqual((own["1"]["gain"]["views"], own["1"]["span"]), (500, 7 * tt.HOUR))
         self.assertEqual(list(own), ["1"])  # video 2 is gone from the channel
 
+    def test_words_of_the_comments(self):
+        d = self.run_once(self.ts)
+        v = next(v for v in d["channel"] if v["id"] == "1")
+        self.assertEqual(v["talk"], {"at": self.ts, "read": 4, "total": 9, "words": [["đẹp trai", 4]]})
+        self.assertEqual(sum("/comment/" in a for a in self.asked), tt.TALK_RUN)  # a few videos per refresh
+        self.assertNotIn("ban.a", json.dumps(self.db.get_setting("tt_listen")))   # nobody's name is kept
+        self.run_once(self.ts + 1800)
+        self.asked.clear()
+        self.run_once(self.ts + 3600)
+        self.assertFalse([a for a in self.asked if "/comment/" in a])  # all read: nothing until tomorrow
+        self.run_once(self.ts + tt.DAY + 1)
+        self.assertEqual([a.split("aweme_id=")[1].split("&")[0] for a in self.asked if "/comment/" in a][:1], ["1"])
+
+    def test_words_count_people_and_join_phrases(self):
+        said = [("a", "thanh xuân của tôi"), ("a", "Thanh xuân!!!"), ("b", "Thanh  xuânnn đó"), ("c", "ôi thanh xuân"),
+                ("d", "sếp Tùng"), ("e", "SƠN TÙNG"), ("f", "tùng ơi là tùng"), ("g", "ngu"), ("h", "ngu"), ("i", "ngu")]
+        self.assertEqual(words.top(said), [["thanh xuân", 3], ["sơn tùng", 3]])
+        self.assertEqual(words.top([]), [])
+
     def test_gentle(self):
         self.run_once(self.ts)
         self.asked.clear()
         self.run_once(self.ts + 900)
         self.assertEqual(self.asked, [])  # not due yet
         self.run_once(self.ts + 1800)
-        self.assertEqual(self.asked, ["feed:OWN"])  # only the newest page
+        self.assertEqual([a for a in self.asked if "/comment/" not in a], ["feed:OWN"])  # only the newest page
         self.asked.clear()
 
         def stop(*a, **kw):
@@ -99,12 +122,12 @@ class TikTokTest(unittest.TestCase):
             raise social.Blocked("429")
         t = self.ts + 24 * tt.HOUR
         d = self.run_once(t, stop, stop)
-        self.assertEqual(len(self.asked), 3)  # each part of the site asked once, then left alone
+        self.assertEqual(len(self.asked), 4)  # each part of the site asked once, then left alone
         self.assertEqual(next(v for v in d["channel"] if v["id"] == "1")["views"], 1000)  # the last numbers stay
         rests = self.db.get_setting("tt_listen")["rests"]
         self.assertEqual({r["until"] for r in rests.values()}, {t + tt.HOUR})
         self.run_once(t + 1800, stop, stop)
-        self.assertEqual(len(self.asked), 3)
+        self.assertEqual(len(self.asked), 4)
         self.run_once(t + 3700, stop, stop)
         self.assertEqual(self.db.get_setting("tt_listen")["rests"]["feed"]["until"], t + 3700 + 2 * tt.HOUR)
 

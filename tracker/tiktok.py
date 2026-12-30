@@ -4,7 +4,9 @@
 - hashtags and sounds: TikTok's official embeds, which print the totals ("videoCount", "viewCount");
 - what is being said about Sơn Tùng M-TP: recent posts whose caption or hashtags name him, on the accounts that often
   post about him (config "tiktok.accounts", plus every author met under the hashtags) and under event hashtags. New
-  accounts and topics are picked up alone. TikTok's own search answers with a captcha: it is not used.
+  accounts and topics are picked up alone. TikTok's own search answers with a captcha: it is not used;
+- what people say most under each video of the channel (words.py): a sample of its comments, the ones TikTok lists
+  first. Only the counted words are kept, never a comment or who wrote it.
 
 Gentle on purpose: one request at a time, two seconds apart, and each part of the site is left alone for an hour,
 then two, four… up to a day when it answers "too many requests" or keeps refusing. The last numbers stay (with their
@@ -21,7 +23,7 @@ from collections import Counter
 from typing import Callable, Dict, List, Optional
 from urllib.parse import quote
 
-from . import social
+from . import social, words
 
 ROOT = "https://www.tiktok.com"
 VERSION = 3
@@ -40,6 +42,8 @@ TAGS_RUN, SOUNDS_RUN, TOPICS_RUN, ACCOUNTS_RUN, DETAILS_RUN = 4, 4, 5, 14, 6
 ACCOUNT_PAGES = 4            # an account's newest posts, back to its last reading (~15 per page)
 CANDIDATE = 45 * DAY         # who posted about him that recently is worth following …
 VIRAL = 1_000_000            # … or whoever had a post about him with that many views, however old
+TALK_RUN = 5                 # videos whose comments are read per refresh …
+TALK_PAGES, TALK_COUNT = 4, 50  # … about 200 comments each (4 requests)
 FOLLOWED = 80                # accounts followed at most, besides those in the config
 
 TAGS = ("sontungmtp", "sơntùngmtp", "sơntungmtp", "sontung_mtp", "son_tung_mtp", "sơn_tùng_mtp", "skysontungmtp",
@@ -145,6 +149,29 @@ def fetch_video(handle: str, vid: str) -> Optional[Dict]:
     return it if int(it.get("createTime") or 0) else None  # restricted: an empty record
 
 
+def fetch_comments(vid: str, cursor: int) -> Dict:
+    """The comments TikTok's website shows under a video, in its own order (the most relevant first), signed out."""
+    status, page = social.http_get("%s/api/comment/list/?aid=1988&aweme_id=%s&count=%d&cursor=%d" % (
+        ROOT, vid, TALK_COUNT, cursor), {"Referer": ROOT + "/"}, timeout=15)
+    try:
+        d = json.loads(page) if status == 200 else None
+    except ValueError:
+        d = None
+    if not isinstance(d, dict) or d.get("status_code") != 0:
+        raise Refused("HTTP %s" % status)
+    return d
+
+
+def said(c: Dict) -> str:
+    """A comment's text without the accounts it mentions."""
+    text = c.get("text") or ""
+    for x in c.get("text_extra") or []:
+        name = x.get("user_unique_id") or ""
+        if name:
+            text = text.replace("@" + name, " ")
+    return re.sub(r"@[\w.]+", " ", text)
+
+
 def cover_url(it: Dict) -> Optional[str]:
     video = it.get("video") or {}
     return (video.get("zoomCover") or {}).get("480") or video.get("cover")
@@ -190,7 +217,7 @@ class Refresh:
             d = {"version": VERSION, "mentions": {v["id"]: {k: x for k, x in v.items() if k not in ("cover", "attempt")}
                                                   for v in d.get("videos") or []
                                                   if v.get("likes") is not None and v.get("handle") != "capyboiii_7"}}
-        for k in ("channel", "mentions", "tags", "sounds", "topics", "accounts"):
+        for k in ("channel", "mentions", "tags", "sounds", "topics", "accounts", "talk"):
             d.setdefault(k, {})
         for sid, title in SOUNDS.items():
             d["sounds"].setdefault(sid, {"title": title})
@@ -350,6 +377,32 @@ class Refresh:
                                           "login" if vid in LOGIN_ONLY else "only_vn": True}
         self.each("locked", [v for v in closed if self.d["channel"].get(v, {}).get("views") is None], read)
 
+    def talk(self) -> None:
+        """What people say most under each video: read once, then again every day in its first week, every week in
+        its first month and every month after that."""
+        talk = self.d["talk"] = {v: t for v, t in self.d["talk"].items() if v in self.d["channel"]}
+
+        def due(v):
+            age = self.ts - v["at"]
+            return self.ts - talk.get(v["id"], {}).get("tried", 0) >= (1 if age < 7 * DAY else 7 if age < 30 * DAY else 30) * DAY
+
+        def read(vid):
+            talk.setdefault(vid, {})["tried"] = self.ts
+            found, cursor, total = {}, 0, None
+            for _ in range(TALK_PAGES):
+                d = self.ask("comments", fetch_comments, vid, cursor)
+                total = social._int(d.get("total"))
+                for c in d.get("comments") or []:
+                    found[str(c.get("cid"))] = (str((c.get("user") or {}).get("uid")), said(c))
+                if not d.get("has_more") or not d.get("cursor"):
+                    break
+                cursor = int(d["cursor"])
+            if found:
+                talk[vid].update(at=self.ts, read=len(found), total=total, words=words.top(found.values()))
+        rows = sorted((v for v in self.d["channel"].values() if due(v)),
+                      key=lambda v: (talk.get(v["id"], {}).get("tried", 0), -v["at"]))
+        self.each("comments", [v["id"] for v in rows[:TALK_RUN]], read)
+
     def tag(self, name: str, rows: Dict[str, Dict]) -> List[Dict]:
         row = rows.setdefault(name, {})
         try:
@@ -464,6 +517,7 @@ class Refresh:
             self.each("sounds", self.oldest(d["sounds"], list(d["sounds"]), SOUNDS_RUN), self.read_sound)
             if self.ts - d.get("listened", 0) >= LISTEN_EVERY - 120 or unread(d, self.follow):
                 self.listening()
+            self.talk()
         finally:
             gone = [v for v, r in d["mentions"].items() if self.ts - r["at"] > KEEP]
             for v in gone:
@@ -555,6 +609,9 @@ def snapshot(db, artist: str, ts: int) -> Dict:
             out["cover"] = "data/tt/%s.jpg" % r["id"]
         if r["id"] in tags:
             out["stance"] = tags[r["id"]]
+        said_there = (d.get("talk") or {}).get(r["id"]) or {}
+        if said_there.get("at"):
+            out["talk"] = {k: said_there[k] for k in ("at", "read", "total", "words")}
         return out
 
     def sound(sid, r):
