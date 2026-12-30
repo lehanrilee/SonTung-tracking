@@ -12,6 +12,7 @@ public pages (no login) — plus Apple Music charts (via kworb.net).
 """
 from __future__ import annotations
 
+import base64
 import gzip
 import hashlib
 import html as htmllib
@@ -341,9 +342,12 @@ def merge_fb_latest(posts: List[Dict], latest: Optional[Dict]) -> bool:
 
 
 def parse_fb_comments(page: str) -> List[Tuple[str, str]]:
-    """[(who, text)] of the comments a post's public page carries for visitors who aren't signed in."""
+    """[(who, text)] of the comments a post's public page carries for visitors who aren't signed in: 10 of them.
+    The same page also carries about ten other posts of the account with theirs; a comment's ID ("comment:<post>_<comment>"
+    in base64) tells whose it is, and the page's first post ID is its own post."""
+    own = re.search(r'"post_id":"(\d+)"', page)
     found: Dict[str, Tuple[str, str]] = {}
-    for block in re.findall(r'<script type="application/json"[^>]*>(.*?)</script>', page, re.S):
+    for block in re.findall(r'<script type="application/json"[^>]*>(.*?)</script>', page, re.S) if own else []:
         if '"Comment"' not in block:
             continue
         try:
@@ -352,8 +356,13 @@ def parse_fb_comments(page: str) -> List[Tuple[str, str]]:
             continue
         for o in _dicts(data):
             if o.get("__typename") == "Comment" and isinstance(o.get("body"), dict) and o.get("id"):
-                who = o.get("author") or {}
-                found[o["id"]] = (str(who.get("id") or who.get("name") or o["id"]), o["body"].get("text") or "")
+                try:
+                    of = base64.b64decode(o["id"] + "==").decode("utf-8", "replace")
+                except ValueError:
+                    continue
+                if of.startswith("comment:%s_" % own.group(1)):
+                    who = o.get("author") or {}
+                    found[o["id"]] = (str(who.get("id") or who.get("name") or o["id"]), o["body"].get("text") or "")
     return list(found.values())
 
 

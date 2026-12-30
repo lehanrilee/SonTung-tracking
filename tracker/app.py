@@ -19,6 +19,7 @@ from .db import DB
 from .engine import (APPLE_COUNTRIES, NEW_SONG_DAYS, NEW_SONG_SP_MARKS, NEW_SONG_YT_MARKS, SOCIAL_ORDER, SOCIAL_POSTS,
                      WATCH_SECONDS, Engine, fmt_time, in_campaign, release_ts, yt_step)
 from .notifier import Notifier
+from .posts import fb_url
 from .seeds import (DEFAULT_RIVALS, DEFAULT_SETTINGS, MAIN_ARTIST, MAIN_COLOR, RIVAL_COLORS, SEED_VERSION,
                     VPOP_POOL)
 from .spotify import SpotifyClient, SpotifyError
@@ -348,7 +349,7 @@ class App:
                 vals = [p.get(f) for f in fields]
                 inter = sum(v or 0 for v in vals) if fields and any(v is not None for v in vals) else None
                 url = p.get("url") or ("https://www.tiktok.com/@%s/video/%s" % (handle, p["id"]) if key == "tiktok"
-                                       and p.get("id") else None)
+                                       and p.get("id") else None) or (fb_url(self.db, p) if key == "facebook" else None)
                 posts.append(dict(p, url=url, interactions=inter,
                                   er=inter / followers if inter is not None and followers else None))
             ers = [p["er"] for p in posts if p["er"] is not None]

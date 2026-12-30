@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import tempfile
@@ -87,9 +88,20 @@ class TalkTest(unittest.TestCase):
         rows = [{"reactions": 71, "rounded": True}]
         self.assertTrue(social.merge_fb_latest(rows, latest))
         self.assertEqual(rows[0]["url"], latest["url"])
-        c = {"__typename": "Comment", "id": "1", "body": {"text": "đỉnh"}, "author": {"id": "9", "name": "Fan"}}
-        found = social.parse_fb_comments('<script type="application/json" data-x>%s</script>' % json.dumps({"a": [c, c]}))
-        self.assertEqual(found, [("9", "đỉnh")])
+        c = lambda post, n, text: {"__typename": "Comment", "id": base64.b64encode(("comment:%s_%s" % (post, n)).encode()).decode(),
+                                   "body": {"text": text}, "author": {"id": n}}
+        found = social.parse_fb_comments('"post_id":"77" <script type="application/json" data-x>%s</script>' % json.dumps(
+            {"a": [c("77", "1", "đỉnh"), c("77", "1", "đỉnh"), c("88", "2", "của bài khác")]}))
+        self.assertEqual(found, [("1", "đỉnh")])
+
+    def test_facebook_links_are_kept(self):
+        p = lambda text, at, **kw: dict({"text": text, "at": at, "reactions": 9, "rounded": True}, **kw)
+        posts.keep(self.db, "facebook", [p("Bài mới", self.ts, url="U1"), p("Trời mưa bong bóng\nLúc", self.ts - 9 * DAY)], self.ts, 1)
+        self.assertEqual(posts.link(self.db, [["Trời mưa", "U2"], ["không có", "U3"]]), 1)
+        self.assertEqual(posts.link(self.db, [["Trời mưa", "U2"]]), 0)
+        self.assertEqual(posts.fb_url(self.db, p("Trời mưa bong bóng\nLúc", self.ts - 9 * DAY)), "U2")
+        posts.keep(self.db, "facebook", [p("Bài mới", self.ts)], self.ts + DAY, 1)  # no longer the newest
+        self.assertEqual(posts.fb_url(self.db, p("Bài mới", self.ts)), "U1")
 
     def test_post_view_has_its_words(self):
         posts.keep(self.db, "x", [{"id": "A", "at": self.ts, "text": "x", "likes": 1}], self.ts, 100)

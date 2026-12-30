@@ -67,6 +67,27 @@ def keep(db, network: str, posts: List[Dict], read_at: int, followers: Optional[
     return new
 
 
+def link(db, links: List) -> int:
+    """Facebook links given in the config: [[the post's first words, its link]] put on the kept posts they belong to
+    (Facebook only shows the link of its newest post)."""
+    kept, n = db.get_setting("posts_facebook", {}) or {}, 0
+    for start, url in links:
+        for p in kept.values():
+            if norm_title(start) and norm_title(p.get("text")).startswith(norm_title(start)) and not p.get("url"):
+                p["url"] = url
+                n += 1
+    if n:
+        db.set_setting("posts_facebook", kept)
+    return n
+
+
+def fb_url(db, post: Dict) -> Optional[str]:
+    """The kept link of a Facebook post that is no longer the newest."""
+    kept = db.get_setting("posts_facebook", {}) or {}
+    key = _fb_key(kept, post, set())
+    return (kept.get(key) or {}).get("url")
+
+
 def view(db, network: str, interactions) -> Dict:
     """What the website shows for one network: every kept post, newest first."""
     rows, said = [], talk.view(db, network)

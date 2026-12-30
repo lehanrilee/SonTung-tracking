@@ -10,29 +10,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v5
       - run: |
-          mkdir /tmp/x && cd /tmp/x && npm init -y >/dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i playwright-core@1 >/dev/null 2>&1
-          cat > p.js <<'P'
-          const { chromium } = require("playwright-core");
-          (async () => {
-            const b = await chromium.launch({ channel: "chrome" });
-            const p = await b.newPage({ viewport: { width: 1280, height: 1400 }, locale: "en-US" });
-            p.on("request", (r) => { if (r.url().includes("/api/graphql") && /omment/.test(r.postData() || "")) { const q = new URLSearchParams(r.postData()); console.log("POST gql", q.get("fb_api_req_friendly_name"), q.get("doc_id"), (q.get("variables") || "").slice(0, 700)); } });
-            p.on("response", async (r) => { if (r.url().includes("/api/graphql") && /omment/.test(r.request().postData() || "")) { const t = await r.text().catch(() => ""); console.log("POST   answer", r.status(), t.length, (t.match(/"body":\{"text"/g) || []).length, t.slice(0, 160)); } });
-            await p.goto("https://www.facebook.com/MTP.Fan/posts/pfbid034VH4ogUFvcb3cPZix7yhVMMRJZVhARmeMWwteyrFGdXJRP4quA1cPDygNPXLzjNel", { waitUntil: "domcontentloaded" });
-            await p.waitForTimeout(6000);
-            const count = () => p.locator('[aria-label^="Comment by"]').count();
-            console.log("POST title", await p.title(), "comments", await count());
-            console.log("POST buttons", JSON.stringify((await p.locator('[role=button]').allInnerTexts()).map((x) => x.trim()).filter((x) => /comment|relevant|more|log in/i.test(x)).slice(0, 25)), "dialogs", await p.locator("[role=dialog]").count());
-            const close = p.locator('[role=dialog] [aria-label="Close"]').first();
-            if (await close.count()) { await close.click().catch((e) => console.log("POST close", e.message.slice(0, 80))); await p.waitForTimeout(1500); }
-            for (let i = 0; i < 4; i++) {
-              const more = p.getByText(/^View more comments$/).first();
-              if (!(await more.count())) { console.log("POST no more button"); break; }
-              await more.click({ timeout: 4000 }).catch((e) => console.log("POST click", e.message.slice(0, 120)));
-              await p.waitForTimeout(3500); console.log("POST after click", i, await count(), "url", p.url().slice(0, 90));
-            }
-            await b.close();
-          })().catch((e) => console.log("POST Error", e.message.slice(0, 300)));
+          cat > /tmp/p.py <<'P'
+          import json, sys, time
+          sys.path.insert(0, ".")
+          from tracker import social as s, words, talk
+          links = json.load(open("config/tracking.json"))["facebook_links"]
+          for start, u in [["28/12", s.fetch_facebook("MTP.Fan")["latest"]["url"]]] + links:
+              time.sleep(3); r = s.fetch_fb_comments(u)
+              print("POST", start[:20], len(r), words.top((w, talk.plain(x)) for w, x in r))
           P
-          timeout 90 node p.js
+          python3 /tmp/p.py

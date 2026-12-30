@@ -12,6 +12,7 @@ import re
 from datetime import datetime
 from typing import Callable, Dict, List, Optional
 
+from . import posts
 from .util import is_bare_id, now, parse_spotify_ref
 from .youtube import video_id
 
@@ -125,6 +126,12 @@ def apply(app, cfg: Dict) -> List[str]:
         if so != app.settings().get("social"):
             db.set_setting("social", so)
             log.append("mạng xã hội: %s" % ", ".join("%s @%s" % (k, v) for k, v in so.items() if v))
+
+    links = [x for x in cfg.get("facebook_links") or [] if len(x) == 2 and str(x[1]).startswith("https://www.facebook.com/")]
+    if links:
+        found = posts.link(db, links)
+        if found:
+            log.append("Facebook: thêm link cho %d bài" % found)
 
     if "tiktok" in cfg:
         words = lambda key, mark: [str(t).strip().lstrip(mark).lower() for t in (cfg["tiktok"] or {}).get(key) or []
