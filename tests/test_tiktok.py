@@ -173,6 +173,8 @@ class TikTokTest(unittest.TestCase):
                 mock.patch.object(vn.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
             self.assertTrue(vn.once())
             self.assertEqual((page.call_count, one.call_count), (2, 0))
+            posted = social.tt_video_time(tt.VIETNAM_ONLY[-1]) + 30  # the post comes after the upload began
+            self.assertGreater(page.call_args.args[1], posted * 1000)
             sent = json.loads(run.call_args.kwargs["input"])
             self.assertEqual({r["id"] for r in sent["items"]}, set(tt.VIETNAM_ONLY))
             vn.once()

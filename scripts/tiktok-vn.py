@@ -30,7 +30,7 @@ LABEL = "com.lehanrilee.sontung-tiktok-vn"
 HOME = os.path.expanduser("~/Library/Application Support/sontung-tiktok-vn")  # background jobs may not open Documents
 PLIST = os.path.expanduser("~/Library/LaunchAgents/%s.plist" % LABEL)
 STATE = os.path.join(HOME, "state.json")
-GAP, DAY = 10 * 3600, 86400
+GAP, DAY, LATE = 10 * 3600, 86400, 2 * 3600
 
 
 def state() -> dict:
@@ -59,7 +59,9 @@ def read(ts: int, sec_uid: str) -> tuple:
     """(what was read, why it stopped early or None). Only the channel's video list: TikTok answers a video's own
     page with a check here, so those are not asked."""
     items, error = {}, None
-    cursors = [ts] + sorted((social.tt_video_time(v) + 1 for v in tiktok.VIETNAM_ONLY), reverse=True)
+    # A page holds the videos posted before its cursor. The id gives the time the upload began: the post itself comes
+    # seconds later, sometimes an hour.
+    cursors = [ts] + sorted((social.tt_video_time(v) + LATE for v in tiktok.VIETNAM_ONLY), reverse=True)
     oldest = ts + 1
     for cursor in cursors:
         if cursor >= oldest:
