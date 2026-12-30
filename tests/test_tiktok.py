@@ -126,6 +126,8 @@ class TikTokTest(unittest.TestCase):
         self.assertEqual(words.top(said), [["thanh xuân", 3], ["sơn tùng", 3]])
         self.assertEqual(words.top([(str(i), t + "tôn hoa sen") for i, t in enumerate(["mong ", "", "hoa sen, ", ""])]),
                          [["tôn hoa sen", 4]])
+        self.assertEqual(words.top([(str(i), t) for i, t in enumerate(["Chúc mừng sinh nhật"] * 4 + ["sinh nhật, vui"] * 2)])[:2],
+                         [["sinh nhật", 6], ["chúc mừng", 4]])
         self.assertEqual(words.top([]), [])
 
     def test_gentle(self):

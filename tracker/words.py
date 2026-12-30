@@ -70,13 +70,19 @@ def _phrases(people: List[List[List[str]]], least: int) -> Set[Tuple[str, ...]]:
     single, found = Counter(), Counter()
     for parts in people:
         single.update({w for p in parts for w in p})
-        found.update({tuple(p[i:i + n]) for p in parts for n in (2, 3) for i in range(len(p) - n + 1)})
+        found.update({tuple(p[i:i + n]) for p in parts for n in (2, 3, 4) for i in range(len(p) - n + 1)})
     keep = {("sơn", "tùng")}
     for ph, n in found.items():
-        if n < least or ph[0] in SMALL or ph[-1] in SMALL or any(RUDE.match(w) for w in ph):
+        if len(ph) > 3 or n < least or ph[0] in SMALL or ph[-1] in SMALL or any(RUDE.match(w) for w in ph):
             continue
         if n >= 0.25 * min(single[w] for w in ph if w not in SMALL):
             keep.add(ph)
+    # "chúc mừng sinh nhật" is "chúc mừng" and "sinh nhật": not "chúc mừng sinh", "mừng sinh nhật" or "mừng sinh".
+    for ph, n in found.items():
+        if len(ph) == 4 and n >= least:
+            keep -= {t for t in (ph[:3], ph[1:]) if n >= 0.6 * found[t] and ph[:2] in keep and ph[2:] in keep}
+            if ph[:2] in keep and ph[2:] in keep and found[ph[1:3]] <= min(found[ph[:2]], found[ph[2:]]):
+                keep.discard(ph[1:3])
     # "thanh xuân" and "của thanh xuân …": a longer one stays only when it is most of the shorter one's uses.
     for ph in [p for p in keep if len(p) == 3]:
         if any(s in keep and found[ph] < 0.6 * found[s] for s in (ph[:2], ph[1:])):
