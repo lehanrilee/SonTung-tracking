@@ -17,7 +17,8 @@ jobs:
           sys.path.insert(0, ".")
           from tracker import social as s, words, talk
           B = "https://www.facebook.com/MTP.Fan/posts/pfbid"
-          for day, want, k in (("21/12", "bong bóng", "034VH4ogUFvcb3cPZix7yhVMMRJZVhARmeMWwteyrFGdXJRP4quA1cPDygNPXLzjNel"),
+          st, t = s.http_get("https://www.facebook.com/MTP.Fan", s.NAVIGATE); print("CONTROL", st, len(t), re.findall(r"<title>[^<]*", t)[:1], "reaction_count" in t); time.sleep(3)
+          for day, want, k in (("28/12", "Nhiễu", "0rr9DDFEn1i75YHFBvBX5nfEyj9KdVnX7dmSGu1xoCRvNTucpdauE2eL7WodjyKLbl"), ("21/12", "bong bóng", "034VH4ogUFvcb3cPZix7yhVMMRJZVhARmeMWwteyrFGdXJRP4quA1cPDygNPXLzjNel"),
                                ("20/12", "mồ hôi", "02NXwzWWPYgugVeQSbHNdHP4QfVB1mhcV2v9Jt3zZDxs1SNLMtEim1z32iSyaG3GYGl"),
                                ("18/12", "Riêng tôi", "0X4CVkh6b8Y4t29XokJxUpM8sjVVSxr9akmPHz99v9G5z4dbzkmWKRyMbwhK7KUUl"),
                                ("16/12", "BEHIND THE SCENES", "02J75z9qFdASa6RWxnxFBwrWeS6QqPRvUX6AAUm8foJxPJVbrqjHjRvQZ7LP9PD2QCl")):
@@ -26,7 +27,7 @@ jobs:
               at = re.findall(r'"creation_time":(\d+)', t)[:2]
               m = s.parse_fb_page(t)["latest"] if "talking about" in t else re.findall(r'"reaction_count":\{"count":(\d+)', t)[:2]
               r = s.parse_fb_comments(t)
-              print("POST", day, st, want in title, title[:60].replace(chr(10), " "), at, m, len(r), words.top((w, talk.plain(x)) for w, x in r)[:10])
+              print("POST", day, st, len(t), re.findall(r"<title>[^<]*", t)[:1], want in title, title[:60].replace(chr(10), " "), at, m, len(r), words.top((w, talk.plain(x)) for w, x in r)[:10])
               time.sleep(4)
           P
           timeout 200 python3 /tmp/p.py
