@@ -18,18 +18,12 @@ jobs:
           from tracker import social as s
           st, t = s.http_get(s.FB_PAGE % "MTP.Fan", s.NAVIGATE)
           print("page", st, len(t), "login" if "Log into Facebook" in t else "open")
-          pats = (r'pfbid\w{10,}', r'"post_id":"\d+"', r'permalink_url":"[^"]+"', r'"i18n_comment_count":"[^"]+"', r'"total_count":\d+')
-          for p in pats: print(p, list(dict.fromkeys(re.findall(p, t)))[:6])
-          d = s.render(s.FB_PLUGIN % "https%3A%2F%2Fwww.facebook.com%2FMTP.Fan", size="600,3000")
-          links = [html.unescape(u) for u in dict.fromkeys(re.findall(r'href="([^"]+)"', d)) if re.search(r"posts|reel|video|permalink|story|photo", u)]
-          print("plugin", len(d), len(links)); [print("  ", u[:160]) for u in links[:14]]
-          post = next((u for u in links if re.search(r"/posts/|permalink|story_fbid|/reel/|/videos/", u)), None)
-          if post:
-              time.sleep(3)
-              u = post if post.startswith("http") else "https://www.facebook.com" + post
-              st, t = s.http_get(u, s.NAVIGATE)
-              print("post", st, len(t), "login" if "Log into Facebook" in t else "open", "Comment nodes", t.count('"__typename":"Comment"'), "bodies", len(re.findall(r'"body":\{"text":"', t)))
-              time.sleep(3)
-              d = s.render(u); print("post rendered", len(d), "comment labels", len(re.findall(r'aria-label="Comment by', d)))
+          u = re.search(r'permalink_url":"([^"]+)"', t).group(1).replace("\\/", "/")
+          time.sleep(3)
+          st, t = s.http_get(u, s.NAVIGATE)
+          print("post", st, len(t), "login" if "Log into Facebook" in t else "open", "Comment nodes", t.count('"__typename":"Comment"'), "bodies", len(set(re.findall(r'"body":\{"text":"((?:[^"\\\\]|\\\\.)*)"', t))))
+          for k in ("comment_rendering_instance", "legacy_fbid", '"author":{"__typename":"User"', "end_cursor"): print(k, t.count(k))
+          time.sleep(3)
+          d = s.render(u); print("post rendered", len(d), "comment labels", len(set(re.findall(r'aria-label="Comment by[^"]*', d))), "login wall", "Log in" in d)
           P
           python3 /tmp/p.py
