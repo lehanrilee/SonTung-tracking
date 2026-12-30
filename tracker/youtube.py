@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import calendar
 import gzip
+import html
 import http.client
 import json
 import random
@@ -409,6 +410,17 @@ class YouTubeClient:
                 break
             page = {"pageToken": data["nextPageToken"]}
         return out
+
+    def search(self, words: str, after: int) -> List[Dict]:
+        """The 50 newest public videos YouTube finds for ``words`` published after ``after``: [{"id", "at", "text"}], the
+        text being the title and the start of the description (needs YOUTUBE_API_KEY; search has a daily limit of its
+        own, 100 requests)."""
+        data = self._data_api(DATA_API.rsplit("/", 1)[0] + "/search", part="snippet", type="video", order="date",
+                              maxResults=50, regionCode="VN", q=words,
+                              publishedAfter=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(after)))
+        return [{"id": i["id"]["videoId"], "at": utc_ts(i["snippet"]["publishedAt"]),
+                 "text": html.unescape("%s %s" % (i["snippet"].get("title") or "", i["snippet"].get("description") or ""))}
+                for i in data.get("items") or [] if dig(i, "id", "videoId") and dig(i, "snippet", "publishedAt")]
 
     def comments(self, vid: str, pages: int) -> List[Tuple[str, str]]:
         """[(who, text)] of a video's comments, the most relevant first, 100 a page, without the replies below them
