@@ -14,13 +14,14 @@ time) meanwhile. Only the update machine on GitHub reads it, never the owner's o
 """
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import re
 import time
 import unicodedata
 from collections import Counter
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote
 
 from . import social, words
@@ -170,6 +171,28 @@ def said(c: Dict) -> str:
         if name:
             text = text.replace("@" + name, " ")
     return re.sub(r"@[\w.]+", " ", text)
+
+
+def by_hand(rows: Dict) -> Tuple[Dict[str, Dict], List[str]]:
+    """config "tiktok.by_hand": what the owner read in their own TikTok app, for a video whose numbers TikTok shows to
+    signed-in people only: {id: {"views": "3.2M", "likes": "251.4K", "read": "2026-12-30 23:10"}} (Vietnam time).
+    → ({id: {"views": 3200000, …, "at": when}}, the ids that could not be read)."""
+    out, wrong = {}, []
+    for vid, r in rows.items():
+        try:
+            row = {"at": int(calendar.timegm(time.strptime(r["read"], "%Y-%m-%d %H:%M"))) - 7 * HOUR}
+            for k in ("views", "likes", "comments", "shares", "saves"):
+                if r.get(k) not in (None, ""):
+                    n, unit = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*([KMB]?)", str(r[k]).strip().upper()).groups()
+                    if not unit and not n.isdigit():
+                        raise ValueError(n)  # "3.200" could be 3,200 or 3.2
+                    row[k] = round(float(n.replace(",", ".")) * {"": 1, "K": 1e3, "M": 1e6, "B": 1e9}[unit])
+            if "views" not in row or not re.fullmatch(r"\d{15,21}", str(vid)):
+                raise ValueError(vid)
+            out[str(vid)] = row
+        except (KeyError, TypeError, ValueError, AttributeError):
+            wrong.append(str(vid))
+    return out, wrong
 
 
 def cover_url(it: Dict) -> Optional[str]:
@@ -593,6 +616,7 @@ def snapshot(db, artist: str, ts: int) -> Dict:
                 "gain_videos": gain("tt:tag:" + name, "videos"), "gain_views": gain("tt:tag:" + name, "views")}
 
     channel = d.get("channel") or {}
+    typed = (db.get_setting("tiktok", {}) or {}).get("by_hand") or {}
     # Both pages show the tag; the words behind it stay on the private one.
     tags = {i: {k: s[k] for k in ("is", "at") if k in s} for i, s in stances(db, ts).items()} if d else {}
     series = {k: db.points_many(["tt:v:" + v for v in channel], k) for k in ("views", "likes", "comments")}
@@ -611,6 +635,13 @@ def snapshot(db, artist: str, ts: int) -> Dict:
         said_there = (d.get("talk") or {}).get(r["id"]) or {}
         if said_there.get("at"):
             out["talk"] = {k: said_there[k] for k in ("at", "read", "total", "words")}
+        if r.get("views") is None:
+            # Never stored as a reading: gone by itself the day TikTok lets the app read this video.
+            if r["id"] in typed:
+                out.update({k: v for k, v in typed[r["id"]].items() if k != "at"}, checked=typed[r["id"]]["at"],
+                           rounded=True, by_hand=True)
+            if said_there.get("total") is not None:
+                out["comments"] = said_there["total"]  # its comments are public
         return out
 
     def sound(sid, r):

@@ -137,6 +137,9 @@ def apply(app, cfg: Dict) -> List[str]:
         words = lambda key, mark: [str(t).strip().lstrip(mark).lower() for t in (cfg["tiktok"] or {}).get(key) or []
                                    if str(t).strip()]
         tt = {"listen": words("listen", "#"), "accounts": words("accounts", "@")}
+        from . import tiktok
+        tt["by_hand"], wrong = tiktok.by_hand((cfg["tiktok"] or {}).get("by_hand") or {})
+        log.extend("TikTok: số nhập tay của video %s chưa đúng dạng, bỏ qua" % v for v in wrong)
         if tt != app.settings().get("tiktok"):
             db.set_setting("tiktok", tt)
             log.append("TikTok: hashtag cần nghe %s" % (" ".join("#" + t for t in tt["listen"]) or "tự động"))

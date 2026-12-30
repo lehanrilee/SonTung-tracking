@@ -75,7 +75,7 @@ Chỉ chủ repo thay đổi được, bằng cách sửa `config/tracking.json`
 | `pool` | thêm nghệ sĩ vào bảng Top Vpop |
 | `ml_peaks` | kỷ lục monthly listeners từ nguồn khác: `{"<link nghệ sĩ>": {"value": 2485000, "date": "2024-01-31", "source": "app.artist.tools", "url": "…"}}` |
 | `social` | tài khoản của nghệ sĩ cho tab Social: `facebook`, `instagram`, `tiktok`, `x`, `threads` (link trang hoặc tên tài khoản; để trống = không theo dõi) |
-| `tiktok` | `listen`: các hashtag sự kiện mà tab TikTok luôn tìm (VD `"yfesthanoi"`); `accounts`: các kênh hay đăng về Sơn Tùng mà app luôn theo dõi (VD `"showbeat_official"`). Hashtag và kênh khác app tự tìm thêm |
+| `tiktok` | `listen`: các hashtag sự kiện mà tab TikTok luôn tìm (VD `"yfesthanoi"`); `accounts`: các kênh hay đăng về Sơn Tùng mà app luôn theo dõi (VD `"showbeat_official"`). Hashtag và kênh khác app tự tìm thêm. `by_hand`: số xem bằng mắt trong app TikTok cho video phải đăng nhập mới xem được, theo giờ Việt Nam, VD `{"7652742614004845844": {"views": "3.2M", "likes": "251.4K", "read": "2026-12-30 23:10"}}`; web ghi rõ là số nhập tay và tự bỏ khi app đọc được số thật |
 | `goatcounter` | bộ đếm lượt truy cập [GoatCounter](https://www.goatcounter.com) (link `https://<mã>.goatcounter.com/count` hoặc chỉ `<mã>`): đếm lượt xem từng tab và số người xem của bản public, không dùng cookie; số liệu chỉ chủ tài khoản GoatCounter xem được. Không đếm bản riêng `rieng.html`. Muốn bỏ qua lượt xem của chính mình trên bản public: mở `…/SonTung-tracking/#toggle-goatcounter` một lần trên mỗi máy |
 
 ## Bản riêng của chủ web

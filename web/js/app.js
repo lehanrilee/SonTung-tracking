@@ -2623,14 +2623,14 @@ function ttCard(v, { who = false, rank = 0 } = {}) {
       ${v.stance ? `<span class="tt-why"><i class="tt-mood ${v.stance.is}">${v.stance.is}</i>${v.stance.at && VAULT.data ? `<small class="faint">bạn đã chỉnh</small>` : v.stance.why ? `<small class="faint">${esc(v.stance.why)}</small>` : ""}</span>` : ""}
       <span class="tt-stats">${Object.entries(TT_FIELDS).map(([k, label]) => `<span title="${label}">${ttIcon(k)}<span class="num">${ttNum(v, k)}</span></span>`).join("")}</span>
       ${gains.length ? `<small class="tt-gain">${gains.join(" · ")} <em>${v.span >= 86000 ? "trong 24 giờ" : `sau ${spanVi(v.span)}`}</em></small>` : ""}
-      <small class="faint">${fmtDT(v.checked)}</small></span></a>`;
+      <small class="faint">${v.by_hand ? "Số nhập tay, xem trong app TikTok lúc " : ""}${fmtDT(v.checked)}</small></span></a>`;
 }
 // A video TikTok only opens in Vietnam: in its place in the list, without numbers.
 function ttClosed(v) {
   return `<a class="tt-clip" href="${esc(ttUrl(v))}" target="_blank" rel="noopener noreferrer">
     ${ttPoster(v, `<span class="tt-closed"><b>${v.login ? "Phải đăng nhập TikTok mới xem được" : "Chỉ xem được tại Việt Nam"}</b>Bấm để mở trên TikTok ↗</span><i class="tt-pill l">${fmtDate(v.at)}</i>`)}
-    <span class="tt-body"><span class="tt-line">App chưa đọc được số</span>
-      <span class="tt-stats">${Object.entries(TT_FIELDS).map(([k, label]) => `<span title="${label}">${ttIcon(k)}<span class="faint">${NA}</span></span>`).join("")}</span></span></a>`;
+    <span class="tt-body"><span class="tt-line">${isNum(v.comments) ? "App mới đọc được số bình luận" : "App chưa đọc được số"}</span>
+      <span class="tt-stats">${Object.entries(TT_FIELDS).map(([k, label]) => `<span title="${label}">${ttIcon(k)}<span class="${isNum(v[k]) ? "num" : "faint"}">${ttNum(v, k)}</span></span>`).join("")}</span></span></a>`;
 }
 // What people say most under a video: three words below its card, all of them (bigger = said by more people) in a window.
 function ttSaid(v, card) {
@@ -2706,7 +2706,7 @@ function ttBest(rows) {
   }).join("")}</div>`;
 }
 function ttChannel(d, net) {
-  const all = d.channel, own = all.filter((v) => isNum(v.views)), closed = all.filter((v) => v.only_vn), login = all.filter((v) => v.login && !isNum(v.views)), vn = own.filter((v) => v.vn);
+  const all = d.channel, own = all.filter((v) => isNum(v.views)), closed = all.filter((v) => v.only_vn), login = all.filter((v) => v.login && !isNum(v.views)), vn = own.filter((v) => v.vn), hand = own.filter((v) => v.by_hand);
   const value = (v) => (ttSort === "gain" ? v.gain?.views ?? -1 : v[ttSort] ?? -1);
   const rows = [...own, ...closed, ...login].sort((a, b) => value(b) - value(a) || b.at - a.at);
   const left = rows.length - ttLimit;
@@ -2728,7 +2728,8 @@ function ttChannel(d, net) {
     "Video mới nhất cập nhật 30 phút/lần, cả kênh 3 giờ/lần. ER = (lượt thích + bình luận + chia sẻ) / lượt xem.",
     ...(vn.length ? [`${vn.length} video TikTok chỉ cho xem tại Việt Nam được đọc riêng, tối đa 2 lần/ngày: giờ đọc ghi ở từng video.`] : []),
     ...(closed.length ? [`${closed.length} video TikTok chỉ cho xem tại Việt Nam nên máy cập nhật (ở nước ngoài) không đọc được số, chưa tính vào tổng và "Video nổi bật nhất".`] : []),
-    ...(login.length ? [`${login.length} video TikTok gắn nhãn nội dung hạn chế, phải đăng nhập mới xem được nên app không đọc được số, chưa tính vào tổng.`] : [])])}</div>`;
+    ...(hand.length ? [`${hand.length} video phải đăng nhập TikTok mới xem được: lượt xem, lượt thích là số nhập tay từ ứng dụng TikTok (ghi rõ ngày giờ ở video), không tự tăng; số bình luận vẫn tự đọc.`] : []),
+    ...(login.length ? [`${login.length} video TikTok gắn nhãn nội dung hạn chế, phải đăng nhập mới xem được nên app không đọc được lượt xem, lượt thích, chưa tính vào tổng.`] : [])])}</div>`;
 }
 
 // What each recent post is about: the event, his songs named in it, and its other hashtags.

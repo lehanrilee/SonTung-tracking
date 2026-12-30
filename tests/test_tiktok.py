@@ -89,6 +89,24 @@ class TikTokTest(unittest.TestCase):
         self.assertEqual((own["1"]["gain"]["views"], own["1"]["span"]), (500, 7 * tt.HOUR))
         self.assertEqual(list(own), ["1"])  # video 2 is gone from the channel
 
+    def test_numbers_typed_in_for_a_signed_in_only_video(self):
+        vid = tt.LOGIN_ONLY[0]
+        rows, wrong = tt.by_hand({vid: {"views": "3,2M", "likes": "251.4K", "read": "2026-12-30 23:10"},
+                                  "7652742614004845845": {"views": "3.200", "read": "2026-12-30 23:10"}, "x": None})
+        self.assertEqual((rows, wrong), ({vid: {"at": 1798647000, "views": 3_200_000, "likes": 251_400}},
+                                         ["7652742614004845845", "x"]))
+        self.db.set_setting("tiktok", {"by_hand": rows})
+        row = lambda d: next(v for v in d["channel"] if v["id"] == vid)
+        self.run_once(self.ts)
+        self.run_once(self.ts + 1800)
+        v = row(self.run_once(self.ts + 3600))
+        self.assertEqual((v["views"], v["likes"], v["checked"], v["by_hand"], v["comments"]),
+                         (3_200_000, 251_400, 1798647000, True, 9))
+        self.assertFalse(self.db.points("tt:v:" + vid, "views"))  # not a reading
+        self.own.append(video(vid, self.ts - 90 * tt.DAY, views=5000))
+        v = row(self.run_once(self.ts + tt.DAY))
+        self.assertEqual((v["views"], v.get("by_hand")), (5000, None))  # a real reading takes its place
+
     def test_words_of_the_comments(self):
         d = self.run_once(self.ts)
         v = next(v for v in d["channel"] if v["id"] == "1")
