@@ -1,4 +1,4 @@
-"""TikTok clips about the artists of the Countdown tab: the ones posted in the last 48 hours, with their views, likes,
+"""TikTok clips about the artists compared at an event (countdown.py, tab "Sự kiện"): the ones posted in the last 48 hours, with their views, likes,
 comments and shares (owner's private page only).
 
 TikTok's search is closed to signed-out visitors, so these are the clips that can be found, never all of them. They are
@@ -13,8 +13,8 @@ TXT), the rest of the caption decides: ``unless`` or Korean writing points to th
 the artists around him) to ours. Vietnamese alone proves nothing, TXT has fans here too. Neither: the clip is left out
 and only counted ("unclear").
 
-Setting "countdown_clips": {"tags", "accounts", "clips", "rests", "at", "rule"}. Each update asks at most ASK requests, the most
-overdue first. A part of TikTok (hashtags "embed", creators' lists "feed", single pages "page") that refuses is left alone
+Setting "countdown_clips" (the first event) or "event_clips:<id>": {"tags", "accounts", "clips", "rests", "at", "rule"}. Each update asks at most ASK requests, the most
+overdue first. A part of TikTok (hashtags and creators "embed", single videos "page") that refuses is left alone
 for half an hour, then twice as long each time; the other parts go on.
 """
 from __future__ import annotations
@@ -32,8 +32,7 @@ WINDOW = 48 * HOUR
 RECENT = 45 * DAY            # an account that posted about the artist that recently is worth reading
 TAGS, ACCOUNTS, DETAILS = 4, 8, 8
 EVERY = {"tag": 3 * HOUR, "account": 2 * HOUR, "clip": HOUR}
-ASK, SECONDS = 36, 110       # requests and time at most per update
-PAGES = 4                    # an account's posts back to its last reading, ~15 a page
+ASK, SECONDS = 26, 90       # requests and time at most per update
 SHOWN = 5
 
 
@@ -163,9 +162,8 @@ class Round:
         # The artists take turns: their first hashtag, first account…, then their second ones.
         return [k for k, v in sorted(jobs.items(), key=lambda j: j[1]) if self.ts - v[0] >= EVERY[k[0]] - 120]
 
-    def tag(self, name: str) -> None:
-        videos = self.ask("embed", tiktok.fetch_embed, "/embed/tag/" + quote(name))["videos"]
-        self.tags.setdefault(name, {})["tried"] = self.ts
+    def listed(self, videos: List[Dict]) -> None:
+        """Clips in one of TikTok's embeds: caption and views only, the other counts come from the clip's own page."""
         for v in videos:
             vid, handle, text = str(v.get("id")), v.get("authorUniqueId") or "", v.get("desc") or ""
             at = social.tt_video_time(vid) or 0
@@ -176,19 +174,14 @@ class Round:
             if handle and handle.lower() not in self.own and self.ts - at <= WINDOW and vid not in self.clips:
                 self.clips[vid] = {"id": vid, "at": at, "text": text[:300], "handle": handle, "about": artists}
 
+    def tag(self, name: str) -> None:
+        self.listed(self.ask("embed", tiktok.fetch_embed, "/embed/tag/" + quote(name))["videos"])
+        self.tags.setdefault(name, {})["tried"] = self.ts
+
     def account(self, name: str) -> None:
-        a = self.accounts.setdefault(name, {})
-        if not a.get("sec"):
-            a["sec"] = self.ask("page", tiktok.fetch_sec_uid, name)
-        since, cursor = max(a.get("read", 0), self.ts - WINDOW), self.ts
-        for _ in range(PAGES if a["sec"] else 0):
-            items, more = self.ask("feed", social.tiktok_feed, a["sec"], cursor * 1000)
-            for it in items:
-                self.keep(it, name)
-            cursor = min([int(it["createTime"]) for it in items if it.get("createTime")] or [0])
-            if not more or cursor <= since:
-                break
-        a["read"] = a["tried"] = self.ts
+        """TikTok's official embed of a creator: their ten or so newest videos (and a few pinned ones)."""
+        self.listed(self.ask("embed", tiktok.fetch_embed, "/embed/@" + quote(name))["videos"])
+        self.accounts.setdefault(name, {})["tried"] = self.ts
 
     def clip(self, vid: str) -> None:
         c = self.clips[vid]
@@ -229,23 +222,24 @@ class Round:
         return " · ".join("%s nghỉ: %s" % (k, r.get("why")) for k, r in self.rests.items() if self.ts < r["until"])
 
 
-def refresh(db, ts: int) -> None:
-    cfg = db.get_setting("countdown_config", None)
-    if not cfg or not cfg.get("artists") or ts > cfg["until"]:
+def refresh(db, cfg: Dict, ts: int) -> None:
+    if not cfg.get("artists"):
         return
-    state = db.get_setting("countdown_clips", {}) or {}
+    state = db.get_setting(cfg["clips_key"], {}) or {}
     judge_again(cfg, state)
     r = Round(cfg, state, ts, (db.get_setting("tt_listen", {}) or {}).get("rests") or {})
     why = r.run()
     if r.answered:
         state["at"] = ts
-    db.set_setting("countdown_clips", state)
+    db.set_setting(cfg["clips_key"], state)
     print("countdown clips: %d lượt đọc · %s%s" % (r.asked, " · ".join("%s %d" % (
         a["tag"], sum(a["tag"] in c["about"] for c in r.clips.values())) for a in r.artists), " (%s)" % why if why else ""), flush=True)
 
 
-def view(db, tag: str, ts: int) -> Dict:
-    state = db.get_setting("countdown_clips", {}) or {}
+def view(db, cfg: Dict, tag: str, ts: int) -> Dict:
+    state = db.get_setting(cfg["clips_key"], {}) or {}
+    if ts > cfg["until"]:  # over: the page keeps the 48 hours of the last reading
+        ts = state.get("at") or ts
     rows = sorted((c for c in (state.get("clips") or {}).values() if tag in c["about"] and c.get("views") is not None
                    and ts - c["at"] <= WINDOW), key=lambda c: -c["views"])
     return {"at": state.get("at"), "count": len(rows),

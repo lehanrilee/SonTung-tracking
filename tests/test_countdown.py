@@ -15,6 +15,12 @@ CONFIG = {"until": "2027-01-02T12:00:00+07:00", "night": "2026-12-31T18:00:00+07
           "shows": [{"tag": "#A2027", "name": "A", "search": "a", "match": "heinekencountdown"},
                     {"tag": "b2027", "name": "B", "search": "b", "match": "hanoicountdown", "not": "heineken(hanoi)?countdown(2027)?(hanoi)?"}],
           "baseline": [{"at": "2026-12-30T23:00:00+07:00", "a2027": [100, 9000], "b2027": [50, 10]}]}
+
+
+def wrap(battle):
+    return {"events": [{"id": "countdown-2027", "name": "C", "date": "2026-12-31", "battle": battle}]}
+
+
 T0 = cd.moment("2026-12-30T23:00:00+07:00")
 HOUR = 3600
 
@@ -24,7 +30,7 @@ class CountdownTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.app = App(self.dir.name)
         self.db = self.app.db
-        config.apply(self.app, {"countdown": CONFIG})
+        config.apply(self.app, wrap(CONFIG))
         for p in (mock.patch.object(cd.time, "sleep"), mock.patch("builtins.print")):
             p.start()
             self.addCleanup(p.stop)
@@ -33,6 +39,18 @@ class CountdownTest(unittest.TestCase):
         self.app.db.conn.close()
         self.dir.cleanup()
 
+    def battle(self):
+        return cd.view(self.db)["events"][0]["battle"]
+
+    def test_events_with_and_without_rivals(self):
+        config.apply(self.app, {"events": [dict(wrap(CONFIG)["events"][0]), {"id": "le-hoi", "name": "Lễ hội", "date": "2027-02-01", "place": "Huế"},
+                                           {"id": "show-b", "name": "B", "date": "2027-01-01", "battle": CONFIG}]})
+        self.assertEqual([(e["id"], bool(e["battle"])) for e in cd.view(self.db)["events"]],
+                         [("le-hoi", False), ("show-b", True), ("countdown-2027", True)])
+        self.assertEqual([b["key"] for b in cd.battles(self.db, T0)], ["event:show-b", "countdown"])  # readings kept apart
+        config.apply(self.app, {"events": [{"id": "x"}]})  # a mistake in the config: the last good one stays
+        self.assertEqual(len(cd.view(self.db)["events"]), 3)
+
     def read(self, ts, **counts):
         def embed(path):
             n = counts[path.rsplit("/", 1)[1]]
@@ -40,12 +58,12 @@ class CountdownTest(unittest.TestCase):
                 raise n
             return {"info": {"videoCount": n[0], "viewCount": n[1]}, "videos": [], "found": True}
         with mock.patch.object(tiktok, "fetch_embed", side_effect=embed) as asked:
-            cd.refresh(self.db, ts)
+            [cd.refresh(self.db, b, ts) for b in cd.battles(self.db, ts)]
         return asked.call_count
 
     def test_growth_decides_not_totals(self):
         self.assertEqual(self.read(T0 + HOUR, a2027=(103, 99999), b2027=(60, 20)), 2)
-        d = cd.view(self.db)
+        d = self.battle()
         self.assertEqual([(s["name"], s["all"]["videos"], s["videos"]) for s in d["shows"]], [("B", 10, 60), ("A", 3, 103)])
         self.assertEqual(d["shows"][0]["points"], [[T0, 0], [T0 + HOUR, 10]])
         self.assertIsNone(d["shows"][0]["night"])
@@ -54,12 +72,12 @@ class CountdownTest(unittest.TestCase):
         night = cd.moment(CONFIG["night"])
         for ts, n in ((night - 300, 70), (night + HOUR, 90), (night + 2 * HOUR, 95)):
             self.read(ts, a2027=(100, 1), b2027=(n, 1))
-        b = cd.view(self.db)["shows"][0]
+        b = self.battle()["shows"][0]
         self.assertEqual((b["all"]["videos"], b["night"]["videos"], b["hour"]["videos"]), (45, 25, 5))
 
     def test_a_round_cut_short_is_dropped_and_rests(self):
         self.assertEqual(self.read(T0 + HOUR, a2027=(103, 1), b2027=social.Blocked("x")), 2)
-        self.assertEqual(len(cd.view(self.db)["shows"][0]["points"]), 1)
+        self.assertEqual(len(self.battle()["shows"][0]["points"]), 1)
         self.assertEqual(self.read(T0 + HOUR + 900, a2027=(103, 1), b2027=(1, 1)), 0)
         self.assertEqual(self.read(T0 + HOUR + 1800, a2027=(103, 1), b2027=(51, 1)), 2)
 
@@ -82,24 +100,24 @@ class CountdownTest(unittest.TestCase):
                 return [{"id": "1", "at": T0 + 9, "text": "Heineken Countdown Hà Nội 2027"},
                         {"id": "2", "at": T0 + 9, "text": "Đi Hà Nội Countdown nè"}, {"id": "3", "at": T0 + 9, "text": "Mèo"},
                         {"id": "4", "at": T0 - 9, "text": "hanoi countdown"}]
-        self.assertIsNone(cd.view(self.db)["shows"][0]["said"])
+        self.assertIsNone(self.battle()["shows"][0]["said"])
         for ts in (T0 + 60, T0 + 900, T0 + 60 + 1920):  # the second is too soon; the third finds the same videos
-            cd.search(self.db, YT(), ts)
+            cd.search(self.db, YT(), cd.battles(self.db, ts)[0], ts)
         self.assertEqual(YT.asked, 4)
-        self.assertEqual({s["name"]: s["said"] for s in cd.view(self.db)["shows"]}, {"A": 1, "B": 1})
+        self.assertEqual({s["name"]: s["said"] for s in self.battle()["shows"]}, {"A": 1, "B": 1})
 
     def test_artists_are_compared_from_their_own_start(self):
-        config.apply(self.app, {"countdown": dict(CONFIG, artists=[{"tag": "me", "name": "Me"}, {"tag": "you", "name": "You"}],
+        config.apply(self.app, wrap(dict(CONFIG, artists=[{"tag": "me", "name": "Me"}, {"tag": "you", "name": "You"}],
                                                   baseline=CONFIG["baseline"] + [
             {"at": "2026-12-30T23:20:00+07:00", "me": [900, 5]},
-            {"at": "2026-12-30T23:30:00+07:00", "me": [1000, 5], "you": [10, 1]}])})
+            {"at": "2026-12-30T23:30:00+07:00", "me": [1000, 5], "you": [10, 1]}])))
         n = dict(a2027=(103, 1), b2027=(60, 1), me=(1500, 9))
         self.assertEqual(self.read(T0 + HOUR, you=(910, 9), **n), 4)
-        d = cd.view(self.db)
+        d = self.battle()
         self.assertEqual((len(d["shows"]), d["from"], d["artists_from"]), (2, T0, T0 + 1800))
         self.assertEqual([(s["name"], s["all"]["videos"]) for s in d["artists"]], [("You", 900), ("Me", 500)])
         self.read(T0 + 2 * HOUR, you=social.SocialError("x"), **n)  # the shows were read: they stay, the artists wait
-        d = cd.view(self.db)
+        d = self.battle()
         self.assertEqual((len(d["shows"][0]["points"]), len(d["artists"][0]["points"])), (3, 2))
 
     def test_youtube_search_answer(self):
@@ -117,11 +135,11 @@ class CountdownTest(unittest.TestCase):
             for f in files:
                 with open(os.path.join(root, f), encoding="utf-8") as x:
                     self.assertNotIn("a2027", x.read())
-        self.assertEqual(len(publish.private_bundle(self.app, T0)["countdown"]["shows"]), 2)
+        self.assertEqual(len(publish.private_bundle(self.app, T0)["events"]["events"][0]["battle"]["shows"]), 2)
 
     def test_the_real_config(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "tracking.json"), encoding="utf-8") as f:
-            c = cd.settle(json.load(f)["countdown"])
+            c = cd.events(json.load(f)["events"])[-1]["battle"]
         self.assertTrue(all(c["baseline"][s["tag"]] for s in cd.tracked(c)))
         self.assertEqual(len({c["baseline"][t][-1][0] for t in [a["tag"] for a in c["artists"]]}), 1)
         self.assertEqual([(a["tag"], len(a["seeds"])) for a in c["artists"]],

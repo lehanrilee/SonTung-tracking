@@ -1253,7 +1253,8 @@ button.tt-say:hover { border-color: var(--red); }
   .wk-pages { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Countdown shows (private view) */
+/* Events (private view) */
+.nr-body > .nr-range { margin-bottom: 18px; }
 .cdn-top { display: flex; align-items: center; gap: 10px; }
 .cdn-top .card-title { margin: 0; }
 .cdn-big { margin-top: 12px; font-size: 44px; font-weight: 800; line-height: 1.1; }

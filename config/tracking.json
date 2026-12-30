@@ -48,34 +48,39 @@
       "7652742614004845844": {"views": "2.4M", "likes": "145K", "comments": "1980", "saves": "3154", "shares": "10.1K", "text": "#duet", "read": "2026-12-30 23:04"}
     }
   },
-  "countdown": {
-    "until": "2027-01-02T12:00:00+07:00",
-    "night": "2026-12-31T18:00:00+07:00",
-    "shows": [
-      {"tag": "heinekencountdown2027", "name": "Heineken Countdown 2027", "place": "Trường đua F1 Mỹ Đình, Hà Nội", "time": "18:00 – 0:15", "who": "Sơn Tùng M-TP, Dimitri Vegas, Chi Pu, Dương Domic, Da LAB, GREY D…", "also": "gồm cả show Heineken ở Nha Trang",
-       "search": "\"heineken countdown\"|\"countdown mỹ đình\"", "match": "heinekencountdown|countdown(2027)?(tai|o)?mydinh"},
-      {"tag": "tigerremix2027", "name": "Tiger Remix 2027", "place": "Phố đi bộ Nguyễn Huệ, TP.HCM", "time": "chưa công bố giờ", "who": "SOOBIN, Tóc Tiên, Trúc Nhân, Hoàng Thùy Linh, Quang Hùng MasterD…", "also": "gồm cả các đêm Tiger Remix ở tỉnh khác",
-       "search": "\"tiger remix\"|\"countdown nguyễn huệ\"", "match": "tigerremix|countdown(2027)?(tai|o)?(phodibo)?nguyenhue"},
-      {"tag": "hanoicountdown2027", "name": "Hanoi Countdown 2027", "place": "Phố đi bộ Hồ Gươm, Hà Nội", "time": "20:00 – 0:10", "who": "Quang Hùng MasterD, Bảo Anh, Nguyễn Trần Trung Quân, UPRIZE…",
-       "search": "\"hanoi countdown\"|\"hà nội countdown\"|\"countdown hồ gươm\"|\"countdown hoàn kiếm\"", "match": "hanoicountdown|countdown(2027)?(tai|o)?(phodibo)?(hoguom|(ho)?hoankiem)", "not": "heineken(hanoi)?countdown(2027)?(tai)?(hanoi)?|hanoicountdown(2027)?heineken"}
-    ],
-    "artists": [
-      {"tag": "sontungmtp", "name": "Sơn Tùng M-TP", "show": "Heineken Countdown", "search": "\"sơn tùng\"",
-       "name_match": "sontung", "own": "capyboiii_7", "seeds": ["sontungmtp", "sontung", "sontungmtpsky", "sontungmtp2026", "heinekencountdown2027"]},
-      {"tag": "soobinhoangson", "name": "SOOBIN", "show": "Tiger Remix", "search": "soobin -txt -yeonjun -beomgyu -taehyun",
-       "name_match": "soobin", "unless": "txt|#moa#|yeonjun|beomgyu|taehyun|hueningkai|huening|choisoobin|tomorrowxtogether|tubatu|moafandom",
-       "needs": "hoangson|tigerremix|nguyenhue|spacespeakers|anhtraivuotngan|atvncg|allrounder|vpop|nhacviet|#kingdom#|#sibun#|xindunglangim|phiasaumotcogai|muchavonhan|binz|rhymastic|touliver|slimv|hoangthuylinh|toctien|trucnhan|quanghungmasterd|sontung|buicongnam|osad|2pillz",
-       "own": "", "seeds": ["soobinhoangson", "spacespeakers", "soobin_hoangson", "soobinhoàngsơn", "tigerremix2027"]},
-      {"tag": "quanghungmasterd", "name": "Quang Hùng MasterD", "show": "Hanoi Countdown và Tiger Remix", "search": "\"quang hùng masterd\"",
-       "name_match": "quanghungmasterd|hungmasterd|qhmasterd", "own": "qh.masterd", "seeds": ["quanghungmasterd", "masterd", "quanghung", "quanghungmasterdmuzik", "hanoicountdown2027"]}
-    ],
-    "news": ["showbeat_official", "theanh28entertainment", "bimatshow.biz", "amthanhshowbiz", "tiin.vn", "kenh14official", "theanh28musicc", "vbizstories", "congg_showbiz", "showbiznuplum", "khetshowbiz", "mznews_official"],
-    "baseline": [
-      {"at": "2026-12-30T23:12:50+07:00", "heinekencountdown2027": [288, 41902941], "tigerremix2027": [280, 525524], "hanoicountdown2027": [191, 1787822]},
-      {"at": "2026-12-30T23:28:33+07:00", "heinekencountdown2027": [293, 41965326], "tigerremix2027": [280, 525939], "hanoicountdown2027": [194, 1794720], "sontungmtp": [1091347, 28691626892]},
-      {"at": "2026-12-30T23:33:30+07:00", "sontungmtp": [1091353, 28691888963], "soobinhoangson": [90586, 2257820413], "quanghungmasterd": [1777064, 19518397983]}
-    ]
-  },
+  "events": [
+    {
+      "id": "countdown-2027", "name": "Countdown 2027", "date": "2026-12-31", "place": "Heineken Countdown, trường đua F1 Mỹ Đình, Hà Nội", "photo": "photo-stadium.jpg",
+      "battle": {
+        "until": "2027-01-02T12:00:00+07:00",
+        "night": "2026-12-31T18:00:00+07:00",
+        "shows": [
+          {"tag": "heinekencountdown2027", "name": "Heineken Countdown 2027", "place": "Trường đua F1 Mỹ Đình, Hà Nội", "time": "18:00 – 0:15", "who": "Sơn Tùng M-TP, Dimitri Vegas, Chi Pu, Dương Domic, Da LAB, GREY D…", "also": "gồm cả show Heineken ở Nha Trang",
+           "search": "\"heineken countdown\"|\"countdown mỹ đình\"", "match": "heinekencountdown|countdown(2027)?(tai|o)?mydinh"},
+          {"tag": "tigerremix2027", "name": "Tiger Remix 2027", "place": "Phố đi bộ Nguyễn Huệ, TP.HCM", "time": "chưa công bố giờ", "who": "SOOBIN, Tóc Tiên, Trúc Nhân, Hoàng Thùy Linh, Quang Hùng MasterD…", "also": "gồm cả các đêm Tiger Remix ở tỉnh khác",
+           "search": "\"tiger remix\"|\"countdown nguyễn huệ\"", "match": "tigerremix|countdown(2027)?(tai|o)?(phodibo)?nguyenhue"},
+          {"tag": "hanoicountdown2027", "name": "Hanoi Countdown 2027", "place": "Phố đi bộ Hồ Gươm, Hà Nội", "time": "20:00 – 0:10", "who": "Quang Hùng MasterD, Bảo Anh, Nguyễn Trần Trung Quân, UPRIZE…",
+           "search": "\"hanoi countdown\"|\"hà nội countdown\"|\"countdown hồ gươm\"|\"countdown hoàn kiếm\"", "match": "hanoicountdown|countdown(2027)?(tai|o)?(phodibo)?(hoguom|(ho)?hoankiem)", "not": "heineken(hanoi)?countdown(2027)?(tai)?(hanoi)?|hanoicountdown(2027)?heineken"}
+        ],
+        "artists": [
+          {"tag": "sontungmtp", "name": "Sơn Tùng M-TP", "show": "Heineken Countdown", "search": "\"sơn tùng\"",
+           "name_match": "sontung", "own": "capyboiii_7", "seeds": ["sontungmtp", "sontung", "sontungmtpsky", "sontungmtp2026", "heinekencountdown2027"]},
+          {"tag": "soobinhoangson", "name": "SOOBIN", "show": "Tiger Remix", "search": "soobin -txt -yeonjun -beomgyu -taehyun",
+           "name_match": "soobin", "unless": "txt|#moa#|yeonjun|beomgyu|taehyun|hueningkai|huening|choisoobin|tomorrowxtogether|tubatu|moafandom",
+           "needs": "hoangson|tigerremix|nguyenhue|spacespeakers|anhtraivuotngan|atvncg|allrounder|vpop|nhacviet|#kingdom#|#sibun#|xindunglangim|phiasaumotcogai|muchavonhan|binz|rhymastic|touliver|slimv|hoangthuylinh|toctien|trucnhan|quanghungmasterd|sontung|buicongnam|osad|2pillz",
+           "own": "", "seeds": ["soobinhoangson", "spacespeakers", "soobin_hoangson", "soobinhoàngsơn", "tigerremix2027"]},
+          {"tag": "quanghungmasterd", "name": "Quang Hùng MasterD", "show": "Hanoi Countdown và Tiger Remix", "search": "\"quang hùng masterd\"",
+           "name_match": "quanghungmasterd|hungmasterd|qhmasterd", "own": "qh.masterd", "seeds": ["quanghungmasterd", "masterd", "quanghung", "quanghungmasterdmuzik", "hanoicountdown2027"]}
+        ],
+        "news": ["showbeat_official", "theanh28entertainment", "bimatshow.biz", "amthanhshowbiz", "tiin.vn", "kenh14official", "theanh28musicc", "vbizstories", "congg_showbiz", "showbiznuplum", "khetshowbiz", "mznews_official"],
+        "baseline": [
+          {"at": "2026-12-30T23:12:50+07:00", "heinekencountdown2027": [288, 41902941], "tigerremix2027": [280, 525524], "hanoicountdown2027": [191, 1787822]},
+          {"at": "2026-12-30T23:28:33+07:00", "heinekencountdown2027": [293, 41965326], "tigerremix2027": [280, 525939], "hanoicountdown2027": [194, 1794720], "sontungmtp": [1091347, 28691626892]},
+          {"at": "2026-12-30T23:33:30+07:00", "sontungmtp": [1091353, 28691888963], "soobinhoangson": [90586, 2257820413], "quanghungmasterd": [1777064, 19518397983]}
+        ]
+      }
+    }
+  ],
   "songs": [],
   "unpin_songs": [],
   "rivals": [],

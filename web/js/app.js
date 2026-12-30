@@ -157,7 +157,7 @@ async function staticApi(path, opts) {
     if (p === "/api/alerts") return copy(v.alerts);
     if (p === "/api/weekly") return copy(v.weekly || { reports: [] });
     if (p === "/api/wrapped") return copy(v.wrapped || { reports: [] });
-    if (p === "/api/countdown") return copy(v.countdown || { shows: [] });
+    if (p === "/api/events") return copy(v.events || { events: [] });
   }
   for (const [re, file] of STATIC_FILES) {
     const m = p.match(re);
@@ -277,13 +277,13 @@ const S = {
   songs: { sort: "playcount", q: "", sel: new Set() },
   yt: { sort: "views", q: "", sel: new Set() },
   cal: { days: 90, site: "all" },
-  week: "", wrapped: "",
+  week: "", wrapped: "", event: null,
   zonesOpen: new Set(),
   recap: null, recapSel: new Set(), // New Songs recaps: the box that is open, the songs ticked to compare
   bioOpen: false,
 };
 const ROUTES = {
-  "": "dashboard", "lich-moc": "milestones", "ban-tin": "weekly", "wrapped": "wrapped", "countdown": "countdown", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "tiktok": "tiktok", "new-songs": "newsong", "tong-ket": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
+  "": "dashboard", "lich-moc": "milestones", "ban-tin": "weekly", "wrapped": "wrapped", "su-kien": "events", "countdown": "events", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "tiktok": "tiktok", "new-songs": "newsong", "tong-ket": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
   "ky-luc": "records", "viberate": "viberate", "thong-bao": "alerts", "cai-dat": "settings",
 };
 
@@ -4854,8 +4854,9 @@ async function afterWrapped() {
   wrPictures(wrPicked(reports)).catch((e) => { console.error(e); toast({ title: "Chưa vẽ được hình", body: "Kiểm tra mạng rồi mở lại tab này.", level: "warning" }); });
 }
 
-/* ------------------------------------------------ Countdown shows (private view) */
-// New Year's Eve shows by one TikTok hashtag each (tracker/countdown.py), ranked by new videos since the first reading.
+/* ------------------------------------------------ Sơn Tùng's events (private view) */
+// One box per event (tracker/countdown.py), folded like the songs on New Songs; #/su-kien/<id> opens one. An event with a
+// "battle" compares the shows of that night by one TikTok hashtag each, ranked by new videos since the first reading.
 const cdNum = (g, k) => (g ? `<b class="num">${signed(g[k])}</b>` : `<span class="faint">${NA}</span>`);
 // The clips about each artist found in the last 48 hours (tracker/clips.py): totals, then the most viewed ones.
 function cdClips(d) {
@@ -4869,14 +4870,28 @@ function cdClips(d) {
       <small class="num">${fmt(c.likes)} thích · ${fmt(c.comments)} bình luận · ${fmt(c.shares)} chia sẻ</small><small>@${esc(c.handle)} · ${fmtDT(c.at)}</small><p>${esc(c.text)}</p></li>`).join("")}</ol>` : `<div class="empty">Chưa tìm thấy clip nào.</div>`}</div>`).join("")}</div>
     <p class="faint wk-made">Tìm lúc ${fmtDT(Math.max(...rows.map((s) => s.clips.at)))}. Đây là những clip app tìm được, không phải tất cả clip trên&nbsp;TikTok.</p></div>`;
 }
-async function pageCountdown() {
-  const d = await api("/api/countdown");
-  const head = (line) => pageHead("Countdown", "2027.", line, "photo-stadium.jpg", "Sơn Tùng M-TP", "r");
-  if (!d.shows.length) return `<section class="page cdn">${head("Show nào được nhắc nhiều hơn trên&nbsp;TikTok.")}<div class="card"><div class="empty">Chưa có số.</div></div></section>`;
+async function pageEvents() {
+  const { events } = await api("/api/events");
+  const asked = location.hash.replace(/^#\/?/, "").split(/[?/]/)[1];
+  if (S.event === null) S.event = (events.find((e) => e.id === asked) || events[0] || {}).id || "";
+  return `<section class="page cdn nr">
+    ${pageHead("Sự", "kiện.", "Show và event có Sơn&nbsp;Tùng&nbsp;M-TP,<br>kèm so sánh với đối thủ khi&nbsp;cần.", "photo-stadium.jpg", "Sơn Tùng M-TP", "r")}
+    ${events.length ? events.map((e) => {
+      const on = e.id === S.event, id = `ev-${e.id}`;
+      return `<div class="nr-item${on ? " open" : ""}" data-event="${esc(e.id)}"><div class="nr-bar"><h3><button type="button" class="nr-open" aria-expanded="${on}" aria-controls="${esc(id)}">
+        ${e.photo ? `<img src="assets/${esc(e.photo)}" alt="" loading="lazy">` : ""}
+        <span class="nr-what"><span class="nr-name">${esc(e.name)}</span><span class="nr-date"><span class="nb">${isoFull(e.date)}</span>${e.place ? ` · ${esc(e.place)}` : ""}</span></span>
+        <svg class="nr-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></h3></div>
+        <div class="nr-body" id="${esc(id)}"${on ? "" : " hidden"}>${on ? eventBody(e) : ""}</div></div>`;
+    }).join("") : `<div class="card"><div class="empty">Chưa có sự kiện nào.</div></div>`}
+  </section>`;
+}
+function eventBody(e) {
+  const d = e.battle, note = e.note ? `<p>${esc(e.note)}</p>` : "";
+  if (!d) return note || `<p class="muted">Sự kiện này không so sánh với đối&nbsp;thủ.</p>`;
   const sum = d.shows.reduce((n, s) => n + Math.max(0, s.all?.videos || 0), 0), at = Math.min(...d.shows.map((s) => s.at));
   const night = d.shows.some((s) => s.night), rank = (s) => 1 + d.shows.filter((x) => (x.all?.videos ?? 0) > (s.all?.videos ?? 0)).length;
-  return `<section class="page cdn">
-    ${head(`Show nào có nhiều video TikTok mới hơn,<br>tính từ ${fmtDT(d.from)}.`)}
+  return `${note}<p class="muted nr-range">Show nào có nhiều video TikTok mới hơn, tính từ&nbsp;<b>${fmtDT(d.from)}</b></p>
     <div class="grid g3">${d.shows.map((s) => `<div class="card cdn-show">
       <div class="cdn-top"><span class="rank ${sum && rank(s) === 1 ? "top" : ""}">${sum ? rank(s) : "–"}</span><h3 class="card-title">${esc(s.name)}</h3></div>
       <div class="cdn-big num">${signed(s.all?.videos ?? 0)}</div><small>video mới${sum ? `, chiếm ${Math.round(Math.max(0, s.all?.videos || 0) / sum * 100)}% của cả ${d.shows.length} show` : ""}</small>
@@ -4910,13 +4925,18 @@ async function pageCountdown() {
       `Đọc lại khoảng 15 phút một lần, tới ${fmtDT(d.until)}. TikTok có thể cập nhật số trễ, và số giảm khi video bị&nbsp;xoá.`,
     ])}
     ${src([["TikTok", TT_ROOT]])}
-    <p class="faint wk-made">Số đọc lúc ${fmtDT(at)}</p>
-  </section>`;
+    <p class="faint wk-made">Số đọc lúc ${fmtDT(at)}</p>`;
 }
-async function afterCountdown() {
+async function afterEvents() {
+  $$(".nr-open").forEach((b) => (b.onclick = () => {
+    const id = b.closest(".nr-item").dataset.event;
+    S.event = S.event === id ? "" : id;
+    history.replaceState(null, "", S.event ? `#/su-kien/${id}` : "#/su-kien");
+    render(true);
+  }));
   const canvas = $("#cdChart");
   if (!canvas) return;
-  const { shows, artists } = await api("/api/countdown");
+  const { shows, artists } = (await api("/api/events")).events.find((e) => e.id === S.event).battle;
   const color = { heinekencountdown2027: "#34d399", tigerremix2027: "#ffb020", hanoicountdown2027: "#3ec7ff" };
   lineChart(canvas, shows.map((s, i) => ({ name: s.name, points: s.points, color: color[s.tag] || SONG_COLORS[i % SONG_COLORS.length] })));
   const own = { sontungmtp: "#e50914", soobinhoangson: "#ffb020", quanghungmasterd: "#3ec7ff" };
@@ -4925,7 +4945,7 @@ async function afterCountdown() {
 
 /* ======================================================= chrome & render */
 const PAGES = {
-  dashboard: [pageDashboard, afterDashboard], milestones: [pageMilestones, afterMilestones], weekly: [pageWeekly, afterWeekly], wrapped: [pageWrapped, afterWrapped], countdown: [pageCountdown, afterCountdown], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
+  dashboard: [pageDashboard, afterDashboard], milestones: [pageMilestones, afterMilestones], weekly: [pageWeekly, afterWeekly], wrapped: [pageWrapped, afterWrapped], events: [pageEvents, afterEvents], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
   tiktok: [pageTikTok, afterTikTok], youtube: [pageYoutube, afterYoutube], newsong: [pageNewSong, afterNewSong], social: [pageSocial, afterSocial],
   rivals: [pageRivals, afterRivals], top: [pageTop, afterTop], records: [pageRecords, afterRecords],
   viberate: [pageViberate, afterViberate], alerts: [pageAlerts, afterAlerts], settings: [pageSettings, afterSettings],
@@ -4981,7 +5001,7 @@ function route() {
   const key = location.hash.replace(/^#\/?/, "").split("?")[0];
   const [tab, song] = key.split("/");
   let page = ROUTES[tab] || "dashboard";
-  if (STATIC && (page === "settings" || (NEUTRAL && ["rivals", "weekly", "wrapped", "countdown"].includes(page)))) {
+  if (STATIC && (page === "settings" || (NEUTRAL && ["rivals", "weekly", "wrapped", "events"].includes(page)))) {
     page = "dashboard";
     history.replaceState(null, "", "#/");
   }
@@ -5262,7 +5282,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeading
   if (LEAVING) return;
   if (STATIC) {
     $$('#tabs a[data-page="settings"]').forEach((a) => a.remove());
-    if (NEUTRAL) $$('#tabs a:is([data-page="rivals"], [data-page="weekly"], [data-page="wrapped"], [data-page="countdown"])').forEach((a) => a.remove());
+    if (NEUTRAL) $$('#tabs a:is([data-page="rivals"], [data-page="weekly"], [data-page="wrapped"], [data-page="events"])').forEach((a) => a.remove());
     if (PRIVATE_PAGE || localStorage.getItem("st_vault_key")) {
       // Only on the owner's devices: says which version this is and switches to the other one.
       const chip = Object.assign(document.createElement("a"), PRIVATE_PAGE

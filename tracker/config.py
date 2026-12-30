@@ -147,12 +147,12 @@ def apply(app, cfg: Dict) -> List[str]:
 
     from . import countdown
     try:
-        shows = countdown.settle(cfg["countdown"]) if cfg.get("countdown") else None
-        if shows != db.get_setting("countdown_config", None):
-            db.set_setting("countdown_config", shows)
-            log.append("countdown: %s" % (", ".join(s["name"] for s in shows["shows"]) if shows else "tắt"))
+        rows = countdown.events(cfg.get("events") or [])
+        if rows != db.get_setting("events_config", []):
+            db.set_setting("events_config", rows)
+            log.append("sự kiện: %s" % (", ".join(e["name"] for e in rows) or "không có"))
     except (KeyError, TypeError, ValueError, AttributeError) as e:
-        log.append("lỗi countdown: %r" % e)
+        log.append("lỗi sự kiện: %r" % e)
 
     # Additions run once per entry (they cost Spotify requests); failures are retried next run.
     applied = dict(db.get_setting("config_applied", {}) or {})
