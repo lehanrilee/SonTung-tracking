@@ -1,0 +1,35 @@
+name: Probe public Facebook posts (temporary)
+on:
+  push:
+    branches: [claude/project-thread-t9duju]
+    paths: [".github/workflows/probe-comments.yml"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          cat > /tmp/p.py <<'P'
+          import re, sys, time, html
+          sys.path.insert(0, ".")
+          from tracker import social as s
+          st, t = s.http_get(s.FB_PAGE % "MTP.Fan", s.NAVIGATE)
+          print("page", st, len(t), "login" if "Log into Facebook" in t else "open")
+          pats = (r'pfbid\w{10,}', r'"post_id":"\d+"', r'permalink_url":"[^"]+"', r'"i18n_comment_count":"[^"]+"', r'"total_count":\d+')
+          for p in pats: print(p, list(dict.fromkeys(re.findall(p, t)))[:6])
+          d = s.render(s.FB_PLUGIN % "https%3A%2F%2Fwww.facebook.com%2FMTP.Fan", size="600,3000")
+          links = [html.unescape(u) for u in dict.fromkeys(re.findall(r'href="([^"]+)"', d)) if re.search(r"posts|reel|video|permalink|story|photo", u)]
+          print("plugin", len(d), len(links)); [print("  ", u[:160]) for u in links[:14]]
+          post = next((u for u in links if re.search(r"/posts/|permalink|story_fbid|/reel/|/videos/", u)), None)
+          if post:
+              time.sleep(3)
+              u = post if post.startswith("http") else "https://www.facebook.com" + post
+              st, t = s.http_get(u, s.NAVIGATE)
+              print("post", st, len(t), "login" if "Log into Facebook" in t else "open", "Comment nodes", t.count('"__typename":"Comment"'), "bodies", len(re.findall(r'"body":\{"text":"', t)))
+              time.sleep(3)
+              d = s.render(u); print("post rendered", len(d), "comment labels", len(re.findall(r'aria-label="Comment by', d)))
+          P
+          python3 /tmp/p.py
