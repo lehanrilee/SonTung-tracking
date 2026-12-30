@@ -245,6 +245,12 @@ class Engine:
             except Exception:
                 traceback.print_exc()  # Keep the last sample if TikTok changes its markup.
             try:
+                from . import clips
+                if os.environ.get("GITHUB_ACTIONS"):  # after the TikTok tab, which goes first if TikTok refuses
+                    clips.refresh(self.db, now())
+            except Exception:
+                traceback.print_exc()
+            try:
                 from . import talk
                 if os.environ.get("GITHUB_ACTIONS"):  # never from the owner's own computer (their home IP)
                     talk.run(self.db, self.yt, now())

@@ -58,10 +58,15 @@ class CountdownTest(unittest.TestCase):
         self.assertEqual((b["all"]["videos"], b["night"]["videos"], b["hour"]["videos"]), (45, 25, 5))
 
     def test_a_round_cut_short_is_dropped_and_rests(self):
-        self.assertEqual(self.read(T0 + HOUR, a2027=(103, 1), b2027=social.SocialError("x")), 2)
+        self.assertEqual(self.read(T0 + HOUR, a2027=(103, 1), b2027=social.Blocked("x")), 2)
         self.assertEqual(len(cd.view(self.db)["shows"][0]["points"]), 1)
         self.assertEqual(self.read(T0 + HOUR + 900, a2027=(103, 1), b2027=(1, 1)), 0)
         self.assertEqual(self.read(T0 + HOUR + 1800, a2027=(103, 1), b2027=(51, 1)), 2)
+
+    def test_one_failure_is_only_a_missed_reading(self):
+        self.read(T0 + HOUR, a2027=(103, 1), b2027=social.SocialError("x"))
+        self.assertEqual(self.read(T0 + HOUR + 900, a2027=(103, 1), b2027=(None, None)), 3)  # no numbers: asked once more
+        self.assertEqual(self.read(T0 + HOUR + 1800, a2027=(103, 1), b2027=(60, 1)), 0)  # failed twice in a row: rests
 
     def test_not_too_often_nor_after_the_end(self):
         self.read(T0 + HOUR, a2027=(103, 1), b2027=(60, 1))

@@ -26,7 +26,8 @@ from datetime import datetime
 from typing import Dict, List, Optional
 from urllib.parse import quote
 
-from . import social, tiktok
+from . import clips, social, tiktok
+from .util import now
 from .youtube import YouTubeError
 
 HOUR = 3600
@@ -43,10 +44,13 @@ def settle(cfg: Dict) -> Dict:
     shows = [dict(s, tag=s["tag"].lstrip("#").lower()) for s in cfg["shows"]]
     artists = [dict(s, tag=s["tag"].lstrip("#").lower()) for s in cfg.get("artists") or []]
     for s in shows + artists:
-        re.compile(s.get("match", "")), re.compile(s.get("not", ""))
+        for k in ("match", "not", "name_match", "unless"):
+            re.compile(s.get(k, ""))
+        if s.get("name_match") and not s.get("seeds"):
+            raise ValueError("%s: thiếu seeds" % s["tag"])
     base = {t: [[moment(b["at"]), *map(int, b[t])] for b in cfg.get("baseline") or [] if t in b]
             for t in hashtags(shows) + hashtags(artists)}
-    return {"until": moment(cfg["until"]), "night": moment(cfg["night"]), "shows": shows, "artists": artists, "baseline": base}
+    return {"until": moment(cfg["until"]), "night": moment(cfg["night"]), "shows": shows, "artists": artists, "news": cfg.get("news") or [], "baseline": base}
 
 
 def hashtags(rows: List[Dict]) -> List[str]:
@@ -87,15 +91,22 @@ def refresh(db, ts: int) -> None:
             for tag in hashtags(group):
                 if found or rows:
                     time.sleep(tiktok.PAUSE)
-                info = tiktok.fetch_embed("/embed/tag/" + quote(tag))["info"]
-                videos, views = social._int(info.get("videoCount")), social._int(info.get("viewCount"))
+                for again in (False, True):  # now and then an answer comes without its numbers
+                    if again:
+                        time.sleep(tiktok.PAUSE)
+                    info = tiktok.fetch_embed("/embed/tag/" + quote(tag))["info"]
+                    videos, views = social._int(info.get("videoCount")), social._int(info.get("viewCount"))
+                    if videos is not None and views is not None:
+                        break
                 if videos is None or views is None:
                     raise tiktok.Refused("#%s không có số" % tag)
                 rows[tag] = [ts, videos, views]
             found.update(rows)
     except social.SocialError as e:
         n = (state.get("rest") or {}).get("n", 0)
-        state["rest"] = {"n": n + 1, "until": ts + min(HOUR // 2 * 2 ** n, 4 * HOUR)}
+        # The first failure is only a missed reading; told "too many requests" or refused again, it rests.
+        wait = 0 if n == 0 and not isinstance(e, social.Blocked) else min(HOUR // 2 * 2 ** n, 4 * HOUR)
+        state["rest"] = {"n": n + 1, "until": ts + wait}
         print("countdown: chưa đọc được (%s)" % e, flush=True)
     else:
         state.pop("rest", None)
@@ -156,7 +167,7 @@ def view(db) -> Dict:
     def row(s, rows):
         at, videos, views = rows[-1]
         said = (yt.get("found") or {}).get(s["tag"])
-        return dict({k: v for k, v in s.items() if k not in ("search", "match", "not")}, at=at, videos=videos, views=views,
+        return dict({k: v for k, v in s.items() if k not in ("search", "match", "not", "name_match", "unless", "own", "seeds")}, at=at, videos=videos, views=views,
                     all=since(rows, rows[0][0]), night=since(rows, cfg["night"]), hour=since(rows, at - HOUR),
                     points=[[r[0], r[1] - rows[0][1]] for r in rows], said=None if said is None else len(said))
     shows = [row(s, [r for r in every[s["tag"]] if r[0] >= start]) for s in cfg["shows"]]
@@ -166,7 +177,7 @@ def view(db) -> Dict:
     if first:
         series = {t: [r for r in rows if r[0] >= first] for t, rows in series.items()}
         for s in own:
-            artists.append(row(s, series[s["tag"]]))
+            artists.append(dict(row(s, series[s["tag"]]), clips=clips.view(db, s["tag"], now()) if s.get("name_match") else None))
             if s.get("beside"):
                 artists[-1]["shared"] = since(series[s["beside"]], first)
         artists.sort(key=lambda s: -(s["all"] or {}).get("videos", 0))

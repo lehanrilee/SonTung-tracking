@@ -4857,6 +4857,18 @@ async function afterWrapped() {
 /* ------------------------------------------------ Countdown shows (private view) */
 // New Year's Eve shows by one TikTok hashtag each (tracker/countdown.py), ranked by new videos since the first reading.
 const cdNum = (g, k) => (g ? `<b class="num">${signed(g[k])}</b>` : `<span class="faint">${NA}</span>`);
+// The clips about each artist found in the last 48 hours (tracker/clips.py): totals, then the most viewed ones.
+function cdClips(d) {
+  const rows = d.artists.filter((s) => s.clips?.at);
+  if (!rows.length) return "";
+  const n = (v) => `<td class="r num">${fmt(v)}</td>`;
+  return `<div class="section"><h2 class="h3">Clip TikTok nhiều thảo luận trong 48 giờ qua</h2>
+    <div class="table-wrap"><table class="cdn-table"><thead><tr><th>Nghệ sĩ</th><th class="r">Lượt xem</th><th class="r">Thích</th><th class="r">Bình luận</th><th class="r">Chia sẻ</th><th class="r">Số clip tìm thấy</th></tr></thead>
+      <tbody>${rows.map((s) => `<tr><td><b>${esc(s.name)}</b></td>${n(s.clips.views)}${n(s.clips.likes)}${n(s.clips.comments)}${n(s.clips.shares)}${n(s.clips.count)}</tr>`).join("")}</tbody></table></div>
+    <div class="grid g3 cdn-clips">${rows.map((s) => `<div class="card"><h3 class="card-title">${esc(s.name)}</h3>${s.clips.top.length ? `<ol>${s.clips.top.map((c) => `<li><a href="${TT_ROOT}/@${encodeURIComponent(c.handle)}/video/${encodeURIComponent(c.id)}" target="_blank" rel="noopener noreferrer"><b class="num">${fmt(c.views)}</b> lượt xem ↗</a>
+      <small class="num">${fmt(c.likes)} thích · ${fmt(c.comments)} bình luận · ${fmt(c.shares)} chia sẻ</small><small>@${esc(c.handle)} · ${fmtDT(c.at)}</small><p>${esc(c.text)}</p></li>`).join("")}</ol>` : `<div class="empty">Chưa tìm thấy clip nào.</div>`}</div>`).join("")}</div>
+    <p class="faint wk-made">Tìm lúc ${fmtDT(Math.max(...rows.map((s) => s.clips.at)))}. Đây là những clip app tìm được, không phải tất cả clip trên&nbsp;TikTok.</p></div>`;
+}
 async function pageCountdown() {
   const d = await api("/api/countdown");
   const head = (line) => pageHead("Countdown", "2027.", line, "photo-stadium.jpg", "Sơn Tùng M-TP", "r");
@@ -4877,6 +4889,7 @@ async function pageCountdown() {
       <p>1 giờ qua: ${cdNum(s.hour, "videos")}${s.night ? `<br>Từ ${fmtDT(d.night)}: ${cdNum(s.night, "videos")}` : ""}<br>Nhắc tên trên YouTube: ${isNum(s.said) ? `<b class="num">${fmt(s.said)}</b> video mới` : `<span class="faint">${NA}</span>`}</p>
       <p class="faint">Tổng <span class="num">${fmt(s.videos)}</span> video TikTok${s.beside ? `<br>#${esc(s.beside)}: ${s.shared ? signed(s.shared.videos) : NA} video mới, lẫn nghệ sĩ khác nên không&nbsp;tính` : ""}</p></div>`).join("")}</div>
       <div class="card cdn-chart"><h3 class="card-title">Video TikTok mới của từng nghệ sĩ</h3><div class="chart-box sm"><canvas id="cdArtists"></canvas></div></div></div>` : ""}
+    ${cdClips(d)}
     <div class="section"><h2 class="h3">Nhắc tên show, không cần hashtag (YouTube)</h2><div class="table-wrap"><table class="cdn-table"><thead><tr><th>Show</th><th class="r">Video mới tìm thấy</th></tr></thead>
       <tbody>${d.shows.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td class="r">${isNum(s.said) ? `<b class="num">${fmt(s.said)}</b>` : `<span class="faint">${NA}</span>`}</td></tr>`).join("")}</tbody></table></div>
       <p class="faint wk-made">${d.searched ? `Tìm lúc ${fmtDT(d.searched)}, tính video đăng từ ${fmtDT(d.from)}` : "Chưa tìm lần&nbsp;nào"}</p></div>
@@ -4884,10 +4897,11 @@ async function pageCountdown() {
     ${methodNote("Cách đo:", [
       "Mỗi show đếm đúng một hashtag: tên chính thức kèm năm. Xếp hạng theo số video mới, bằng nhau thì xét lượt xem&nbsp;tăng.",
       "Đây là phần thảo luận đọc được trên TikTok, không phải bảng xếp hạng chính thức. Chưa có Facebook và&nbsp;Threads.",
-      "TikTok không cho tìm theo caption khi chưa đăng nhập, nên video TikTok không gắn hashtag chưa đếm&nbsp;được.",
+      "TikTok không cho tìm theo caption khi chưa đăng nhập, nên phần xếp hạng show chưa có video không gắn&nbsp;hashtag.",
       "Phần nhắc tên đếm trên YouTube: video mới có tên show, hoặc “countdown” kèm địa điểm, trong tiêu đề hay mô tả. Mỗi video chỉ tính một lần cho mỗi show. Đây là mẫu YouTube trả về, không phải tất cả, nên không dùng để xếp&nbsp;hạng.",
       "Mỗi nghệ sĩ đếm một hashtag tên đầy đủ, cùng một giờ bắt đầu. Hashtag này nói về nghệ sĩ nói chung, nên không cộng vào số của&nbsp;show.",
       "SOOBIN có thể bị đếm thiếu: nhiều video chỉ gắn #soobin, nhưng hashtag đó lẫn với Soobin của nhóm TXT (Hàn&nbsp;Quốc). Phần YouTube cũng chỉ tính video ghi đủ “Soobin Hoàng&nbsp;Sơn”.",
+      "Clip nhiều thảo luận: app tìm theo cùng một cách cho mỗi nghệ sĩ, từ số hashtag gốc bằng nhau, các kênh vừa đăng về nghệ sĩ đó và cùng một danh sách kênh tin giải trí. Clip có tên nghệ sĩ trong caption mới được tính, không cần hashtag. Không tính kênh của chính nghệ&nbsp;sĩ.",
       "Không tính lượt xem của hashtag nghệ sĩ, vì TikTok trả số lệch nhau hàng chục triệu giữa các lần&nbsp;đọc.",
       "Tổng lượt xem có thể gồm cả video quảng cáo, nên không dùng để xếp&nbsp;hạng.",
       ...d.shows.filter((s) => s.also).map((s) => `#${esc(s.tag)} ${esc(s.also)}.`),
