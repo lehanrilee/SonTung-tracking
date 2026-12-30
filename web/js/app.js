@@ -2628,17 +2628,47 @@ function ttSaid(v, card) {
   return `<div class="tt-cell">${card}${w.length ? `<button class="tt-say" data-talk="${esc(v.id)}" title="Xem từ khoá trong bình luận"><small>Bình luận nhắc nhiều ›</small><b>${w.slice(0, 3).map(([x]) => esc(x)).join(" · ")}</b></button>`
     : `<span class="tt-say"><small>Bình luận nhắc nhiều</small><span class="faint">${t ? "Chưa có từ nào lặp lại" : "Đang chờ đọc"}</span></span>`}</div>`;
 }
+// A word cloud, for every platform: [[word, people]], the most said first. The biggest sits in the exact middle and each
+// next word takes the first free place on a spiral around it. Call placeCloud() once the list is on the page.
+function wordCloud(words) {
+  const max = words[0][1], min = words[words.length - 1][1];
+  return `<ul class="tt-cloud">${words.map(([w, n], i) => `<li class="c${i % 5}" style="--k:${max > min ? (((n - min) / (max - min)) ** 0.8).toFixed(3) : 0.5}">${esc(w)}</li>`).join("")}</ul>`;
+}
+function placeCloud() {
+  const box = $(".tt-cloud");
+  if (!box) return;
+  const W = box.clientWidth - 16, wide = Math.min(2.1, Math.max(0.8, W / 330)), gap = 5, set = [];
+  let half = 0;
+  $$("li", box).forEach((li, i) => {
+    li.style.fontSize = "";
+    const fit = W / li.offsetWidth;
+    if (fit < 1) li.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(li).fontSize) * fit)}px`;
+    const w = li.offsetWidth / 2 + gap, h = li.offsetHeight / 2 + 1;
+    let x = 0, y = 0;
+    for (let t = 0; t < 4000; t++) {
+      const r = t * 0.35, angle = i * 2.4 + t * 0.12; // each word starts on another side
+      x = r * wide * Math.cos(angle) / 2; y = r * Math.sin(angle) / 2;
+      if (Math.abs(x) + w - gap <= W / 2 && !set.some((o) => Math.abs(o.x - x) < o.w + w && Math.abs(o.y - y) < o.h + h)) break;
+    }
+    set.push({ x, y, w, h });
+    half = Math.max(half, Math.abs(y) + h);
+    li.style.left = `calc(50% + ${x.toFixed(1)}px)`;
+    li.style.top = `calc(50% + ${y.toFixed(1)}px)`;
+  });
+  box.style.height = `${Math.ceil(half * 2 + 36)}px`;
+}
+addEventListener("resize", placeCloud);
 function ttCloud(v) {
-  const t = v.talk, max = t.words[0][1], min = t.words[t.words.length - 1][1], row = [];
-  t.words.forEach(([w, n], i) => row[i % 2 ? "push" : "unshift"](`<li class="c${i % 5}" style="--k:${max > min ? Math.sqrt((n - min) / (max - min)).toFixed(3) : 0.5}">${esc(w)}<small class="num">${fmt(n)}</small></li>`)); // the biggest in the middle
+  const t = v.talk;
   openModal(`<div class="eyebrow" style="margin:0;padding-right:44px">Từ khoá bình luận · ${fmtDate(v.at)}</div>
     <h3 class="h3 tt-cloud-of">${esc(v.text || "Không có mô tả")}</h3>
-    <ul class="tt-cloud">${row.join("")}</ul>
+    ${wordCloud(t.words)}
     <p class="faint tt-when">Dựa trên <b class="num">${fmt(t.read)}</b> bình luận đọc được${isNum(t.total) ? ` trong tổng số <b class="num">${fmt(t.total)}</b>` : ""}, lúc ${fmtDT(t.at)}.</p>
-    ${methodNote("", ["Số nhỏ cạnh mỗi từ là số người đã viết từ đó; một người viết nhiều lần chỉ tính một.",
+    ${methodNote("", ["Từ càng to là càng nhiều người viết; một người viết nhiều lần chỉ tính một.",
     "App đọc khoảng 200 bình luận mà TikTok xếp lên đầu ở mỗi video, không phải tất cả, và không tính phần trả lời bên dưới từng bình luận.",
     "Từ đệm (là, của, thì…), emoji, tên tài khoản và từ tục được bỏ ra. Máy tự gộp cụm từ nên đôi lúc có từ bị tách chưa trọn nghĩa."])}
     ${nsSrc([["TikTok", ttUrl(v), "bình luận công khai của video"]])}`);
+  placeCloud();
 }
 function ttBest(rows) {
   const list = ttAds ? rows : rows.filter((v) => !v.ad);

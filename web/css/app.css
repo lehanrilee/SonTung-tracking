@@ -974,9 +974,8 @@ button.tt-say:hover { border-color: var(--red); }
 .tt-say small { font-size: 11px; color: var(--muted); }
 .tt-say b { overflow-wrap: anywhere; }
 .tt-cloud-of { margin: 8px 0 4px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.tt-cloud { list-style: none; margin: 14px 0; padding: 26px max(12px, calc(50% - 310px)); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
-.tt-cloud li { font-weight: 700; line-height: 1.15; white-space: nowrap; font-size: calc(17px + var(--k) * clamp(26px, 5vw, 46px)); }
-.tt-cloud small { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--muted); vertical-align: super; }
+.tt-cloud { position: relative; list-style: none; margin: 14px 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.tt-cloud li { position: absolute; transform: translate(-50%, -50%); font-weight: 700; line-height: 1.15; white-space: nowrap; font-size: calc(17px + var(--k) * clamp(32px, 6vw, 58px)); }
 .tt-cloud .c0 { color: #e0323c; } .tt-cloud .c1 { color: #2b7fd4; } .tt-cloud .c2 { color: #b56a00; } .tt-cloud .c3 { color: #1b8a4b; } .tt-cloud .c4 { color: #8d55d6; }
 .tt-edit { display: grid; gap: 4px; margin-top: 6px; font-size: 12px; color: var(--muted); }
 .tt-edit .input { padding: 7px 9px; font-size: 13.5px; }
