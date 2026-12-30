@@ -236,7 +236,8 @@ def refresh(db, cfg: Dict, ts: int) -> None:
         a["tag"], sum(a["tag"] in c["about"] for c in r.clips.values())) for a in r.artists), " (%s)" % why if why else ""), flush=True)
 
 
-def view(db, cfg: Dict, tag: str, ts: int) -> Dict:
+def view(db, cfg: Dict, tag: str, ts: int, hide=lambda c: False) -> Dict:
+    """``hide``: clips counted but not listed."""
     state = db.get_setting(cfg["clips_key"], {}) or {}
     if ts > cfg["until"]:  # over: the page keeps the 48 hours of the last reading
         ts = state.get("at") or ts
@@ -245,4 +246,4 @@ def view(db, cfg: Dict, tag: str, ts: int) -> Dict:
     return {"at": state.get("at"), "count": len(rows),
             "unclear": sum(ts - at <= WINDOW for at in (state.get("unclear") or {}).get(tag, {}).values()),
             **{k: sum(c.get(k) or 0 for c in rows) for k in ("views", "likes", "comments", "shares")},
-            "top": [{k: c.get(k) for k in ("id", "handle", "at", "text", "views", "likes", "comments", "shares")} for c in rows[:SHOWN]]}
+            "top": [{k: c.get(k) for k in ("id", "handle", "at", "text", "views", "likes", "comments", "shares")} for c in [c for c in rows if not hide(c)][:SHOWN]]}

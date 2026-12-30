@@ -137,14 +137,33 @@ class CountdownTest(unittest.TestCase):
             self.assertEqual(yt.search("a", T0), [{"id": "x", "at": T0, "text": "A & B c"}])
         self.assertEqual(api.call_args.kwargs["publishedAfter"], "2026-12-30T16:00:00Z")
 
-    def test_only_on_the_private_page(self):
+    def test_the_public_page_has_only_his_own(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "config", "tracking.json"), encoding="utf-8") as f:
+            config.apply(self.app, {"events": json.load(f)["events"]})
+        cfg = [b for b in cd.battles(self.db, T0) if b["key"] == "countdown"][0]
+        at = max(b[0] for rows in cfg["baseline"].values() for b in rows)
+        clip = lambda i, views, text, handle="fan": {"id": str(i), "at": at, "text": text, "handle": handle, "views": views, "likes": 1,
+                                                     "about": ["sontungmtp"]}
+        self.db.set_setting(cfg["clips_key"], {"at": at, "clips": {str(c["id"]): c for c in (
+            clip(1, 90, "Sơn Tùng với SOOBIN"), clip(2, 80, "Sơn Tùng", "fan.quanghungmasterd"), clip(3, 70, "Sơn Tùng ở Tiger Remix"),
+            clip(4, 60, "Sơn Tùng cháy quá"))}})
         out = os.path.join(self.dir.name, "site")
-        publish.export_site(self.app, out)
-        for root, _, files in os.walk(os.path.join(out, "data")):
-            for f in files:
-                with open(os.path.join(root, f), encoding="utf-8") as x:
-                    self.assertNotIn("a2027", x.read())
-        self.assertEqual(len(publish.private_bundle(self.app, T0)["events"]["events"][0]["battle"]["shows"]), 2)
+        with mock.patch.object(cd, "now", return_value=at + HOUR):
+            publish.export_site(self.app, out)
+            private = publish.private_bundle(self.app, T0)["events"]["events"][-1]["battle"]
+        with open(os.path.join(out, "data", "events.json"), encoding="utf-8") as f:
+            text = f.read()
+        own = json.loads(text)["events"][-1]["own"]
+        self.assertEqual(([s["tag"] for s in own["shows"]], [a["tag"] for a in own["artists"]]), (["heinekencountdown2027"], ["sontungmtp"]))
+        mine = own["artists"][0]["clips"]
+        self.assertEqual((mine["count"], mine["views"], [c["id"] for c in mine["top"]]), (4, 300, ["4"]))  # counted, not listed
+        for word in ("soobin", "quanghung", "tiger", "hanoicountdown", "battle", "notes"):
+            self.assertNotIn(word, tiktok.fold(text))
+        for f in ("js/app.js", "index.html"):
+            with open(os.path.join(out, f), encoding="utf-8") as x:
+                self.assertFalse([w for w in ("soobin", "quanghung", "tigerremix", "hanoicountdown") if w in tiktok.fold(x.read())], f)
+        self.assertEqual((len(private["shows"]), len(private["artists"]), len(private["notes"])), (3, 3, 3))
 
     def test_the_real_config(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "tracking.json"), encoding="utf-8") as f:

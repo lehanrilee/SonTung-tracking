@@ -27,7 +27,7 @@ import urllib.request
 from typing import Dict, List, Optional
 
 from . import config as tracking_config
-from . import ed25519, posts, tags, vault
+from . import countdown, ed25519, posts, tags, vault
 from .analytics import per_day_series
 from .app import TEXT_SETTINGS, App
 from .engine import first_day, premiere_run_at, premiere_until, watching
@@ -117,7 +117,7 @@ def private_bundle(app: App, ts: int) -> Dict:
         if a["in_pool"] or a["role"] in ("main", "rival"):
             view = app._artist_view(a, s, main)
             extras[a["id"]] = {k: view[k] for k in PRIVATE_FIELDS + ("role",) if view.get(k) is not None}
-    from . import countdown, tiktok, weekly, wrapped
+    from . import tiktok, weekly, wrapped
     password = (os.environ.get("TAG_PASSWORD") or "").strip()
     return {"state": state, "tag_password": tag_password(password) if password else None,
             "leaderboard": app.leaderboard({}, {}), "alerts": {"alerts": alerts, "unseen": 0},
@@ -241,6 +241,7 @@ def export_site(app: App, out: str, private_key: Optional[str] = None, goatcount
     dump("newsong.json", app.new_song({}, {}))
     dump("anniversaries.json", app.anniversaries({}, {}))
     dump("tiktok.json", app.tiktok({}, {}))
+    dump("events.json", countdown.public_view(app.db))
     for p in app.db.pictures("tt:") + (app.db.pictures("wk:") + app.db.pictures("wr:") if private_key else []):  # covers: bulletin, Wrapped
         path = os.path.join(out, "data", p["id"][:2], "%s.jpg" % p["id"][3:])
         os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -1253,13 +1253,14 @@ button.tt-say:hover { border-color: var(--red); }
   .wk-pages { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Events (private view) */
+/* Events */
 .nr-body > .nr-range { margin-bottom: 18px; }
 .ev-year { margin: 40px 0 0; }
 .ev-month { margin: 18px 0 12px; font-size: 19px; font-weight: 700; }
 .ev-year small, .ev-month small { margin-left: 8px; font-family: var(--f-body, inherit); font-size: 14px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .cdn-photo { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; margin-bottom: 16px; border-radius: 10px; background: #0c3b22; }
 .cdn-photo.person { aspect-ratio: 4 / 3; object-fit: cover; }
+.cdn-photo.wide { aspect-ratio: 16 / 9; object-position: 50% 15%; }
 .cdn-who { display: flex; align-items: center; gap: 12px; }
 .cdn-who img { flex: none; width: 64px; height: 36px; object-fit: cover; border-radius: 6px; }
 .cdn-who img.face { width: 40px; height: 40px; border-radius: 50%; }
@@ -1273,7 +1274,7 @@ button.tt-say:hover { border-color: var(--red); }
 .cdn-clips p { margin: 4px 0 0; font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .cdn-chart { margin-top: 18px; }
 .cdn-show p { margin: 12px 0 0; }
-.cdn-table th, .cdn-table .num { white-space: nowrap; }
+.cdn-table th, .cdn-table .num, .cdn-table .cdn-who b { white-space: nowrap; }
 /* Wrapped (private view) */
 .wr-tools { justify-content: center; margin-bottom: 20px; }
 .wr-wait { margin-bottom: 18px; border-color: #f5a524; text-align: center; text-wrap: balance; }
