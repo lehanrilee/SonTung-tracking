@@ -1,4 +1,6 @@
-"""New Year's Eve shows side by side, for the owner's private page only: how much TikTok talks about each one.
+"""Sơn Tùng M-TP's events (tab "Sự kiện", the owner's private page only), config "events": [{"id", "name", "date",
+"place", "note", "photo", "battle"}]. An event can just be listed. With a "battle", its show is measured beside the other
+shows of the same night (and the artists beside each other): how much TikTok talks about each one.
 
 Every show is measured the same way: one hashtag (its official name with the year), read from TikTok's official embed
 (tiktok.fetch_embed), which prints how many public videos carry it and their views. What counts is the growth since the
@@ -12,9 +14,9 @@ is counted on YouTube, whose official API can search: new videos whose title or 
 the text without accents, spaces and signs). Each video counts once per show; "not" is cut out of the text first. It is
 a sample (YouTube does not promise to list everything), shown apart and never part of the ranking.
 
-Config "countdown": {"until", "night", "shows": [{"name", "tag", "search", "match", …}], "artists": [the same],
+"battle": {"until", "night", "shows": [{"name", "tag", "search", "match", …}], "artists": [the same],
 "baseline": [{"at", "<tag>": [videos, views]}]}.
-Setting "countdown": {"readings": {tag: [[when, videos, views], …]}, "rest": {"until", "n"},
+Setting "countdown" (the first event, countdown-2027) or "event:<id>": {"readings": {tag: [[when, videos, views], …]}, "rest": {"until", "n"},
 "youtube": {"at", "tried", "found": {tag: {video: when it came out}}, "unclear": {the same}}}. Runs only on GitHub Actions.
 """
 from __future__ import annotations
@@ -36,6 +38,25 @@ EVERY = 600  # never twice within 10 minutes (the update runs about every 15)
 
 def moment(text: str) -> int:
     return int(datetime.fromisoformat(text).timestamp())
+
+
+def events(rows: List[Dict]) -> List[Dict]:
+    """The config's events with their times in seconds, newest first; raises when something is missing."""
+    out = []
+    for e in rows:
+        if not re.fullmatch(r"[a-z0-9-]+", e["id"]) or e["id"] in [x["id"] for x in out]:
+            raise ValueError("id %r" % e["id"])
+        datetime.fromisoformat(e["date"])
+        first = e["id"] == "countdown-2027"  # its readings began before there were events
+        out.append(dict({k: e[k] for k in ("id", "name", "date", "place", "note", "photo") if e.get(k)}, name=e["name"],
+                        battle=dict(settle(e["battle"]), key="countdown" if first else "event:" + e["id"],
+                                    clips_key="countdown_clips" if first else "event_clips:" + e["id"]) if e.get("battle") else None))
+    return sorted(out, key=lambda e: e["date"], reverse=True)
+
+
+def battles(db, ts: int) -> List[Dict]:
+    """The events measured now."""
+    return [e["battle"] for e in db.get_setting("events_config", []) or [] if e["battle"] and ts <= e["battle"]["until"]]
 
 
 def settle(cfg: Dict) -> Dict:
@@ -74,13 +95,10 @@ def rows_of(cfg: Dict, state: Dict, tag: str) -> List[List[int]]:
     return [rows[t] for t in sorted(rows)]
 
 
-def refresh(db, ts: int) -> None:
+def refresh(db, cfg: Dict, ts: int) -> None:
     """One reading of every show's hashtag, or none, then the same for the artists: a group that TikTok cuts short is
     dropped, so those compared always have readings of the same moments."""
-    cfg = db.get_setting("countdown_config", None)
-    if not cfg or ts > cfg["until"]:
-        return
-    state = db.get_setting("countdown", {}) or {}
+    state = db.get_setting(cfg["key"], {}) or {}
     embed = ((db.get_setting("tt_listen", {}) or {}).get("rests") or {}).get("embed") or {}
     if ts - state.get("last", 0) < EVERY or ts < max((state.get("rest") or {}).get("until", 0), embed.get("until", 0)):
         return
@@ -116,17 +134,16 @@ def refresh(db, ts: int) -> None:
             readings.setdefault(tag, []).append(row)
         state.update(last=ts)
         print("countdown: " + " · ".join("#%s %d video" % (t, r[1]) for t, r in found.items()), flush=True)
-    db.set_setting("countdown", state)
+    db.set_setting(cfg["key"], state)
 
 
-def search(db, yt, ts: int) -> None:
+def search(db, yt, cfg: Dict, ts: int) -> None:
     """New YouTube videos that say each show's name, since the shows' first reading."""
-    cfg = db.get_setting("countdown_config", None)
-    if not cfg or not yt.api_key or ts > cfg["until"]:
+    if not yt.api_key:
         return
-    state = db.get_setting("countdown", {}) or {}
+    state = db.get_setting(cfg["key"], {}) or {}
     got = state.setdefault("youtube", {})
-    every = 86400 * sum(1 for s in tracked(cfg) if s.get("search")) // SEARCHES
+    every = 86400 * sum(1 for b in battles(db, ts) for s in tracked(b) if s.get("search")) // SEARCHES
     if ts - got.get("tried", 0) < every:
         return
     got["tried"] = ts
@@ -143,7 +160,7 @@ def search(db, yt, ts: int) -> None:
             got.setdefault("unclear", {}).setdefault(tag, {}).update({v["id"]: v["at"] for v in videos if v["said"] == "unclear"})
         got["at"] = ts
         print("countdown YouTube: " + " · ".join("%s %d" % (t, len(found[t])) for t in asked), flush=True)
-    db.set_setting("countdown", state)
+    db.set_setting(cfg["key"], state)
 
 
 def since(rows: List[List[int]], start: int) -> Optional[Dict]:
@@ -155,13 +172,16 @@ def since(rows: List[List[int]], start: int) -> Optional[Dict]:
 
 
 def view(db) -> Dict:
-    cfg = db.get_setting("countdown_config", None)
-    if not cfg:
-        return {"shows": []}
-    state = db.get_setting("countdown", {}) or {}
+    """For the private page: every event, the newest first."""
+    return {"events": [dict(e, battle=result(db, e["battle"]) if e["battle"] else None)
+                       for e in db.get_setting("events_config", []) or []]}
+
+
+def result(db, cfg: Dict) -> Optional[Dict]:
+    state = db.get_setting(cfg["key"], {}) or {}
     every = {s["tag"]: rows_of(cfg, state, s["tag"]) for s in cfg["shows"]}
     if not all(every.values()):
-        return {"shows": []}
+        return None
     start = max(rows[0][0] for rows in every.values())
     yt = state.get("youtube") or {}
 
@@ -179,7 +199,7 @@ def view(db) -> Dict:
     if first:
         series = {t: [r for r in rows if r[0] >= first] for t, rows in series.items()}
         for s in own:
-            artists.append(dict(row(s, series[s["tag"]]), clips=clips.view(db, s["tag"], now()) if s.get("name_match") else None))
+            artists.append(dict(row(s, series[s["tag"]]), clips=clips.view(db, cfg, s["tag"], now()) if s.get("name_match") else None))
         artists.sort(key=lambda s: -(s["all"] or {}).get("videos", 0))
     # Decided before any result was known: new videos first, their views only between equals.
     shows.sort(key=lambda s: (-(s["all"] or {}).get("videos", 0), -(s["all"] or {}).get("views", 0)))

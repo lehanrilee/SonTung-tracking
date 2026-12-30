@@ -802,7 +802,7 @@ class App:
         from . import wrapped
         return wrapped.view(self.db)
 
-    def countdown(self, params: Dict, body: Dict) -> Dict:
+    def events(self, params: Dict, body: Dict) -> Dict:
         from . import countdown
         return countdown.view(self.db)
 

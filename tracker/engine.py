@@ -232,8 +232,9 @@ class Engine:
             try:
                 from . import countdown
                 if os.environ.get("GITHUB_ACTIONS"):  # never from the owner's own computer (their home IP)
-                    countdown.refresh(self.db, now())
-                    countdown.search(self.db, self.yt, now())
+                    for battle in countdown.battles(self.db, now()):
+                        countdown.refresh(self.db, battle, now())
+                        countdown.search(self.db, self.yt, battle, now())
             except Exception:
                 traceback.print_exc()
             try:
@@ -245,9 +246,10 @@ class Engine:
             except Exception:
                 traceback.print_exc()  # Keep the last sample if TikTok changes its markup.
             try:
-                from . import clips
+                from . import clips, countdown
                 if os.environ.get("GITHUB_ACTIONS"):  # after the TikTok tab, which goes first if TikTok refuses
-                    clips.refresh(self.db, now())
+                    for battle in countdown.battles(self.db, now()):
+                        clips.refresh(self.db, battle, now())
             except Exception:
                 traceback.print_exc()
             try:

@@ -122,7 +122,7 @@ def private_bundle(app: App, ts: int) -> Dict:
     return {"state": state, "tag_password": tag_password(password) if password else None,
             "leaderboard": app.leaderboard({}, {}), "alerts": {"alerts": alerts, "unseen": 0},
             "artists": extras, "weekly": weekly.view(app.db), "wrapped": wrapped.view(app.db),
-            "countdown": countdown.view(app.db),
+            "events": countdown.view(app.db),
             "stances": {i: s.get("why", "") for i, s in tiktok.stances(app.db, ts).items()}}
 
 
