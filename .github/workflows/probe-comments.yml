@@ -13,17 +13,16 @@ jobs:
       - uses: actions/checkout@v5
       - run: |
           cat > /tmp/p.py <<'P'
-          import re, sys, time, html
+          import sys, time
           sys.path.insert(0, ".")
-          from tracker import social as s
-          st, t = s.http_get(s.FB_PAGE % "MTP.Fan", s.NAVIGATE)
-          print("page", st, len(t), "login" if "Log into Facebook" in t else "open")
-          u = re.search(r'permalink_url":"([^"]+)"', t).group(1).replace("\\/", "/")
+          from tracker import social as s, words, talk
+          top = lambda r: words.top((w, talk.plain(t)) for w, t in r)
+          d = s.fetch_facebook("MTP.Fan")
+          print("latest", d["latest"])
           time.sleep(3)
-          st, t = s.http_get(u, s.NAVIGATE)
-          print("post", st, len(t), "login" if "Log into Facebook" in t else "open", "Comment nodes", t.count('"__typename":"Comment"'), "bodies", len(set(re.findall(r'"body":\{"text":"((?:[^"\\\\]|\\\\.)*)"', t))))
-          for k in ("comment_rendering_instance", "legacy_fbid", '"author":{"__typename":"User"', "end_cursor"): print(k, t.count(k))
-          time.sleep(3)
-          d = s.render(u); print("post rendered", len(d), "comment labels", len(set(re.findall(r'aria-label="Comment by[^"]*', d))), "login wall", "Log in" in d)
+          r = s.fetch_fb_comments(d["latest"]["url"])
+          print("facebook", len(r), len({w for w, _ in r}), top(r))
+          r, n = s.fetch_x_replies("2129204970700550270", "sontungmtp777", 3)
+          print("x", len(r), n, top(r))
           P
           python3 /tmp/p.py
