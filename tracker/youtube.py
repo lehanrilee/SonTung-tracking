@@ -38,6 +38,11 @@ class YouTubeError(Exception):
     pass
 
 
+class CommentsOff(YouTubeError):
+    """This one video has no comments to read (turned off, or the video is gone)."""
+    one_post = True
+
+
 def video_id(text: str) -> Optional[str]:
     """Video ID from a YouTube link (watch, youtu.be, shorts, live, embed) or a bare ID."""
     text = (text or "").strip()
@@ -401,6 +406,29 @@ class YouTubeClient:
                 if d.get("videoId") and d.get("videoPublishedAt"):
                     out[d["videoId"]] = utc_ts(d["videoPublishedAt"])
             if not data.get("nextPageToken") or data["nextPageToken"] == page.get("pageToken"):
+                break
+            page = {"pageToken": data["nextPageToken"]}
+        return out
+
+    def comments(self, vid: str, pages: int) -> List[Tuple[str, str]]:
+        """[(who, text)] of a video's comments, the most relevant first, 100 a page, without the replies below them
+        (needs YOUTUBE_API_KEY; one quota unit a page)."""
+        out: List[Tuple[str, str]] = []
+        page: Dict[str, str] = {}
+        for _ in range(pages):
+            try:
+                data = self._data_api(DATA_API.rsplit("/", 1)[0] + "/commentThreads", part="snippet", videoId=vid,
+                                      maxResults=100, order="relevance", textFormat="plainText", **page)
+            except YouTubeError as e:
+                if "commentsDisabled" in str(e) or "videoNotFound" in str(e):
+                    raise CommentsOff(str(e))
+                raise
+            for item in data.get("items") or []:
+                top = dig(item, "snippet", "topLevelComment") or {}
+                c = top.get("snippet") or {}
+                who = dig(c, "authorChannelId", "value") or c.get("authorDisplayName") or top.get("id")
+                out.append((str(who), c.get("textDisplay") or ""))
+            if not data.get("nextPageToken"):
                 break
             page = {"pageToken": data["nextPageToken"]}
         return out

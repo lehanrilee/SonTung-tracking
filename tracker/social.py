@@ -44,6 +44,7 @@ TT_PROFILE = "https://www.tiktok.com/@%s"
 TT_VIDEO = "https://www.tiktok.com/@%s/video/%s"
 TT_FEED = "https://www.tiktok.com/api/creator/item_list/"
 X_API = "https://api.fxtwitter.com/%s"
+X_REPLIES = "https://api.fxtwitter.com/2/conversation/%s"
 THREADS_PAGE = "https://www.threads.com/@%s"
 # X's website asks for a profile's posts with this query (as of 11/2026); the feature flags go with it.
 X_TIMELINE = "https://x.com/i/api/graphql/ZFKu1DFS63hgrkLzR3Hsdw/UserOriginalsTimeline"
@@ -252,6 +253,9 @@ def parse_fb_page(page: str) -> Dict:
             r'"total_comment_count":(\d+)', around)
         out["latest"] = {"reactions": int(m.group(1)), "comments": int(comments.group(1)) if comments else None,
                          "shares": int(shares.group(1)) if shares else None}
+        links = {u.replace("\\/", "/") for u in re.findall(r'"permalink_url":"([^"]+)"', page)}
+        if len(links) == 1:  # the one post this page shows: its link opens its comments
+            out["latest"]["url"] = links.pop()
     if out["followers"] is None:
         raise SocialError("Facebook không trả về số người theo dõi")
     return out
@@ -331,7 +335,34 @@ def merge_fb_latest(posts: List[Dict], latest: Optional[Dict]) -> bool:
     p.update(reactions=latest["reactions"], rounded=False,
              comments=latest["comments"] if latest.get("comments") is not None else p.get("comments"),
              shares=latest["shares"] if latest.get("shares") is not None else p.get("shares"))
+    if latest.get("url"):
+        p["url"] = latest["url"]
     return True
+
+
+def parse_fb_comments(page: str) -> List[Tuple[str, str]]:
+    """[(who, text)] of the comments a post's public page carries for visitors who aren't signed in."""
+    found: Dict[str, Tuple[str, str]] = {}
+    for block in re.findall(r'<script type="application/json"[^>]*>(.*?)</script>', page, re.S):
+        if '"Comment"' not in block:
+            continue
+        try:
+            data = json.loads(block)
+        except ValueError:
+            continue
+        for o in _dicts(data):
+            if o.get("__typename") == "Comment" and isinstance(o.get("body"), dict) and o.get("id"):
+                who = o.get("author") or {}
+                found[o["id"]] = (str(who.get("id") or who.get("name") or o["id"]), o["body"].get("text") or "")
+    return list(found.values())
+
+
+def fetch_fb_comments(url: str) -> List[Tuple[str, str]]:
+    status, page = http_get(url, NAVIGATE)
+    found = parse_fb_comments(page) if status == 200 else []
+    if not found:
+        raise SocialError("Facebook không hiện bình luận (HTTP %s)" % status)
+    return found
 
 
 def fetch_facebook_posts(page_name: str, name: str, latest: Optional[Dict]) -> List[Dict]:
@@ -431,6 +462,31 @@ def fetch_x(handle: str) -> Dict:
     return {"followers": _int(user.get("followers")), "posts": _int(user.get("tweets") or user.get("statuses")),
             "likes": _int(user.get("likes")), "media": _int(user.get("media_count")), "name": user.get("name"),
             "user_id": str(user.get("id") or "") or None}
+
+
+def fetch_x_replies(post_id: str, handle: str, pages: int) -> Tuple[List[Tuple[str, str]], Optional[int]]:
+    """([(who, text)] of the replies under a post, how many it has), from FxTwitter: public, no login."""
+    found: Dict[str, Tuple[str, str]] = {}
+    cursor, total = "", None
+    for _ in range(pages):
+        status, text = http_get(X_REPLIES % post_id + ("?cursor=" + urllib.parse.quote(cursor) if cursor else ""),
+                                {"User-Agent": APP_UA, "Accept": "application/json"})
+        try:
+            d = json.loads(text) if status == 200 else None
+        except ValueError:
+            d = None
+        if not isinstance(d, dict) or not d.get("status"):
+            raise SocialError("FxTwitter trả lỗi HTTP %s" % status)
+        total, before = _int(d["status"].get("replies")), len(found)
+        for r in d.get("replies") or []:
+            who = (r.get("author") or {}).get("screen_name") or ""
+            if who.lower() != handle.lower():
+                found[str(r.get("id"))] = (who, r.get("text") or "")
+        cursor = (d.get("cursor") or {}).get("bottom")
+        if not cursor or len(found) == before:
+            break
+        time.sleep(1)
+    return list(found.values()), total
 
 
 class XLoginError(SocialError):
