@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from tracker import social, tags, tiktok as tt, trending, vault, words
+from tracker import social, tags, tiktok as tt, vault, words
 from tracker.db import DB
 from tracker.publish import PUBLIC_ALERT_KINDS
 from tracker.stance import judge
@@ -223,39 +223,6 @@ class TikTokTest(unittest.TestCase):
             vn.once()  # refused half-way: what was read is sent, then it rests
             self.assertEqual(len(sent()), len(rows) - 1)
             self.assertGreater(vn.state()["until"], vn.state()["last"])
-
-    def test_trending_hashtags_in_vietnam(self):
-        tops, asked = {7: ["liveiseasy", "xmas"], 30: ["supercar"]}, []
-
-        def get(url, headers=None, timeout=0, data=None):
-            days = json.loads(data)["timeRange"]
-            asked.append(days)
-            return 200, json.dumps({"items": [{"hashtagName": n, "rankIndex": i + 1, "publishCnt": "14238", "vv": "28780857",
-                                               "popularityCurve": [{"timestamp": "1798243200", "value": 1}]}
-                                              for i, n in enumerate(tops[days])]}) if tops[days] else "{}"
-
-        def read(ts):
-            with mock.patch.object(social, "http_get", side_effect=get), mock.patch.object(trending.time, "sleep"), \
-                    mock.patch("builtins.print"):
-                trending.refresh(self.db, ["SUPERCAR", "Chạy Ngay Đi"], ["yfesthanoi"], ts)
-            return trending.snapshot(self.db)
-        s = read(self.ts)
-        self.assertEqual(s["lists"][0]["rows"][0], {"rank": 1, "name": "liveiseasy", "videos": 14238, "views": 28780857, "about": None})
-        self.assertEqual((s["lists"][0]["to"], s["seen"]), (1798243200, []))  # #supercar is an everyday word
-        read(self.ts + 3600)
-        self.assertEqual(asked, [7, 30])  # left alone for six hours
-        step = trending.EVERY
-        tops[7] = ["xmas", "sontungmtp", "YFestHanoi"]
-        read(self.ts + step)
-        tops[7] = ["sontungmtp", "chạyngayđi"]
-        s = read(self.ts + 2 * step)
-        self.assertEqual([(x["name"], x["about"], x["best"], x["from"] - self.ts, x["to"] - self.ts) for x in s["seen"]], [
-            ("sontungmtp", "artist", 1, step, 2 * step), ("YFestHanoi", "event", 3, step, step),
-            ("chạyngayđi", "Chạy Ngay Đi", 2, 2 * step, 2 * step)])
-        tops[7] = []  # refused: the last list stays, with its time
-        self.assertEqual(read(self.ts + 3 * step)["lists"][0]["at"], self.ts + 2 * step)
-        tops[7] = ["yfesthanoi"]
-        self.assertEqual(read(self.ts + 4 * step)["seen"][-1]["from"], self.ts + 4 * step)  # in again: a new stay
 
     def test_official_sounds_only(self):
         music = dict(id="7712345678901234567", authorName="Son Tung M-TP", original=False, title="Supercar")

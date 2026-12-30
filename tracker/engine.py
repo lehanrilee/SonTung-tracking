@@ -230,13 +230,11 @@ class Engine:
             self._check_new_song(force)
             self._check_social(force)
             try:
-                from . import tiktok, trending
+                from . import tiktok
                 if os.environ.get("GITHUB_ACTIONS"):  # never from the owner's own computer (their home IP)
                     tt = s.get("tiktok") or {}
                     tiktok.refresh(self.db, main_id, now(), tt.get("listen") or [], tt.get("accounts") or [], force)
                     tiktok.warn(self.db, self.notifier, now())
-                    trending.refresh(self.db, [r["name"] for r in self.db.tracks_of(main_id) if r["name"]],
-                                     tt.get("listen") or [], now(), force)
             except Exception:
                 traceback.print_exc()  # Keep the last sample if TikTok changes its markup.
             try:
