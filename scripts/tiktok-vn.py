@@ -5,8 +5,8 @@
     python3 scripts/tiktok-vn.py               # one reading now (never two within 10 hours)
 
 The update machine on GitHub is abroad: TikTok gives it no numbers for these videos. This asks TikTok for the
-channel's video list (about two requests, no login): its newest page, and the one with an older video of
-VIETNAM_ONLY. It saves the counts as the repository variable TT_VN with `gh`; the next update run adds them
+channel's video list (two requests at most, no login), in turn: its newest page, then the pages around the older
+videos it hides abroad (OLDER). It saves the counts as the repository variable TT_VN with `gh`; the next update run adds them
 (tracker/tiktok.py). Refused by TikTok, it leaves it alone for a day, then two, four… Needs the GitHub CLI signed
 in to the repository.
 """
@@ -30,7 +30,11 @@ LABEL = "com.lehanrilee.sontung-tiktok-vn"
 HOME = os.path.expanduser("~/Library/Application Support/sontung-tiktok-vn")  # background jobs may not open Documents
 PLIST = os.path.expanduser("~/Library/LaunchAgents/%s.plist" % LABEL)
 STATE = os.path.join(HOME, "state.json")
-GAP, DAY, LATE = 10 * 3600, 86400, 2 * 3600
+GAP, DAY = 10 * 3600, 86400
+# A page holds the 15 posts up to its cursor. Abroad, hidden posts leave a page short: that is how the one posted
+# between 14/06/2026 and 05/07/2026 was noticed. Second: 7611427723935812885 (27/02/2026; a post comes a little
+# after the time in its id).
+OLDER = (1783257900, social.tt_video_time("7611427723935812885") + 2 * 3600)
 
 
 def state() -> dict:
@@ -55,17 +59,11 @@ def gh() -> str:
     return path
 
 
-def read(ts: int, sec_uid: str) -> tuple:
+def read(ts: int, sec_uid: str, older: bool = False) -> tuple:
     """(what was read, why it stopped early or None). Only the channel's video list: TikTok answers a video's own
     page with a check here, so those are not asked."""
     items, error = {}, None
-    # A page holds the videos posted before its cursor. The id gives the time the upload began: the post itself comes
-    # seconds later, sometimes an hour.
-    cursors = [ts] + sorted((social.tt_video_time(v) + LATE for v in tiktok.VIETNAM_ONLY), reverse=True)
-    oldest = ts + 1
-    for cursor in cursors:
-        if cursor >= oldest:
-            continue  # inside a page already read
+    for cursor in OLDER if older else (ts,):
         try:
             if items:
                 time.sleep(tiktok.PAUSE * 2)
@@ -76,7 +74,6 @@ def read(ts: int, sec_uid: str) -> tuple:
             error = str(e)
             break
         items.update((str(it.get("id")), it) for it in page)
-        oldest = min([int(it["createTime"]) for it in page if it.get("createTime")] + [cursor])
     rows = []
     for it in items.values():
         row = social.tiktok_post(it)
@@ -96,6 +93,7 @@ def rest(s: dict, ts: int, error: str) -> None:
 
 def once() -> bool:
     s, ts = state(), int(time.time())
+    older = bool(s.get("last")) and not s.get("older")
     if ts - s.get("last", 0) < GAP:
         print("Vừa đọc lúc %s, chưa tới lượt." % time.strftime("%H:%M %d/%m/%Y", time.localtime(s["last"])))
         return True
@@ -109,7 +107,7 @@ def once() -> bool:
         if not sec:
             raise social.SocialError("TikTok không trả về hồ sơ kênh")
         s["sec_uid"] = sec
-        d, error = read(ts, sec)
+        d, error = read(ts, sec, older)
     except social.SocialError as e:
         if "không kết nối được" in str(e):  # no internet here, not a refusal
             print("Chưa đọc được: %s." % e)
@@ -117,20 +115,19 @@ def once() -> bool:
         rest(s, ts, str(e))
         return False
     if error:
-        rest(dict(s, last=ts), ts, error)  # what was read before that is still sent
+        rest(dict(s, last=ts, older=older), ts, error)  # what was read before that is still sent
     else:
-        save({"last": ts, "sec_uid": sec})
+        save({"last": ts, "sec_uid": sec, "older": older})
     done = subprocess.run([tool, "variable", "set", "TT_VN", "--repo", REPO], input=json.dumps(d).encode(),
                           capture_output=True)
     if done.returncode:
         print("Đọc được nhưng chưa gửi được lên GitHub. Kiểm tra: gh auth status")
         return False
     found = {r["id"] for r in d["items"]}
-    missing = [v for v in tiktok.VIETNAM_ONLY if v not in found]
-    if missing:
-        print("Không có trong danh sách TikTok trả về: %s" % ", ".join(missing))
-    print("Xong: %d video, trong đó %d/%d video chỉ mở ở Việt Nam. Website có số mới ở lần cập nhật kế tiếp."
-          % (len(found), len(found & set(tiktok.VIETNAM_ONLY)), len(tiktok.VIETNAM_ONLY)))
+    print("Xong (%s): %d video, trong đó %d video đã biết là chỉ mở ở Việt Nam. Website có số mới ở lần cập nhật kế tiếp."
+          % ("phần cũ" if older else "phần mới nhất", len(found), len(found & set(tiktok.VIETNAM_ONLY))))
+    for r in sorted(d["items"], key=lambda r: -r["at"]):
+        print("  %s  %s  %s" % (time.strftime("%d/%m/%Y %H:%M", time.localtime(r["at"])), r["id"], r["text"][:60].replace("\n", " ")))
     return True
 
 

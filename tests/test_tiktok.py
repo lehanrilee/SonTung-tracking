@@ -168,27 +168,35 @@ class TikTokTest(unittest.TestCase):
         rows = [video(v, social.tt_video_time(v)) for v in tt.VIETNAM_ONLY]
         with mock.patch.object(vn, "gh", return_value="gh"), mock.patch.object(vn.time, "sleep"), \
                 mock.patch("builtins.print"), \
-                mock.patch.object(social, "tiktok_feed", side_effect=[(rows[:-1], True), (rows[-1:], True)]) as page, \
+                mock.patch.object(social, "tiktok_feed", side_effect=[(rows[:-1], True)]) as page, \
                 mock.patch.object(tt, "fetch_video") as one, \
                 mock.patch.object(vn.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            sent = lambda: {r["id"] for r in json.loads(run.call_args.kwargs["input"])["items"]}
             self.assertTrue(vn.once())
-            self.assertEqual((page.call_count, one.call_count), (2, 0))
-            posted = social.tt_video_time(tt.VIETNAM_ONLY[-1]) + 30  # the post comes after the upload began
-            self.assertGreater(page.call_args.args[1], posted * 1000)
-            sent = json.loads(run.call_args.kwargs["input"])
-            self.assertEqual({r["id"] for r in sent["items"]}, set(tt.VIETNAM_ONLY))
+            self.assertEqual((page.call_count, one.call_count), (1, 0))  # the newest page
+            self.assertEqual(sent(), set(tt.VIETNAM_ONLY[:-1]))
             vn.once()
-            self.assertEqual(page.call_count, 2)  # not twice within 10 hours
+            self.assertEqual(page.call_count, 1)  # not twice within 10 hours
+            vn.save(dict(vn.state(), last=vn.state()["last"] - vn.GAP))
+            page.side_effect = [(rows[:1], True), (rows[-1:], True)]
+            self.assertTrue(vn.once())  # next time: the older pages it hides abroad
+            self.assertEqual([c.args[1] for c in page.call_args_list[1:]], [c * 1000 for c in vn.OLDER])
+            self.assertGreater(vn.OLDER[1], social.tt_video_time(tt.VIETNAM_ONLY[-1]) + 30)  # posted after the upload began
+            self.assertEqual(sent(), {tt.VIETNAM_ONLY[0], tt.VIETNAM_ONLY[-1]})
+            vn.save(dict(vn.state(), last=vn.state()["last"] - vn.GAP))
+            page.side_effect = [(rows[:-1], True)]
+            vn.once()  # then the newest page again
+            self.assertEqual(page.call_count, 4)
             vn.save({"sec_uid": "OWN"})
             page.side_effect = social.Blocked("429")
             self.assertFalse(vn.once())
             self.assertFalse(vn.once())
-            self.assertEqual(page.call_count, 3)  # refused: left alone
+            self.assertEqual(page.call_count, 5)  # refused: left alone
             self.assertEqual(vn.state()["sec_uid"], "OWN")
-            vn.save({"sec_uid": "OWN"})
+            vn.save({"sec_uid": "OWN", "last": 1})
             page.side_effect = [(rows[:-1], True), social.Blocked("429")]
             vn.once()  # refused half-way: what was read is sent, then it rests
-            self.assertEqual(len(json.loads(run.call_args.kwargs["input"])["items"]), len(rows) - 1)
+            self.assertEqual(len(sent()), len(rows) - 1)
             self.assertGreater(vn.state()["until"], vn.state()["last"])
 
     def test_trending_hashtags_in_vietnam(self):
