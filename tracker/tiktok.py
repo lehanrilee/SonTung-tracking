@@ -187,6 +187,8 @@ def by_hand(rows: Dict) -> Tuple[Dict[str, Dict], List[str]]:
                     if not unit and not n.isdigit():
                         raise ValueError(n)  # "3.200" could be 3,200 or 3.2
                     row[k] = round(float(n.replace(",", ".")) * {"": 1, "K": 1e3, "M": 1e6, "B": 1e9}[unit])
+            if r.get("text"):
+                row["text"] = str(r["text"])[:280]
             if "views" not in row or not re.fullmatch(r"\d{15,21}", str(vid)):
                 raise ValueError(vid)
             out[str(vid)] = row

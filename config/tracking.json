@@ -43,7 +43,10 @@
   ],
   "tiktok": {
     "listen": ["yfesthanoi", "viettelyfest2026", "yfest2026", "sontung", "mtpentertainment"],
-    "accounts": ["showbeat_official", "theanh28entertainment", "bimatshow.biz", "duythanhsky", "q.baosky96", "amthanhshowbiz", "tiin.vn", "kenh14official", "mono.fanclup", "theanh28musicc", "vbizstories", "17.sunrise", "windmusic221", "hiphopnationalvn"]
+    "accounts": ["showbeat_official", "theanh28entertainment", "bimatshow.biz", "duythanhsky", "q.baosky96", "amthanhshowbiz", "tiin.vn", "kenh14official", "mono.fanclup", "theanh28musicc", "vbizstories", "17.sunrise", "windmusic221", "hiphopnationalvn"],
+    "by_hand": {
+      "7652742614004845844": {"views": "2.4M", "likes": "145K", "comments": "1980", "saves": "3154", "shares": "10.1K", "text": "#duet", "read": "2026-12-30 23:04"}
+    }
   },
   "songs": [],
   "unpin_songs": [],

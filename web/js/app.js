@@ -2728,7 +2728,7 @@ function ttChannel(d, net) {
     "Video mới nhất cập nhật 30 phút/lần, cả kênh 3 giờ/lần. ER = (lượt thích + bình luận + chia sẻ) / lượt xem.",
     ...(vn.length ? [`${vn.length} video TikTok chỉ cho xem tại Việt Nam được đọc riêng, tối đa 2 lần/ngày: giờ đọc ghi ở từng video.`] : []),
     ...(closed.length ? [`${closed.length} video TikTok chỉ cho xem tại Việt Nam nên máy cập nhật (ở nước ngoài) không đọc được số, chưa tính vào tổng và "Video nổi bật nhất".`] : []),
-    ...(hand.length ? [`${hand.length} video phải đăng nhập TikTok mới xem được: lượt xem, lượt thích là số nhập tay từ ứng dụng TikTok (ghi rõ ngày giờ ở video), không tự tăng; số bình luận vẫn tự đọc.`] : []),
+    ...(hand.length ? [`${hand.length} video phải đăng nhập TikTok mới xem được: các số là số nhập tay từ ứng dụng TikTok (ghi rõ ngày giờ ở video), không tự tăng; riêng số bình luận vẫn tự đọc.`] : []),
     ...(login.length ? [`${login.length} video TikTok gắn nhãn nội dung hạn chế, phải đăng nhập mới xem được nên app không đọc được lượt xem, lượt thích, chưa tính vào tổng.`] : [])])}</div>`;
 }
 
