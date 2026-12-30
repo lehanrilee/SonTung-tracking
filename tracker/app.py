@@ -11,7 +11,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
-from . import anniversary, kworb, mmv, recap
+from . import anniversary, kworb, mmv, recap, talk
 from .analytics import (chart_first_week, classify_gap, daily_channel_views, daily_gains, daily_rate, eta_days,
                         gain_24h, interpolate, last_change, milestone_times, next_milestone, overtake_days,
                         per_day_series, value_at)
@@ -200,7 +200,8 @@ class App:
         rows = [r for r in self.db.yt_videos() if r["active"]]
         mvs = [r for r in rows if r["kind"]]
         pts = self.db.points_many(["y:" + r["id"] for r in mvs], "views")
-        videos = [self._yt_view(r, pts.get("y:" + r["id"], []), s) for r in mvs]
+        said = talk.view(self.db, "youtube")
+        videos = [dict(self._yt_view(r, pts.get("y:" + r["id"], []), s), talk=said.get(r["id"])) for r in mvs]
         tot = self.db.points("yc:%s" % ch_id, "views")
         total = tot[-1][1] if tot else None
         tgain, tspan = gain_24h(tot)
@@ -233,7 +234,7 @@ class App:
         if not r or not r["kind"]:
             raise ApiError(404, "Chưa theo dõi video này")
         pts = {m: self.db.points("y:" + video_id, m) for m in ("views", "likes", "comments")}
-        return {"video": self._yt_view(r, pts["views"], s), "points": pts,
+        return {"video": dict(self._yt_view(r, pts["views"], s), talk=talk.view(self.db, "youtube").get(video_id)), "points": pts,
                 "daily": [list(d) for d in daily_gains(pts["views"])]}
 
     def new_song(self, params: Dict, body: Dict) -> Dict:

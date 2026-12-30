@@ -13,6 +13,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
+from . import talk
 from .util import norm_title
 
 VN = timezone(timedelta(hours=7))
@@ -68,11 +69,12 @@ def keep(db, network: str, posts: List[Dict], read_at: int, followers: Optional[
 
 def view(db, network: str, interactions) -> Dict:
     """What the website shows for one network: every kept post, newest first."""
-    rows = []
+    rows, said = [], talk.view(db, network)
     for p in (db.get_setting("posts_" + network, {}) or {}).values():
         vals = [p.get(f) for f in interactions]
         total = sum(v or 0 for v in vals) if any(v is not None for v in vals) else None
         rows.append(dict(p, interactions=total, days=[[d, *p["days"][d]] for d in sorted(p["days"])],
+                         talk=said.get(p["id"]),
                          er=total / p["followers"] if total is not None and p.get("followers") else None))
     rows.sort(key=lambda p: -(p.get("at") or 0))
     return {"network": network, "fields": list(FIELDS[network]), "posts": rows}
