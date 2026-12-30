@@ -68,6 +68,7 @@ class TikTokTest(unittest.TestCase):
         own = {v["id"]: v for v in d["channel"]}
         self.assertEqual((own["1"]["views"], own["1"]["ad"], own["1"]["cover"]), (1000, True, "data/tt/1.jpg"))
         self.assertEqual(sum(bool(v.get("only_vn")) for v in d["channel"]), len(tt.VIETNAM_ONLY))
+        self.assertEqual([v["id"] for v in d["channel"] if v.get("login")], list(tt.LOGIN_ONLY))
         self.assertEqual([(v["handle"], v["views"]) for v in d["videos"]], [("fan", 700)])
         self.assertEqual({(t["videos"], t["views"]) for t in d["tags"]}, {(10, 99)})
         supercar = next(s for s in d["sounds"] if s["title"] == "SUPERCAR")
@@ -80,7 +81,7 @@ class TikTokTest(unittest.TestCase):
         self.run_once(self.ts)
         self.own = [video(1, self.ts - 100, views=1500)]
         d = self.run_once(self.ts + 7 * tt.HOUR)
-        own = {v["id"]: v for v in d["channel"] if not v.get("only_vn")}
+        own = {v["id"]: v for v in d["channel"] if v.get("views") is not None}
         self.assertEqual((own["1"]["gain"]["views"], own["1"]["span"]), (500, 7 * tt.HOUR))
         self.assertEqual(list(own), ["1"])  # video 2 is gone from the channel
 

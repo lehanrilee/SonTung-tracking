@@ -66,6 +66,9 @@ SOUNDS = {
 # a day; their numbers come from the owner's computer in Vietnam (scripts/tiktok-vn.py), or the page shows none.
 VIETNAM_ONLY = ("7721727200453741845", "7716902960659172629", "7715310053145791745", "7715066185410383124",
                 "7714692296062553365", "7611427723935812885")
+# Marked by TikTok as restricted content ("isContentClassified"): left out of the channel's list and shown without
+# numbers to anyone signed out, in Vietnam too. Its page is tried again once a day.
+LOGIN_ONLY = ("7652742614004845844",)
 GENERIC = re.compile(r"^(xuhuong|xh$|fyp|foryou|viral|trend|tiktok|video|capcut|music$|nhac|amnhac|vpop$|sky$|skymtp$|"
                      r"mtp$|mtpentertainment$|idol|concert$|edit|giaitri|hot$|vietnam$|hanoi$)")
 
@@ -138,7 +141,8 @@ def fetch_video(handle: str, vid: str) -> Optional[Dict]:
     d = social._rehydration(page, "webapp.video-detail") if status == 200 else None
     if not d:
         raise Refused("HTTP %s" % status)
-    return (d.get("itemInfo") or {}).get("itemStruct") or None
+    it = (d.get("itemInfo") or {}).get("itemStruct") or {}
+    return it if int(it.get("createTime") or 0) else None  # restricted: an empty record
 
 
 def cover_url(it: Dict) -> Optional[str]:
@@ -262,7 +266,7 @@ class Refresh:
         row = rows.setdefault(p["id"], {})
         row.update({k: v for k, v in p.items() if v is not None}, handle=handle or author.get("uniqueId"),
                    checked=self.ts, tried=self.ts, song=self.sound(it.get("music")))
-        for k in ("only_vn", "vn"):
+        for k in ("only_vn", "vn", "login"):
             row.pop(k, None)
         store_cover(self.db, row, cover_url(it))
         return row
@@ -293,7 +297,7 @@ class Refresh:
                 self.d["full_at"] = self.ts
                 self.locked(handle)
                 # Not in a complete read any more: deleted or made private.
-                self.d["channel"] = {k: v for k, v in self.d["channel"].items() if k in seen or v.get("only_vn") or v.get("vn")
+                self.d["channel"] = {k: v for k, v in self.d["channel"].items() if k in seen or v.get("only_vn") or v.get("vn") or v.get("login")
                                      or self.ts - v.get("checked", 0) < 2 * FEED_FULL}
             self.vietnam(handle)
             self.latest()
@@ -331,7 +335,8 @@ class Refresh:
         self.d["posts"] = self.profile.get("posts")
 
     def locked(self, handle: str) -> None:
-        if self.ts - self.d.get("locked_at", 0) < DAY:
+        closed = VIETNAM_ONLY + LOGIN_ONLY
+        if self.ts - self.d.get("locked_at", 0) < DAY and all(v in self.d["channel"] for v in closed):
             return
         self.d["locked_at"] = self.ts
 
@@ -341,8 +346,9 @@ class Refresh:
                 self.d["channel"].pop(vid, None)
                 self.item(it, self.d["channel"], handle)
             else:
-                self.d["channel"][vid] = {"id": vid, "handle": handle, "at": social.tt_video_time(vid), "only_vn": True}
-        self.each("locked", [v for v in VIETNAM_ONLY if self.d["channel"].get(v, {}).get("views") is None], read)
+                self.d["channel"][vid] = {"id": vid, "handle": handle, "at": social.tt_video_time(vid),
+                                          "login" if vid in LOGIN_ONLY else "only_vn": True}
+        self.each("locked", [v for v in closed if self.d["channel"].get(v, {}).get("views") is None], read)
 
     def tag(self, name: str, rows: Dict[str, Dict]) -> List[Dict]:
         row = rows.setdefault(name, {})

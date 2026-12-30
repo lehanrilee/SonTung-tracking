@@ -2618,7 +2618,7 @@ function ttCard(v, { who = false, rank = 0 } = {}) {
 // A video TikTok only opens in Vietnam: in its place in the list, without numbers.
 function ttClosed(v) {
   return `<a class="tt-clip" href="${esc(ttUrl(v))}" target="_blank" rel="noopener noreferrer">
-    ${ttPoster(v, `<span class="tt-closed"><b>Chỉ xem được tại Việt Nam</b>Bấm để mở trên TikTok ↗</span><i class="tt-pill l">${fmtDate(v.at)}</i>`)}
+    ${ttPoster(v, `<span class="tt-closed"><b>${v.login ? "Phải đăng nhập TikTok mới xem được" : "Chỉ xem được tại Việt Nam"}</b>Bấm để mở trên TikTok ↗</span><i class="tt-pill l">${fmtDate(v.at)}</i>`)}
     <span class="tt-body"><span class="tt-line">App chưa đọc được số</span>
       <span class="tt-stats">${Object.entries(TT_FIELDS).map(([k, label]) => `<span title="${label}">${ttIcon(k)}<span class="faint">${NA}</span></span>`).join("")}</span></span></a>`;
 }
@@ -2637,27 +2637,28 @@ function ttBest(rows) {
   }).join("")}</div>`;
 }
 function ttChannel(d, net) {
-  const all = d.channel, own = all.filter((v) => isNum(v.views)), closed = all.filter((v) => v.only_vn), vn = own.filter((v) => v.vn);
+  const all = d.channel, own = all.filter((v) => isNum(v.views)), closed = all.filter((v) => v.only_vn), login = all.filter((v) => v.login && !isNum(v.views)), vn = own.filter((v) => v.vn);
   const value = (v) => (ttSort === "gain" ? v.gain?.views ?? -1 : v[ttSort] ?? -1);
-  const rows = [...own, ...closed].sort((a, b) => value(b) - value(a) || b.at - a.at);
+  const rows = [...own, ...closed, ...login].sort((a, b) => value(b) - value(a) || b.at - a.at);
   const left = rows.length - ttLimit;
   return `<div class="section tt-first" id="ttChannel">
     <div class="tt-bar"><h3 class="h3">Kênh của Sơn Tùng M-TP</h3>
       <span class="muted">${ttLink(`${TT_ROOT}/@${TT_OWN}`, `@${TT_OWN} ↗`)} · <b class="num">${na(net.followers)}</b> follower · <b class="num">${na(net.posts)}</b> video</span></div>
     ${ttTotals(own)}
-    ${own.length ? ttMillions(own, closed.length, Math.max(net.posts || 0, all.length)) : ""}
+    ${own.length ? ttMillions(own, closed.length + login.length, Math.max(net.posts || 0, all.length)) : ""}
     <p class="faint tt-when">Cả kênh đọc lúc ${d.full_at ? fmtDT(d.full_at) : NA} · video mới nhất đọc lúc ${d.checked ? fmtDT(d.checked) : NA}</p>
     ${own.length ? `${ttBest(own)}
     <div class="tt-bar"><h3 class="h3">Tất cả video</h3>
       <select class="input" id="ttSort" aria-label="Sắp xếp video">${Object.entries(TT_SORT).map(([k, label]) => `<option value="${k}" ${k === ttSort ? "selected" : ""}>${label}</option>`).join("")}</select></div>
-    <div class="tt-grid">${rows.slice(0, ttLimit).map((v) => (v.only_vn ? ttClosed(v) : ttCard(v))).join("")}</div>
+    <div class="tt-grid">${rows.slice(0, ttLimit).map((v) => (isNum(v.views) ? ttCard(v) : ttClosed(v))).join("")}</div>
     ${left > 0 ? `<div class="tt-more"><button class="btn ghost" id="ttMore">Xem thêm (còn ${fmt(left)} video)</button></div>` : ""}` : `<div class="empty">Chưa đọc được video của kênh.</div>`}
     ${nsSrc([["TikTok", `${TT_ROOT}/@${TT_OWN}`, "trang kênh công khai"]])}
     ${methodNote("", [
     "Bình luận và lượt lưu là số chính xác. Lượt xem, lượt thích, chia sẻ được TikTok làm tròn khi lớn: hiện kèm dấu ≈, nên phần tăng của các số này nhảy theo từng nấc.",
     "Video mới nhất cập nhật 30 phút/lần, cả kênh 3 giờ/lần. ER = (lượt thích + bình luận + chia sẻ) / lượt xem.",
     ...(vn.length ? [`${vn.length} video TikTok chỉ cho xem tại Việt Nam được đọc riêng, tối đa 2 lần/ngày: giờ đọc ghi ở từng video.`] : []),
-    ...(closed.length ? [`${closed.length} video TikTok chỉ cho xem tại Việt Nam nên máy cập nhật (ở nước ngoài) không đọc được số, chưa tính vào tổng và "Video nổi bật nhất".`] : [])])}</div>`;
+    ...(closed.length ? [`${closed.length} video TikTok chỉ cho xem tại Việt Nam nên máy cập nhật (ở nước ngoài) không đọc được số, chưa tính vào tổng và "Video nổi bật nhất".`] : []),
+    ...(login.length ? [`${login.length} video TikTok gắn nhãn nội dung hạn chế, phải đăng nhập mới xem được nên app không đọc được số, chưa tính vào tổng.`] : [])])}</div>`;
 }
 
 // What each recent post is about: the event, his songs named in it, and its other hashtags.
