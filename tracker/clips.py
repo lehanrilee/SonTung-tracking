@@ -16,6 +16,8 @@ or Korean writing points to the other one, ``needs`` (his songs, shows, the arti
 proves nothing, TXT has fans here too. Neither: the clip is left out and only counted ("unclear"). A clip that names two
 artists counts for both.
 
+The covers of the clips shown are kept as pictures "cd:<clip>" (TikTok's own links to them, "pic", expire in two days).
+
 Setting "countdown_clips" (the first event) or "event_clips:<id>": {"clips", "unclear", "at", "rule", "channels"}.
 """
 from __future__ import annotations
@@ -29,7 +31,8 @@ from . import social, tiktok
 HOUR = 3600
 WINDOW = 48 * HOUR
 DETAILS, STALE = 3, 3 * HOUR  # clips no longer on a page's first screen: this many read again per update
-SHOWN = 5
+SHOWN = 10  # the page opens with 5
+COVERS = 12  # pictures fetched per update at most (from TikTok's picture server, not its website)
 FANS = 14
 RECENT = 45 * 24 * HOUR  # who posted about an artist that recently is worth reading
 COUNTS = ("views", "likes", "comments", "shares")
@@ -92,7 +95,8 @@ def keep(cfg: Dict, state: Dict, row: Dict, main: bool = False) -> List[str]:
             state.setdefault("unclear", {}).setdefault(tag, {})[row["id"]] = row["at"]
     about = [tag for tag, is_ in said.items() if is_ == "yes"]
     if about:
-        state.setdefault("clips", {})[row["id"]] = dict(row, about=about)
+        clips = state.setdefault("clips", {})
+        clips[row["id"]] = dict({k: v for k, v in clips.get(row["id"], {}).items() if k == "pic"}, **dict(row, about=about))
     return about
 
 
@@ -142,6 +146,10 @@ class Watch:
     def posts(self, handle: str, items: List[Dict]) -> None:
         """The newest posts of an account, TikTok's full records."""
         self.see(handle, [p for p in map(social.tiktok_post, items) if p])
+        for state in self.states.values():
+            for it in items:
+                if str(it.get("id")) in (state.get("clips") or {}) and tiktok.cover_url(it):
+                    state["clips"][str(it["id"])]["pic"] = tiktok.cover_url(it)
 
     def listed(self, videos: List[Dict]) -> None:
         """Clips under a hashtag (TikTok's embed): caption and views only, the other counts come from the clip's page."""
@@ -178,16 +186,49 @@ class Watch:
                 left, c["tried"] = left - 1, self.ts
                 time.sleep(tiktok.PAUSE)
                 try:
-                    p = social.tiktok_post(tiktok.fetch_video(c["handle"], c["id"]) or {})
+                    it = tiktok.fetch_video(c["handle"], c["id"]) or {}
+                    p = social.tiktok_post(it)
                 except social.SocialError:
                     left = 0  # refused: not again before the next update
                     break
                 if p:
-                    c.update({k: p.get(k) for k in COUNTS}, read=self.ts)
+                    c.update({k: p.get(k) for k in COUNTS}, read=self.ts, pic=tiktok.cover_url(it) or c.get("pic"))
+            self.covers(b, state)
             self.db.set_setting(b["clips_key"], state)
             print("countdown clips: %s · đọc lúc %s" % (" · ".join("%s %d clip %d view %d kênh (%d clip %d view cùng show)" % (
                 a["tag"], v["count"], v["views"], v["channels"], v["stage"]["count"], v["stage"]["views"]) for a in b["artists"] for v in [view(self.db, b, a["tag"], self.ts)]),
                 time.strftime("%H:%M %d/%m", time.gmtime(state["at"] + 7 * HOUR)) if state.get("at") else "chưa"), flush=True)
+        if self.battles:
+            self.db.keep_pictures("cd:", ["cd:" + c["id"] for e in self.db.get_setting("events_config", []) or [] if e["battle"]
+                                          for c in shortlist(e["battle"], self.db.get_setting(e["battle"]["clips_key"], {}) or {}, self.ts)])
+
+    def covers(self, b: Dict, state: Dict) -> None:
+        """Pictures of the clips the page may show: the TikTok tab's copy, else TikTok's own."""
+        left, have = COVERS, {p["id"] for p in self.db.q("SELECT id FROM pictures WHERE substr(id, 1, 3) IN ('cd:', 'tt:')")}
+        for c in shortlist(b, state, self.ts):
+            if "cd:" + c["id"] in have:
+                continue
+            if "tt:" + c["id"] in have:
+                self.db.save_picture("cd:" + c["id"], self.db.pictures("tt:" + c["id"])[0]["data"])
+            elif c.get("pic") and left:
+                left -= 1
+                row = {"id": c["id"]}
+                tiktok.store_cover(self.db, row, c["pic"], "cd:")
+                if not row.get("cover"):
+                    c.pop("pic")  # expired: until the clip is read again
+
+
+def recent(cfg: Dict, state: Dict, tag: str, ts: int) -> List[Dict]:
+    """The clips about one artist, the most viewed first."""
+    if ts > cfg["until"]:  # over: the page keeps the 48 hours of the last reading
+        ts = state.get("at") or ts
+    return sorted((c for c in (state.get("clips") or {}).values() if tag in c["about"] and c.get("views") is not None
+                   and ts - c["at"] <= WINDOW), key=lambda c: -c["views"])
+
+
+def shortlist(cfg: Dict, state: Dict, ts: int) -> List[Dict]:
+    """The clips that may be listed; twice as many as are, because the public page leaves some out."""
+    return list({c["id"]: c for a in cfg.get("artists") or [] for c in recent(cfg, state, a["tag"], ts)[:2 * SHOWN]}.values())
 
 
 def total(rows: List[Dict]) -> Dict:
@@ -201,13 +242,16 @@ def short(c: Dict) -> Dict:
 def view(db, cfg: Dict, tag: str, ts: int, hide=lambda c: False) -> Dict:
     """``hide``: clips counted but not listed."""
     state = db.get_setting(cfg["clips_key"], {}) or {}
-    if ts > cfg["until"]:  # over: the page keeps the 48 hours of the last reading
+    rows = recent(cfg, state, tag, ts)
+    if ts > cfg["until"]:
         ts = state.get("at") or ts
-    rows = sorted((c for c in (state.get("clips") or {}).values() if tag in c["about"] and c.get("views") is not None
-                   and ts - c["at"] <= WINDOW), key=lambda c: -c["views"])
+    top = [short(c) for c in rows if not hide(c)][:SHOWN]
+    for c in top:
+        if db.q("SELECT id FROM pictures WHERE id=?", ("cd:" + c["id"],)):
+            c["cover"] = "data/cd/%s.jpg" % c["id"]
     artist = next((a for a in cfg.get("artists") or [] if a["tag"] == tag), {})
     fans = artist.get("fans") or []
     channels = sum(1 for h, c in (state.get("channels") or {}).items() if c.get("read")
                    and (h in (cfg.get("news") or []) or h in fans or tag in c.get("about", {})))
-    return dict(total(rows), at=state.get("at"), channels=channels, stage=total([c for c in rows if on_stage(cfg, artist, c.get("text") or "")]), top=[short(c) for c in rows if not hide(c)][:SHOWN],
+    return dict(total(rows), at=state.get("at"), channels=channels, stage=total([c for c in rows if on_stage(cfg, artist, c.get("text") or "")]), top=top,
                 unclear=sum(ts - at <= WINDOW for at in (state.get("unclear") or {}).get(tag, {}).values()))

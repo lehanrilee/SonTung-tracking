@@ -220,7 +220,7 @@ def fetch_sec_uid(handle: str) -> Optional[str]:
         raise Refused("HTTP %s" % status) from None
 
 
-def store_cover(db, row: Dict, url: Optional[str]) -> None:
+def store_cover(db, row: Dict, url: Optional[str], prefix: str = "tt:") -> None:
     """Keep the video's picture (TikTok's links to it expire after two days); the website serves its own copy."""
     if not url or row.get("cover") or not url.startswith("https://"):
         return
@@ -229,7 +229,7 @@ def store_cover(db, row: Dict, url: Optional[str]) -> None:
     except social.SocialError:
         return
     if data[:2] == b"\xff\xd8" and len(data) < 300_000:
-        db.save_picture("tt:" + row["id"], data)
+        db.save_picture(prefix + row["id"], data)
         row["cover"] = True
 
 

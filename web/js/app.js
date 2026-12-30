@@ -279,7 +279,7 @@ const S = {
   yt: { sort: "views", q: "", sel: new Set() },
   cal: { days: 90, site: "all" },
   week: "", wrapped: "", event: null,
-  zonesOpen: new Set(),
+  zonesOpen: new Set(), clipsOpen: new Set(),
   recap: null, recapSel: new Set(), // New Songs recaps: the box that is open, the songs ticked to compare
   bioOpen: false,
 };
@@ -4859,6 +4859,41 @@ async function afterWrapped() {
 // One box per event (tracker/countdown.py), folded like the songs on New Songs; #/su-kien/<id> opens one. An event with a
 // "battle" compares the shows of that night by one TikTok hashtag each, ranked by new videos since the first reading.
 const cdNum = (g, k) => (g ? `<b class="num">${signed(g[k])}</b>` : `<span class="faint">${NA}</span>`);
+// One clip: cover, who and when, caption, link; its four counts with the TikTok tab's icons.
+const CD_CLIPS = 5; // shown at first, after "Xem thêm": all that tracker/clips.py lists (10)
+function cdClip(c, i, open) {
+  const url = esc(ttUrl(c));
+  return `<article class="cdn-clip"${i >= CD_CLIPS && !open ? " hidden" : ""}>
+    <a class="cdn-cover" href="${url}" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true">${c.cover ? `<img src="${esc(c.cover)}" alt="" loading="lazy">` : ttIcon("works")}<i class="tt-rank">#${i + 1}</i></a>
+    <div class="cdn-post"><b>@${esc(c.handle)}</b><small>${fmtDT(c.at)}</small><p>${esc(c.text || "Không có mô tả")}</p><a class="src-link" href="${url}" target="_blank" rel="noopener noreferrer">Xem bài đăng ↗</a></div>
+    <ul class="cdn-counts">${["views", "likes", "comments", "shares"].map((k) => `<li title="${TT_FIELDS[k]}">${ttIcon(k)}<b class="num" aria-label="${TT_FIELDS[k]}: ${isNum(c[k]) ? fmt(c[k]) : NA}">${isNum(c[k]) ? fmt(c[k]) : NA}</b></li>`).join("")}</ul></article>`;
+}
+function cdList(s) {
+  const top = s.clips.top, open = S.clipsOpen.has(s.tag), more = top.length - CD_CLIPS;
+  return `<div class="cdn-group" data-clips="${esc(s.tag)}"><h3 class="card-title">${evWho(s)}</h3>${top.length ? `<div class="cdn-clips">${top.map((c, i) => cdClip(c, i, open)).join("")}
+    ${more > 0 ? `<button type="button" class="btn ghost cdn-more" aria-expanded="${open}" data-more="${more}">${cdMore(open, more)}</button>` : ""}</div>` : `<p class="faint">Chưa tìm thấy clip nào.</p>`}</div>`;
+}
+const cdMore = (open, more) => (open ? "Thu gọn" : `Xem thêm ${more} clip`);
+// One measure as bars. Too few figures to compare: the figures alone, no bars.
+function cdBars(m, rows) {
+  const max = Math.max(...m.values.map((v) => v[1])), result = m.first === null ? "" : m.first ? `${m.first} dẫn` : m.text.split(" (")[0], [, ...why] = m.text.split(". ");
+  return `<div class="cdn-measure"><h4>${esc(m.label)}</h4>${m.values.length ? `<small>${esc(m.unit)}</small>
+    <ul class="cdn-bars">${m.values.map(([name, v]) => `<li style="--c:${rows.find((s) => s.name === name)?.color || "var(--muted)"}"><span>${esc(name)}</span><b class="num">${m.sign && v > 0 ? m.sign : ""}${fmt(v)}</b>${m.first === null ? "" : `<i><i style="width:${max > 0 ? Math.max(0, v / max * 100).toFixed(1) : 0}%"></i></i>`}</li>`).join("")}</ul>` : ""}
+    <p>${result ? `<b>${esc(result)}</b>` : `<span class="faint">${m.values.length ? "Còn ít quá, chưa so được" : "Chưa có số"}</span>`}${why.length ? `<br><small>${esc(why.join(". "))}.</small>` : m.first !== null && !m.counted ? `<br><small>Chỉ để xem thêm, không tính vào kết&nbsp;luận.</small>` : ""}</p></div>`;
+}
+// Each show's share of all the new videos, as a ring; the list beside it says the same in figures.
+function cdRing(rows) {
+  const got = rows.map((s) => ({ s, n: Math.max(0, s.all?.videos || 0) })), sum = got.reduce((n, x) => n + x.n, 0), R = 42, C = 2 * Math.PI * R;
+  const pct = (n) => `${Math.round(n / sum * 100)}%`, parts = got.filter((x) => x.n), gap = parts.length > 1 ? 3 : 0;
+  let from = 0;
+  if (sum < 5) return `<div class="cdn-measure"><h4>Thị phần video mới</h4><p class="faint">Mới có ${fmt(sum)} video, chưa đủ để vẽ.</p></div>`;
+  return `<div class="cdn-measure"><h4>Thị phần video mới</h4><small>gắn hashtag của show trên TikTok</small><div class="cdn-ring"><svg viewBox="0 0 110 110" role="img" aria-label="${esc(got.map((x) => `${x.s.name} ${pct(x.n)}`).join(", "))}"><g transform="rotate(-90 55 55)">${parts.map((x) => {
+    const len = x.n / sum * C, arc = `<circle cx="55" cy="55" r="${R}" style="--c:${x.s.color}" stroke-dasharray="${Math.max(1, len - gap).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-from).toFixed(2)}"><title>${esc(x.s.name)}: ${fmt(x.n)} video, ${pct(x.n)}</title></circle>`;
+    from += len;
+    return arc;
+  }).join("")}</g><text x="55" y="55" class="num">${fmt(sum)}</text><text x="55" y="69" class="sub">video mới</text></svg>
+    <ul>${got.map((x) => `<li style="--c:${x.s.color}"><span>${esc(x.s.name)}</span><b class="num">${pct(x.n)}</b></li>`).join("")}</ul></div></div>`;
+}
 // The clips about each artist found in the last 48 hours (tracker/clips.py): totals, then the most viewed ones.
 function cdClips(d) {
   const rows = d.artists.filter((s) => s.clips?.at);
@@ -4869,8 +4904,7 @@ function cdClips(d) {
       <tbody>${rows.map((s) => `<tr><td>${evWho(s)}</td>${n(s.clips.views)}${n(s.clips.likes)}${n(s.clips.comments)}${n(s.clips.shares)}<td class="r num">${fmt(s.clips.count)}${s.clips.unclear ? `<br><small class="faint">bỏ ${fmt(s.clips.unclear)} clip không rõ là&nbsp;ai</small>` : ""}</td>${n(s.clips.channels || 0)}</tr>`).join("")}</tbody></table></div>
     ${rows.some((s) => s.clips.stage) ? `<h3 class="card-title cdn-stage">Trong đó, clip nhắc cả tên nghệ sĩ lẫn show của người&nbsp;đó</h3><div class="table-wrap"><table class="cdn-table"><thead><tr><th>Nghệ sĩ</th><th class="r">Lượt xem</th><th class="r">Thích</th><th class="r">Bình luận</th><th class="r">Chia sẻ</th><th class="r">Số clip</th></tr></thead>
       <tbody>${rows.map((s) => ({ s, g: s.clips.stage || {} })).map(({ s, g }) => `<tr><td>${evWho(s, `<br><small class="muted">${esc(s.show)}</small>`)}</td>${n(g.views || 0)}${n(g.likes || 0)}${n(g.comments || 0)}${n(g.shares || 0)}${n(g.count || 0)}</tr>`).join("")}</tbody></table></div>` : ""}
-    <div class="grid ${rows.length > 1 ? "g3" : ""} cdn-clips">${rows.map((s) => `<div class="card"><h3 class="card-title">${evWho(s)}</h3>${s.clips.top.length ? `<ol>${s.clips.top.map((c) => `<li><a href="${TT_ROOT}/@${encodeURIComponent(c.handle)}/video/${encodeURIComponent(c.id)}" target="_blank" rel="noopener noreferrer"><b class="num">${fmt(c.views)}</b> lượt xem ↗</a>
-      <small class="num">${fmt(c.likes)} thích · ${fmt(c.comments)} bình luận · ${fmt(c.shares)} chia sẻ</small><small>@${esc(c.handle)} · ${fmtDT(c.at)}</small><p>${esc(c.text)}</p></li>`).join("")}</ol>` : `<div class="empty">Chưa tìm thấy clip nào.</div>`}</div>`).join("")}</div>
+    ${rows.map(cdList).join("")}
     <p class="faint wk-made">Tìm lúc ${fmtDT(Math.max(...rows.map((s) => s.clips.at)))}. Đây là những clip app tìm được, không phải tất cả clip trên&nbsp;TikTok.</p></div>`;
 }
 async function pageEvents() {
@@ -4900,12 +4934,16 @@ function ownBody(e) {
   const d = e.own || e.battle, note = e.note ? `<p>${esc(e.note)}</p>` : "", tag = (s) => `<a class="src-link" href="${TT_ROOT}/tag/${encodeURIComponent(s.tag)}" target="_blank" rel="noopener">#${esc(s.tag)} ↗</a>`;
   if (!d) return note || `<p class="muted">Sự kiện này chưa có số&nbsp;liệu.</p>`;
   const said = (s) => `<br>Nhắc tên trên YouTube: ${isNum(s.said) ? `<b class="num">${fmt(s.said)}</b> video mới` : `<span class="faint">${NA}</span>`}`;
-  const grown = (s, from) => (s.all ? (s.all.videos < 0 ? `giảm <b class="num">${fmt(-s.all.videos)}</b> video` : `thêm <b class="num">${fmt(s.all.videos)}</b> video`) + ` TikTok gắn #${esc(s.tag)} từ ${fmtDT(from)}` : "chưa có số&nbsp;mới");
-  const sum = [...d.shows.map((s) => `<li><b>${esc(s.name)}:</b> ${grown(s, d.from)}</li>`), ...d.artists.map((s) => `<li><b>${esc(s.name)}:</b> ${grown(s, d.artists_from)}</li>`),
-    ...d.artists.filter((s) => s.clips?.count).map((s) => `<li><b>Clip viral:</b> tìm được <b class="num">${fmt(s.clips.count)}</b> clip trong 48 giờ, tổng <b class="num">${fmt(s.clips.views)}</b> lượt&nbsp;xem</li>`),
-    ...d.artists.filter((s) => s.clips?.stage?.count).map((s) => `<li><b>Clip nhắc cả ${esc(s.name)} lẫn ${esc(s.show)}:</b> <b class="num">${fmt(s.clips.stage.count)}</b> clip, <b class="num">${fmt(s.clips.stage.views)}</b> lượt&nbsp;xem</li>`),
-    ...d.artists.filter((s) => s.said).map((s) => `<li><b>YouTube:</b> <b class="num">${fmt(s.said)}</b> video mới nhắc tên ${esc(s.name)}</li>`)];
-  return `${note}<div class="card cdn-sum"><h2 class="h3">Tóm tắt nhanh</h2><ul>${sum.join("")}</ul></div><div class="grid g2">${d.shows.map((s) => `<div class="card cdn-show">${evPhoto(s, "cdn-photo")}
+  const stat = (label, value, text, share = null) => `<div class="cdn-measure"><h4>${label}</h4><div class="cdn-big num">${value}</div><small>${text}</small>${share === null ? "" : `<ul class="cdn-bars"><li style="--c:var(--red)"><i><i style="width:${share}%"></i></i></li></ul>`}</div>`;
+  const grown = (s, from) => stat(esc(s.name), s.all ? signed(s.all.videos) : NA, `video TikTok gắn #${esc(s.tag)} từ&nbsp;${fmtDT(from)}`);
+  const sum = [...d.shows.map((s) => grown(s, d.from)), ...d.artists.map((s) => grown(s, d.artists_from)),
+    ...d.artists.filter((s) => s.clips?.count).map((s) => stat("Clip viral 48 giờ qua", fmt(s.clips.views), `lượt xem của ${fmt(s.clips.count)} clip tìm&nbsp;được`)),
+    ...d.artists.filter((s) => s.clips?.stage?.count).map((s) => {
+      const share = Math.round(s.clips.stage.views / Math.max(1, s.clips.views) * 100);
+      return stat(`Clip nhắc cả ${esc(s.name)} lẫn ${esc(s.show)}`, fmt(s.clips.stage.views), `lượt xem của ${fmt(s.clips.stage.count)} clip, bằng ${share}% clip&nbsp;viral`, share);
+    }),
+    ...d.artists.filter((s) => isNum(s.said)).map((s) => stat("YouTube", fmt(s.said), `video mới nhắc tên ${esc(s.name)}`))];
+  return `${note}<div class="grid g2">${d.shows.map((s) => `<div class="card cdn-show">${evPhoto(s, "cdn-photo")}
       <h3 class="card-title">${esc(s.name)}</h3><small>${tag(s)}</small>
       <div class="cdn-big num">${signed(s.all?.videos ?? 0)}</div><small>video TikTok mới từ ${fmtDT(d.from)}</small>
       <p>Lượt xem tăng: ${cdNum(s.all, "views")}<br>1 giờ qua: ${cdNum(s.hour, "videos")}${evNight(d, s)}${said(s)}</p>
@@ -4919,6 +4957,7 @@ function ownBody(e) {
     ${cdClips(d)}
     <div class="section"><h2 class="h3">Video mới theo thời gian</h2><div class="grid g2"><div class="card"><h3 class="card-title">${d.shows.map((s) => esc(s.name)).join(", ")}</h3><div class="chart-box sm"><canvas id="cdChart"></canvas></div></div>
       ${d.artists.length ? `<div class="card"><h3 class="card-title">${d.artists.map((s) => `#${esc(s.tag)}`).join(", ")}</h3><div class="chart-box sm"><canvas id="cdArtists"></canvas></div></div>` : ""}</div></div>
+    <div class="section"><h2 class="h3">Tóm tắt</h2><div class="card cdn-sum"><div class="cdn-measures">${sum.join("")}</div></div></div>
     ${methodNote("Cách đo:", [
       "Đếm số video của hashtag chính thức của show và hashtag tên Sơn&nbsp;Tùng&nbsp;M-TP trên TikTok, tính từ lần đọc đầu&nbsp;tiên.",
       "Số tăng thêm đã trừ video bị xoá, nên có lúc&nbsp;âm. Hashtag tên nghệ sĩ nói về nghệ sĩ nói chung, không chỉ về&nbsp;show.",
@@ -4937,9 +4976,11 @@ function eventBody(e) {
   if (!d) return note || `<p class="muted">Sự kiện này không so sánh với đối&nbsp;thủ.</p>`;
   const sum = d.shows.reduce((n, s) => n + Math.max(0, s.all?.videos || 0), 0), at = Math.min(...d.shows.map((s) => s.at));
   const night = d.shows.some((s) => s.night), rank = (s) => 1 + d.shows.filter((x) => (x.all?.videos ?? 0) > (s.all?.videos ?? 0)).length;
-  const verdict = d.verdict?.length ? `<div class="card cdn-sum"><h2 class="h3">Tổng kết nhanh</h2>${d.verdict.map((v) => `<p><b>${v.kind}:</b> ${esc(v.text)}</p><ul>${v.lines.map((m) => `<li><b>${esc(m.label)}:</b> ${esc(m.text)}</li>`).join("")}</ul>`).join("")}
-    <p class="faint">Ai dẫn nhiều mục hơn thì nhỉnh hơn. Chênh không quá 2 video hoặc dưới 10% là ngang nhau. Mục nào số còn quá ít thì chưa&nbsp;tính.</p></div>` : "";
-  return `${note}${verdict}<p class="muted nr-range">Show nào có nhiều video TikTok mới hơn, tính từ&nbsp;<b>${fmtDT(d.from)}</b></p>
+  const verdict = d.verdict?.length ? `<div class="section"><h2 class="h3">Tổng kết</h2>${d.verdict.map((v) => {
+    const shows = v.kind === "Show", rows = shows ? d.shows : d.artists;
+    return `<div class="card cdn-sum"><small>${v.kind}</small><h3 class="card-title">${esc(v.text)}</h3><div class="cdn-measures${shows ? "" : " two"}">${shows ? cdRing(rows) : ""}${v.lines.map((m) => cdBars(m, rows)).join("")}</div></div>`;
+  }).join("")}<p class="faint wk-made">Ai dẫn nhiều mục hơn thì nhỉnh hơn. Chênh không quá 2 video hoặc dưới 10% là ngang nhau. Mục nào số còn quá ít thì chưa&nbsp;tính.</p></div>` : "";
+  return `${note}<p class="muted nr-range">Show nào có nhiều video TikTok mới hơn, tính từ&nbsp;<b>${fmtDT(d.from)}</b></p>
     <div class="grid g3">${d.shows.map((s) => `<div class="card cdn-show">${evPhoto(s, "cdn-photo")}
       <div class="cdn-top"><span class="rank ${sum && rank(s) === 1 ? "top" : ""}">${sum ? rank(s) : "–"}</span><h3 class="card-title">${esc(s.name)}</h3></div>
       <div class="cdn-big num">${signed(s.all?.videos ?? 0)}</div><small>video mới${sum ? `, chiếm ${Math.round(Math.max(0, s.all?.videos || 0) / sum * 100)}% của cả ${d.shows.length} show` : ""}</small>
@@ -4957,6 +4998,7 @@ function eventBody(e) {
       <tbody>${d.shows.map((s) => `<tr><td>${evWho(s)}</td><td class="r">${isNum(s.said) ? `<b class="num">${fmt(s.said)}</b>` : `<span class="faint">${NA}</span>`}</td></tr>`).join("")}</tbody></table></div>
       <p class="faint wk-made">${d.searched ? `Tìm lúc ${fmtDT(d.searched)}, tính video đăng từ ${fmtDT(d.from)}` : "Chưa tìm lần&nbsp;nào"}</p></div>
     <div class="section"><h2 class="h3">Video mới theo thời gian</h2><div class="card"><div class="chart-box"><canvas id="cdChart"></canvas></div></div></div>
+    ${verdict}
     ${methodNote("Cách đo:", [
       "Mỗi show đếm đúng một hashtag: tên chính thức kèm năm. Xếp hạng theo số video mới, bằng nhau thì xét lượt xem&nbsp;tăng.",
       "Đây là phần thảo luận đọc được trên TikTok, không phải bảng xếp hạng chính thức. Chưa có Facebook và&nbsp;Threads.",
@@ -4981,6 +5023,14 @@ async function afterEvents() {
     S.event = S.event === id ? "" : id;
     history.replaceState(null, "", S.event ? `#/su-kien/${id}` : "#/su-kien");
     render(true);
+  }));
+  $$(".cdn-more").forEach((b) => (b.onclick = () => {
+    const box = b.closest("[data-clips]"), tag = box.dataset.clips, open = !S.clipsOpen.has(tag);
+    S.clipsOpen[open ? "add" : "delete"](tag);
+    $$(".cdn-clip", box).forEach((c, i) => (c.hidden = i >= CD_CLIPS && !open));
+    b.setAttribute("aria-expanded", open);
+    b.textContent = cdMore(open, b.dataset.more);
+    if (!open) box.scrollIntoView({ block: "nearest" });
   }));
   const canvas = $("#cdChart");
   if (!canvas) return;
