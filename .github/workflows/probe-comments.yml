@@ -17,7 +17,7 @@ jobs:
           sys.path.insert(0, ".")
           from tracker import social as s, words, talk
           links = json.load(open("config/tracking.json"))["facebook_links"]
-          for start, u in [["28/12", s.fetch_facebook("MTP.Fan")["latest"]["url"]]] + links:
+          for start, u in [["28/12", "https://www.facebook.com/MTP.Fan/posts/pfbid0rr9DDFEn1i75YHFBvBX5nfEyj9KdVnX7dmSGu1xoCRvNTucpdauE2eL7WodjyKLbl"]] + links:
               time.sleep(3); r = s.fetch_fb_comments(u)
               print("POST", start[:20], len(r), words.top((w, talk.plain(x)) for w, x in r))
           P
