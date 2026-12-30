@@ -23,11 +23,26 @@ jobs:
                                ("18/12", "Riêng tôi", "0X4CVkh6b8Y4t29XokJxUpM8sjVVSxr9akmPHz99v9G5z4dbzkmWKRyMbwhK7KUUl"),
                                ("16/12", "BEHIND THE SCENES", "02J75z9qFdASa6RWxnxFBwrWeS6QqPRvUX6AAUm8foJxPJVbrqjHjRvQZ7LP9PD2QCl")):
               st, t = s.http_get(B + k, s.NAVIGATE)
-              title = html.unescape((re.findall(r'og:(?:title|description)" content="([^"]*)', t) or [""])[-1])
-              at = re.findall(r'"creation_time":(\d+)', t)[:2]
-              m = s.parse_fb_page(t)["latest"] if "talking about" in t else re.findall(r'"reaction_count":\{"count":(\d+)', t)[:2]
-              r = s.parse_fb_comments(t)
-              print("POST", day, st, len(t), re.findall(r"<title>[^<]*", t)[:1], want in title, title[:60].replace(chr(10), " "), at, m, len(r), words.top((w, talk.plain(x)) for w, x in r)[:10])
+              import base64, collections
+              cnt, path = collections.Counter(), collections.defaultdict(collections.Counter)
+              def dec(x):
+                  try: return base64.b64decode(x + "==").decode("utf-8", "replace")
+                  except Exception: return x
+              def walk(o, p=()):
+                  if isinstance(o, dict):
+                      if o.get("__typename") == "Comment" and isinstance(o.get("body"), dict) and o.get("id"):
+                          k = dec(o["id"]); pre = k.split("_")[0]; cnt[pre] += 1
+                          path[pre][".".join(str(x) for x in p if not isinstance(x, int))[-110:]] += 1
+                      for a, v in o.items(): walk(v, p + (a,))
+                  elif isinstance(o, list):
+                      for a, v in enumerate(o): walk(v, p + (a,))
+              for b in re.findall(r'<script type="application/json"[^>]*>(.*?)</script>', t, re.S):
+                  if '"Comment"' in b:
+                      try: walk(json.loads(b))
+                      except ValueError: pass
+              print("POST", day, len(t), "post_ids", list(dict.fromkeys(re.findall(r'"post_id":"(\d+)"', t)))[:8], "storyIDs", list(dict.fromkeys(re.findall(r'"(?:storyFBID|story_fbid|top_level_post_id)":\[?"([^"]+)"', t)))[:4], cnt.most_common(14))
+              for pre in list(cnt)[:3]: print("POST   ", pre, path[pre].most_common(3))
+              print("POST   total", re.findall(r'"total_count":(\d+)', t)[:8])
               time.sleep(4)
           P
           timeout 200 python3 /tmp/p.py
