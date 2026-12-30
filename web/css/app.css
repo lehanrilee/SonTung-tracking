@@ -1265,6 +1265,7 @@ button.tt-say:hover { border-color: var(--red); }
 .cdn-photo { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; margin-bottom: 16px; border-radius: 10px; background: #0c3b22; }
 .cdn-photo.person { aspect-ratio: 4 / 3; object-fit: cover; }
 .cdn-photo.wide { aspect-ratio: 16 / 9; object-position: 50% 15%; }
+.cdn-stage { margin: 24px 0 10px; }
 .cdn-who { display: flex; align-items: center; gap: 12px; }
 .cdn-who img { flex: none; width: 64px; height: 36px; object-fit: cover; border-radius: 6px; }
 .cdn-who img.face { width: 40px; height: 40px; border-radius: 50%; }

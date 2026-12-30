@@ -55,6 +55,19 @@ def away(shows: List[Dict], text: str) -> bool:
                and not (s.get("here") and re.search(s["here"], low)) for s in shows)
 
 
+def on_stage(cfg: Dict, artist: Dict, text: str) -> bool:
+    """A clip about the artist also names their own show of the event ("stage": the show's hashtag), or a countdown
+    without naming another of the shows."""
+    named = set()
+    for s in cfg.get("shows") or []:
+        low = tiktok.fold(text)
+        if s.get("not"):
+            low = re.sub(s["not"], "|", low)
+        if s.get("brand") and re.search(s["brand"], low):
+            named.add(s["tag"])
+    return artist.get("stage") in named or not named and bool(re.search("countdown|demnguoc", tiktok.fold(text)))
+
+
 def judge_again(cfg: Dict, state: Dict) -> None:
     """The rule for a name changed: what was kept under the old one is judged by the new one."""
     rule = [[a.get(k) for k in ("tag", "name_match", "unless", "needs", "match", "elsewhere", "here")] for a in cfg["artists"] + cfg.get("shows", [])]
@@ -172,8 +185,8 @@ class Watch:
                 if p:
                     c.update({k: p.get(k) for k in COUNTS}, read=self.ts)
             self.db.set_setting(b["clips_key"], state)
-            print("countdown clips: %s · đọc lúc %s" % (" · ".join("%s %d clip %d view %d kênh" % (
-                a["tag"], v["count"], v["views"], v["channels"]) for a in b["artists"] for v in [view(self.db, b, a["tag"], self.ts)]),
+            print("countdown clips: %s · đọc lúc %s" % (" · ".join("%s %d clip %d view %d kênh (%d clip %d view cùng show)" % (
+                a["tag"], v["count"], v["views"], v["channels"], v["stage"]["count"], v["stage"]["views"]) for a in b["artists"] for v in [view(self.db, b, a["tag"], self.ts)]),
                 time.strftime("%H:%M %d/%m", time.gmtime(state["at"] + 7 * HOUR)) if state.get("at") else "chưa"), flush=True)
 
 
@@ -192,8 +205,9 @@ def view(db, cfg: Dict, tag: str, ts: int, hide=lambda c: False) -> Dict:
         ts = state.get("at") or ts
     rows = sorted((c for c in (state.get("clips") or {}).values() if tag in c["about"] and c.get("views") is not None
                    and ts - c["at"] <= WINDOW), key=lambda c: -c["views"])
-    fans = next((a.get("fans") or [] for a in cfg.get("artists") or [] if a["tag"] == tag), [])
+    artist = next((a for a in cfg.get("artists") or [] if a["tag"] == tag), {})
+    fans = artist.get("fans") or []
     channels = sum(1 for h, c in (state.get("channels") or {}).items() if c.get("read")
                    and (h in (cfg.get("news") or []) or h in fans or tag in c.get("about", {})))
-    return dict(total(rows), at=state.get("at"), channels=channels, top=[short(c) for c in rows if not hide(c)][:SHOWN],
+    return dict(total(rows), at=state.get("at"), channels=channels, stage=total([c for c in rows if on_stage(cfg, artist, c.get("text") or "")]), top=[short(c) for c in rows if not hide(c)][:SHOWN],
                 unclear=sum(ts - at <= WINDOW for at in (state.get("unclear") or {}).get(tag, {}).values()))
