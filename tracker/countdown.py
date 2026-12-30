@@ -178,6 +178,58 @@ def view(db) -> Dict:
                        for e in db.get_setting("events_config", []) or []]}
 
 
+def number(n: int) -> str:
+    return "{:,}".format(n).replace(",", ".")
+
+
+def lead(label: str, rows: List, unit: str, enough: bool = True, sign: str = "") -> Dict:
+    """Who leads one measure: {"label", "text", "first": name, "" for a tie, None when there is too little to tell}.
+    ``rows``: [(name, value or None)]. Level: a gap of 2 at most, or under a tenth of the leader's figure."""
+    if len(rows) < 2 or any(v is None for _, v in rows):
+        return {"label": label, "text": "chưa có số", "first": None}
+    rows = sorted(rows, key=lambda r: -r[1])
+    (name, top), (second, next_) = rows[:2]
+    if not enough or top < 5:
+        return {"label": label, "text": "chưa đủ số để so", "first": None}
+    level = [r for r in rows if top - r[1] <= 2 or top - r[1] < top / 10]
+    if len(level) > 1:
+        return {"label": label, "text": "%s ngang nhau (%s %s)" % (" và ".join(r[0] for r in level), " và ".join(sign + number(r[1]) for r in level), unit), "first": ""}
+    return {"label": label, "text": "%s dẫn với %s%s %s, nhiều hơn %s so với %s" % (name, sign, number(top), unit, number(top - next_), second), "first": name}
+
+
+def verdict(d: Dict, over: bool = False) -> List[Dict]:
+    """Who is ahead, in a sentence, then measure by measure: the shows, then the artists. One rule for everyone, set
+    without looking at who it favours: ahead is whoever leads more of the measures that have enough figures."""
+    out = []
+    for kind, rows in (("Show", d["shows"]), ("Nghệ sĩ", d["artists"])):
+        if len(rows) < 2:
+            continue
+        said = lead("YouTube nhắc tên", [(s["name"], s.get("said")) for s in rows], "video")
+        alike = [s for s in rows if not s.get("mixed")]
+        tags = lead("Hashtag TikTok", [(s["name"], (s.get("all") or {}).get("videos")) for s in alike], "video mới", sign="+")
+        lines, counted = [tags, said], [tags, said]
+        if kind == "Nghệ sĩ":
+            found = [s.get("clips") or {} for s in rows]
+            lines.insert(0, lead("Clip viral TikTok", [(s["name"], c.get("views") if c.get("at") else None) for s, c in zip(rows, found)], "lượt xem",
+                                 enough=sum(c.get("count") or 0 for c in found) >= 5))
+            counted = [m for m in lines if m is not tags or len(alike) == len(rows)]
+            if len(alike) < len(rows):
+                tags["text"] += ". Không tính vào kết luận, vì #%s lẫn người khác" % ", #".join(s["tag"] for s in rows if s.get("mixed"))
+        told = [m for m in counted if m["first"] is not None]
+        wins = sorted(((sum(m["first"] == s["name"] for m in told), s["name"]) for s in rows), key=lambda w: -w[0])
+        if not told:
+            text = "Chưa đủ số để nói ai nhỉnh hơn"
+        elif wins[0][0] == wins[1][0]:
+            text = "Đang ngang nhau" if not over else "Ngang nhau"
+        else:
+            text = "%s %s hơn" % (wins[0][1], "nhỉnh" if over else "đang nhỉnh")
+        if told:
+            text += " (%s)" % ("mới có 1 mục đủ số" if len(told) == 1 else "dẫn %d trên %d mục đủ số" % (wins[0][0], len(told)) if wins[0][0] > wins[1][0]
+                               else "xét %d mục đủ số" % len(told))
+        out.append({"kind": kind, "text": text, "lines": [{k: m[k] for k in ("label", "text")} for m in lines]})
+    return out
+
+
 PUBLIC = ("tag", "name", "photo", "face", "color", "place", "time", "who", "also", "show", "at", "videos", "views", "all", "night", "hour", "points", "said")
 
 
@@ -222,13 +274,17 @@ def result(db, cfg: Dict) -> Optional[Dict]:
     shows = [row(s, [r for r in every[s["tag"]] if r[0] >= start]) for s in cfg["shows"]]
     artists, own = [], cfg.get("artists") or []
     series = {t: rows_of(cfg, state, t) for t in [s["tag"] for s in own]}
-    first = max(rows[0][0] for rows in series.values()) if series and all(series.values()) else None
+    # "mixed": a hashtag shared with someone else. It is shown from its own first reading and never compared.
+    alike = [s["tag"] for s in own if not s.get("mixed")]
+    first = max(series[t][0][0] for t in alike) if alike and all(series.values()) else None
     if first:
-        series = {t: [r for r in rows if r[0] >= first] for t, rows in series.items()}
+        series = {t: [r for r in rows if r[0] >= first or t not in alike] for t, rows in series.items()}
         for s in own:
             artists.append(dict(row(s, series[s["tag"]]), clips=clips.view(db, cfg, s["tag"], now()) if s.get("name_match") else None))
-        artists.sort(key=lambda s: -(s["all"] or {}).get("videos", 0))
+        # By the views of their clips, found and judged the same way for all; the hashtags only when none is mixed.
+        artists.sort(key=lambda s: (-((s["clips"] or {}).get("views") or 0), 0 if len(alike) < len(own) else -(s["all"] or {}).get("videos", 0)))
     # Decided before any result was known: new videos first, their views only between equals.
     shows.sort(key=lambda s: (-(s["all"] or {}).get("videos", 0), -(s["all"] or {}).get("views", 0)))
-    return {"from": start, "night": cfg["night"], "until": cfg["until"], "shows": shows,
+    return {"verdict": verdict({"shows": shows, "artists": artists}, now() > cfg["until"]),
+            "from": start, "night": cfg["night"], "until": cfg["until"], "shows": shows,
             "artists": artists, "artists_from": first, "searched": yt.get("at"), "notes": cfg.get("notes") or []}

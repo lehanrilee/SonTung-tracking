@@ -65,7 +65,7 @@
         "artists": [
           {"tag": "sontungmtp", "name": "Sơn Tùng M-TP", "main": true, "color": "#e50914", "photo": "cd27-sontung.webp", "face": "cd27-sontung-mat.webp", "show": "Heineken Countdown", "search": "\"sơn tùng\"",
            "name_match": "sontung", "own": "capyboiii_7", "seeds": ["sontungmtp", "sontung", "sontungmtpsky", "sontungmtp2026", "heinekencountdown2027"]},
-          {"tag": "soobinhoangson", "name": "SOOBIN", "color": "#ffb020", "hint": "Có thể thấp hơn thực tế, vì nhiều video chỉ gắn #soobin", "photo": "cd27-soobin.webp", "face": "cd27-soobin-mat.webp", "show": "Tiger Remix", "search": "soobin -txt -yeonjun -beomgyu -taehyun",
+          {"tag": "soobin", "name": "SOOBIN", "mixed": true, "color": "#ffb020", "hint": "Gồm cả video về Soobin của TXT, nên không dùng để so với hai người kia", "photo": "cd27-soobin.webp", "face": "cd27-soobin-mat.webp", "show": "Tiger Remix", "search": "soobin -txt -yeonjun -beomgyu -taehyun",
            "name_match": "soobin", "unless": "txt|#moa#|yeonjun|beomgyu|taehyun|hueningkai|huening|choisoobin|tomorrowxtogether|tubatu|moafandom",
            "needs": "hoangson|tigerremix|nguyenhue|spacespeakers|anhtraivuotngan|atvncg|allrounder|vpop|nhacviet|#kingdom#|#sibun#|xindunglangim|phiasaumotcogai|muchavonhan|binz|rhymastic|touliver|slimv|hoangthuylinh|toctien|trucnhan|quanghungmasterd|sontung|buicongnam|osad|2pillz",
            "own": "", "seeds": ["soobinhoangson", "spacespeakers", "soobin_hoangson", "soobinhoàngsơn", "tigerremix2027"]},
@@ -74,13 +74,14 @@
         ],
         "notes": [
           "SOOBIN trùng tên với Soobin của nhóm TXT (Hàn Quốc), nên clip TikTok và video YouTube ghi “SOOBIN” được xét theo caption. Có Tiger Remix, bài hát hay nghệ sĩ Việt đi cùng thì tính. Có TXT, MOA, Yeonjun hay chữ Hàn thì không. Không rõ là ai thì bỏ ra và ghi số đã bỏ.",
-          "Hashtag không xét theo caption được: #soobin lẫn cả hai người nên không tính, chỉ đếm #soobinhoangson. Vì vậy số hashtag của SOOBIN thường thấp hơn thực tế.",
+          "SOOBIN đang dùng #SOOBIN, trùng với hashtag của Soobin TXT. TikTok chỉ cho đọc tổng số video, không tách được theo người. Vì vậy số này chỉ để tham khảo, có giờ bắt đầu riêng và không vẽ chung biểu đồ.",
           "Quang Hùng MasterD có tên ở cả Tiger Remix và Hanoi Countdown."],
         "news": ["showbeat_official", "theanh28entertainment", "bimatshow.biz", "amthanhshowbiz", "tiin.vn", "kenh14official", "theanh28musicc", "vbizstories", "congg_showbiz", "showbiznuplum", "khetshowbiz", "mznews_official"],
         "baseline": [
           {"at": "2026-12-30T23:12:50+07:00", "heinekencountdown2027": [288, 41902941], "tigerremix2027": [280, 525524], "hanoicountdown2027": [191, 1787822]},
           {"at": "2026-12-30T23:28:33+07:00", "heinekencountdown2027": [293, 41965326], "tigerremix2027": [280, 525939], "hanoicountdown2027": [194, 1794720], "sontungmtp": [1091347, 28691626892]},
-          {"at": "2026-12-30T23:33:30+07:00", "sontungmtp": [1091353, 28691888963], "soobinhoangson": [90586, 2257820413], "quanghungmasterd": [1777064, 19518397983]}
+          {"at": "2026-12-30T23:33:30+07:00", "sontungmtp": [1091353, 28691888963], "quanghungmasterd": [1777064, 19518397983]},
+          {"at": "2026-12-31T00:27:52+07:00", "soobin": [1910013, 28844849386]}
         ]
       }
     }
