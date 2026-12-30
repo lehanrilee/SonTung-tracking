@@ -16,7 +16,7 @@ TOP = 20
 # Different spellings of one word.
 SAME = {"zai": "trai", "chai": "trai", "kỉ": "kỷ", "iu": "yêu", "yeu": "yêu", "lun": "luôn", "bn": "bạn", "dc": "được",
         "đc": "được", "ko": "không", "k": "không", "kh": "không", "hok": "không", "hong": "không", "hông": "không",
-        "khong": "không", "đẹt": "đẹp", "dep": "đẹp", "xếp": "sếp", "sep": "sếp", "clip": "video", "vid": "video",
+        "khong": "không", "đẹt": "đẹp", "dep": "đẹp", "xếp": "sếp", "sep": "sếp", "cmt": "bình luận", "clip": "video", "vid": "video",
         "tóptóp": "tóp tóp", "ck": "chồng", "vk": "vợ", "e": "em", "a": "anh", "ad": "admin", "mng": "mọi người",
         "nhìu": "nhiều", "qá": "quá", "wa": "quá", "wá": "quá", "tung": "tùng", "sontung": "sơn tùng", "sơntùng": "sơn tùng",
         "sontungmtp": "sơn tùng", "sơntùngmtp": "sơn tùng", "mtp": "m-tp", "nx": "nữa", "nv": "nhân vật"}
@@ -30,7 +30,7 @@ tới về ra vào lên xuống qua lại để như bằng theo cùng cả mọ
 muốn cần đến khi lúc giờ hôm ngày tháng tuần sáng tối trưa chiều mai xưa trước sau ngay liền tôi t tao tui mình m mày
 mầy bạn b em anh chị c cô bác chú ông bà cháu nó hắn họ ta chúng tụi bọn mấy ai người ng thằng đứa ổng bả ảnh chỉ
 lần kiểu cứ toàn hết xong đều riêng nhất hơn đúng sai vẫn ngta tự bao đủ thêm bên cạnh giống khác khỏi
-nghe hát bài đứng ngồi nhìn trông tưởng tượng gọi kêu bảo hỏi trả lời mất lấy đưa đem mang chơi dùng ngoài
+càng mong xin nghe hát bài đứng ngồi nhìn trông tưởng tượng gọi kêu bảo hỏi trả lời mất lấy đưa đem mang chơi dùng ngoài
 ha hà hehe hihi haha hahaha kkk kk hí hú huhu hic hj hi hề lô alo ok oke okie okê uh um wow he h hh s x p d g o i u y n l q w tr
 the an and or of to in on at is are was be it its this that these those my your his her our their me him us them you
 we they she he do does did so too very just not no yes with for from by as but if when what who how why where there here
@@ -38,6 +38,7 @@ have has had will can could would should im dont all more much get got go like
 """.split())
 # Half of a longer word more often than a word: fine inside a phrase ("nổi tiếng"), left out alone.
 HALF = frozenset("""
+ga ca ac st quyết cuốn trung chịu tên
 thể tiếng tế tình hào dễ khó công tạo fl chàng vn thời hồi âm giới đầu dạo thành biến ùa sự phần vụ việc điều chỗ nơi trời tận hẳn hoá hóa cách tính lượt bắt chạy
 tiếp giữa đời số loại nhà gần xa lớn nhỏ to nhau vẻ chắc kẻo miễn dù đỡ hôn hong hem bít bik bit rùi òi mỗi nổi phương hồn đáng chăm biết tuổi mới trai
 """.split())
@@ -78,6 +79,8 @@ def _phrases(people: List[List[List[str]]], least: int) -> Set[Tuple[str, ...]]:
     for ph in [p for p in keep if len(p) == 3]:
         if any(s in keep and found[ph] < 0.6 * found[s] for s in (ph[:2], ph[1:])):
             keep.discard(ph)
+        else:
+            keep -= {ph[:2], ph[1:]} - {("sơn", "tùng")}  # "tôn hoa sen" is not also "hoa sen"
     return keep
 
 
