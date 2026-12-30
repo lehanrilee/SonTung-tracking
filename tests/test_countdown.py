@@ -91,6 +91,15 @@ class CountdownTest(unittest.TestCase):
         self.assertEqual(self.read(T0 + HOUR + 300, a2027=(103, 1), b2027=(60, 1)), 0)
         self.assertEqual(self.read(cd.moment(CONFIG["until"]) + 1, a2027=(103, 1), b2027=(60, 1)), 0)
 
+    def test_the_last_figures_stay_for_good(self):
+        tags = [s["tag"] for s in cd.battles(self.db, T0)[0]["shows"] + cd.battles(self.db, T0)[0]["artists"]]
+        self.read(T0, **{t: (10, 100) for t in tags})
+        self.read(T0 + HOUR, **{t: (15, 200) for t in tags})
+        last, end = self.battle(), cd.moment(CONFIG["until"])
+        self.assertEqual(cd.battles(self.db, end + 400 * 86400), [])
+        with mock.patch.object(cd, "now", return_value=end + 400 * 86400):  # a year later, for Wrapped
+            self.assertEqual(self.battle(), last)
+
     def test_names_said_without_the_hashtag(self):
         class YT:
             api_key, asked = "k", 0
@@ -139,7 +148,10 @@ class CountdownTest(unittest.TestCase):
 
     def test_the_real_config(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "tracking.json"), encoding="utf-8") as f:
-            c = cd.events(json.load(f)["events"])[-1]["battle"]
+            e = cd.events(json.load(f)["events"])[-1]
+        c = e["battle"]
+        for name in [e["photo"]] + [s[k] for s in cd.tracked(c) for k in ("photo", "face") if s.get(k)]:
+            self.assertTrue(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "assets", name)), name)
         self.assertTrue(all(c["baseline"][s["tag"]] for s in cd.tracked(c)))
         self.assertEqual(len({c["baseline"][t][-1][0] for t in [a["tag"] for a in c["artists"]]}), 1)
         self.assertEqual([(a["tag"], len(a["seeds"])) for a in c["artists"]],
