@@ -139,6 +139,7 @@ const STATIC_FILES = [
   [/^\/api\/records$/, () => "data/records.json"],
   [/^\/api\/viberate$/, () => "data/viberate.json"],
   [/^\/api\/alerts$/, () => "data/alerts.json"],
+  [/^\/api\/events$/, () => "data/events.json"],
 ];
 async function getJSON(url) {
   const res = await fetch(`${url}?v=${encodeURIComponent(dataVersion)}`);
@@ -4866,7 +4867,7 @@ function cdClips(d) {
   return `<div class="section"><h2 class="h3">Clip TikTok nhiều thảo luận trong 48 giờ qua</h2>
     <div class="table-wrap"><table class="cdn-table"><thead><tr><th>Nghệ sĩ</th><th class="r">Lượt xem</th><th class="r">Thích</th><th class="r">Bình luận</th><th class="r">Chia sẻ</th><th class="r">Số clip tìm thấy</th></tr></thead>
       <tbody>${rows.map((s) => `<tr><td>${evWho(s)}</td>${n(s.clips.views)}${n(s.clips.likes)}${n(s.clips.comments)}${n(s.clips.shares)}<td class="r num">${fmt(s.clips.count)}${s.clips.unclear ? `<br><small class="faint">bỏ ${fmt(s.clips.unclear)} clip không rõ là&nbsp;ai</small>` : ""}</td></tr>`).join("")}</tbody></table></div>
-    <div class="grid g3 cdn-clips">${rows.map((s) => `<div class="card"><h3 class="card-title">${evWho(s)}</h3>${s.clips.top.length ? `<ol>${s.clips.top.map((c) => `<li><a href="${TT_ROOT}/@${encodeURIComponent(c.handle)}/video/${encodeURIComponent(c.id)}" target="_blank" rel="noopener noreferrer"><b class="num">${fmt(c.views)}</b> lượt xem ↗</a>
+    <div class="grid ${rows.length > 1 ? "g3" : ""} cdn-clips">${rows.map((s) => `<div class="card"><h3 class="card-title">${evWho(s)}</h3>${s.clips.top.length ? `<ol>${s.clips.top.map((c) => `<li><a href="${TT_ROOT}/@${encodeURIComponent(c.handle)}/video/${encodeURIComponent(c.id)}" target="_blank" rel="noopener noreferrer"><b class="num">${fmt(c.views)}</b> lượt xem ↗</a>
       <small class="num">${fmt(c.likes)} thích · ${fmt(c.comments)} bình luận · ${fmt(c.shares)} chia sẻ</small><small>@${esc(c.handle)} · ${fmtDT(c.at)}</small><p>${esc(c.text)}</p></li>`).join("")}</ol>` : `<div class="empty">Chưa tìm thấy clip nào.</div>`}</div>`).join("")}</div>
     <p class="faint wk-made">Tìm lúc ${fmtDT(Math.max(...rows.map((s) => s.clips.at)))}. Đây là những clip app tìm được, không phải tất cả clip trên&nbsp;TikTok.</p></div>`;
 }
@@ -4875,7 +4876,7 @@ async function pageEvents() {
   const asked = location.hash.replace(/^#\/?/, "").split(/[?/]/)[1];
   if (S.event === null) S.event = (events.find((e) => e.id === asked) || events[0] || {}).id || "";
   return `<section class="page cdn nr">
-    ${pageHead("Sự", "kiện.", "Show và event có Sơn&nbsp;Tùng&nbsp;M-TP,<br>kèm so sánh với đối thủ khi&nbsp;cần.", "photo-stadium.jpg", "Sơn Tùng M-TP", "r")}
+    ${pageHead("Sự", "kiện.", "Show và event có Sơn&nbsp;Tùng&nbsp;M-TP" + (NEUTRAL ? "." : ",<br>kèm so sánh với đối thủ khi&nbsp;cần."), "photo-stadium.jpg", "Sơn Tùng M-TP", "r")}
     ${events.length ? events.map((e, i) => {
       const on = e.id === S.event, id = `ev-${e.id}`, [year, month] = e.date.split("-"), before = i ? events[i - 1].date : "";
       const count = (start) => `<small class="num">${events.filter((x) => x.date.startsWith(start)).length} sự kiện</small>`;
@@ -4889,7 +4890,40 @@ async function pageEvents() {
 }
 const evPhoto = (s, cls) => (s.photo ? `<img class="${cls}" src="assets/${esc(s.photo)}" alt="${esc(s.name)}" loading="lazy">` : "");
 const evWho = (s, more = "") => `<div class="cdn-who">${s.face || s.photo ? `<img class="${s.face ? "face" : ""}" src="assets/${esc(s.face || s.photo)}" alt="" loading="lazy">` : ""}<div><b>${esc(s.name)}</b>${more}</div></div>`;
+// The public page: his own show and his own numbers, nothing to compare with (tracker/countdown.py, public_view).
+function ownBody(e) {
+  const d = e.own, note = e.note ? `<p>${esc(e.note)}</p>` : "", tag = (s) => `<a class="src-link" href="${TT_ROOT}/tag/${encodeURIComponent(s.tag)}" target="_blank" rel="noopener">#${esc(s.tag)} ↗</a>`;
+  if (!d) return note || `<p class="muted">Sự kiện này chưa có số&nbsp;liệu.</p>`;
+  const night = (s) => (s.night ? `<br>Từ ${fmtDT(d.night)}: ${cdNum(s.night, "videos")}` : "");
+  const said = (s) => `<br>Nhắc tên trên YouTube: ${isNum(s.said) ? `<b class="num">${fmt(s.said)}</b> video mới` : `<span class="faint">${NA}</span>`}`;
+  return `${note}<div class="grid g2">${d.shows.map((s) => `<div class="card cdn-show">${evPhoto(s, "cdn-photo")}
+      <h3 class="card-title">${esc(s.name)}</h3><small>${tag(s)}</small>
+      <div class="cdn-big num">${signed(s.all?.videos ?? 0)}</div><small>video TikTok mới từ ${fmtDT(d.from)}</small>
+      <p>Lượt xem tăng: ${cdNum(s.all, "views")}<br>1 giờ qua: ${cdNum(s.hour, "videos")}${night(s)}${said(s)}</p>
+      <p>${esc(s.place)}<br>${esc(s.time)}</p><p class="faint">${esc(s.who)}</p>
+      <p class="faint">Tổng <span class="num">${fmt(s.videos)}</span> video, <span class="num">${fmt(s.views)}</span> lượt&nbsp;xem</p></div>`).join("")}
+    ${d.artists.map((s) => `<div class="card cdn-show">${evPhoto(s, "cdn-photo person wide")}
+      <h3 class="card-title">${esc(s.name)}</h3><small>${tag(s)}</small>
+      <div class="cdn-big num">${s.all ? signed(s.all.videos) : NA}</div><small>video TikTok tăng thêm từ ${fmtDT(d.artists_from)}</small>
+      <p>1 giờ qua: ${cdNum(s.hour, "videos")}${night(s)}${said(s)}</p>
+      <p class="faint">Tổng <span class="num">${fmt(s.videos)}</span> video&nbsp;TikTok</p></div>`).join("")}</div>
+    ${cdClips(d)}
+    <div class="section"><h2 class="h3">Video mới theo thời gian</h2><div class="grid g2"><div class="card"><h3 class="card-title">${d.shows.map((s) => esc(s.name)).join(", ")}</h3><div class="chart-box sm"><canvas id="cdChart"></canvas></div></div>
+      ${d.artists.length ? `<div class="card"><h3 class="card-title">${d.artists.map((s) => `#${esc(s.tag)}`).join(", ")}</h3><div class="chart-box sm"><canvas id="cdArtists"></canvas></div></div>` : ""}</div></div>
+    ${methodNote("Cách đo:", [
+      "Đếm số video của hashtag chính thức của show và hashtag tên Sơn&nbsp;Tùng&nbsp;M-TP trên TikTok, tính từ lần đọc đầu&nbsp;tiên.",
+      "Số tăng thêm đã trừ video bị xoá, nên có lúc&nbsp;âm. Hashtag tên nghệ sĩ nói về nghệ sĩ nói chung, không chỉ về&nbsp;show.",
+      "Phần nhắc tên đếm trên YouTube: video mới có tên show hoặc tên nghệ sĩ trong tiêu đề hay mô tả, không cần hashtag. Đây là mẫu YouTube trả về, không phải tất&nbsp;cả.",
+      "Clip nhiều thảo luận: clip có tên Sơn&nbsp;Tùng trong caption, không tính kênh của chính nghệ&nbsp;sĩ. Danh sách không hiện một số clip nhắc tới nghệ sĩ&nbsp;khác.",
+      "Tổng lượt xem có thể gồm cả video quảng&nbsp;cáo. Chưa có Facebook và&nbsp;Threads.",
+      ...d.shows.filter((s) => s.also).map((s) => `#${esc(s.tag)} ${esc(s.also)}.`),
+      `Đọc lại khoảng 15 phút một lần, tới ${fmtDT(d.until)}. TikTok có thể cập nhật số&nbsp;trễ.`,
+    ])}
+    ${src([["TikTok", TT_ROOT]])}
+    <p class="faint wk-made">Số đọc lúc ${fmtDT(Math.min(...d.shows.map((s) => s.at)))}</p>`;
+}
 function eventBody(e) {
+  if (NEUTRAL) return ownBody(e);
   const d = e.battle, note = e.note ? `<p>${esc(e.note)}</p>` : "";
   if (!d) return note || `<p class="muted">Sự kiện này không so sánh với đối&nbsp;thủ.</p>`;
   const sum = d.shows.reduce((n, s) => n + Math.max(0, s.all?.videos || 0), 0), at = Math.min(...d.shows.map((s) => s.at));
@@ -4905,7 +4939,7 @@ function eventBody(e) {
       <h3 class="card-title">${esc(s.name)}</h3><small>${esc(s.show)} · <a class="src-link" href="${TT_ROOT}/tag/${encodeURIComponent(s.tag)}" target="_blank" rel="noopener">#${esc(s.tag)} ↗</a></small>
       <div class="cdn-big num">${s.all ? signed(s.all.videos) : NA}</div><small>video TikTok tăng thêm từ ${fmtDT(d.artists_from)}</small>
       <p>1 giờ qua: ${cdNum(s.hour, "videos")}${s.night ? `<br>Từ ${fmtDT(d.night)}: ${cdNum(s.night, "videos")}` : ""}<br>Nhắc tên trên YouTube: ${isNum(s.said) ? `<b class="num">${fmt(s.said)}</b> video mới${s.said_unclear ? `, bỏ ${fmt(s.said_unclear)} video không rõ là&nbsp;ai` : ""}` : `<span class="faint">${NA}</span>`}</p>
-      <p class="faint">Tổng <span class="num">${fmt(s.videos)}</span> video TikTok${s.tag === "soobinhoangson" ? "<br>Có thể thấp hơn thực tế, vì nhiều video chỉ gắn&nbsp;#soobin" : ""}</p></div>`).join("")}</div>
+      <p class="faint">Tổng <span class="num">${fmt(s.videos)}</span> video TikTok${s.hint ? `<br>${esc(s.hint)}` : ""}</p></div>`).join("")}</div>
       <div class="card cdn-chart"><h3 class="card-title">Video TikTok tăng thêm của từng nghệ sĩ</h3><div class="chart-box sm"><canvas id="cdArtists"></canvas></div></div></div>` : ""}
     ${cdClips(d)}
     <div class="section"><h2 class="h3">Nhắc tên show, không cần hashtag (YouTube)</h2><div class="table-wrap"><table class="cdn-table"><thead><tr><th>Show</th><th class="r">Video mới tìm thấy</th></tr></thead>
@@ -4918,13 +4952,11 @@ function eventBody(e) {
       "TikTok không cho tìm theo caption khi chưa đăng nhập, nên phần xếp hạng show chưa có video không gắn&nbsp;hashtag.",
       "Phần nhắc tên đếm trên YouTube: video mới có tên show, hoặc “countdown” kèm địa điểm, trong tiêu đề hay mô tả. Mỗi video chỉ tính một lần cho mỗi show. Đây là mẫu YouTube trả về, không phải tất cả, nên không dùng để xếp&nbsp;hạng.",
       "Mỗi nghệ sĩ đếm một hashtag tên đầy đủ, cùng một giờ bắt đầu. Số tăng thêm đã trừ video bị xoá, nên có lúc&nbsp;âm. Hashtag này nói về nghệ sĩ nói chung, nên không cộng vào số của&nbsp;show.",
-      "SOOBIN trùng tên với Soobin của nhóm TXT (Hàn Quốc), nên clip TikTok và video YouTube ghi “SOOBIN” được xét theo caption. Có Tiger Remix, bài hát hay nghệ sĩ Việt đi cùng thì tính. Có TXT, MOA, Yeonjun hay chữ Hàn thì không. Không rõ là ai thì bỏ ra và ghi số đã&nbsp;bỏ.",
-      "Hashtag không xét theo caption được: #soobin lẫn cả hai người nên không tính, chỉ đếm #soobinhoangson. Vì vậy số hashtag của SOOBIN thường thấp hơn thực&nbsp;tế.",
       "Clip nhiều thảo luận: app tìm theo cùng một cách cho mỗi nghệ sĩ, từ số hashtag gốc bằng nhau, các kênh vừa đăng về nghệ sĩ đó và cùng một danh sách kênh tin giải trí. Clip có tên nghệ sĩ trong caption mới được tính, không cần hashtag. Không tính kênh của chính nghệ&nbsp;sĩ.",
       "Không tính lượt xem của hashtag nghệ sĩ, vì TikTok trả số lệch nhau hàng chục triệu giữa các lần&nbsp;đọc.",
       "Tổng lượt xem có thể gồm cả video quảng cáo, nên không dùng để xếp&nbsp;hạng.",
       ...d.shows.filter((s) => s.also).map((s) => `#${esc(s.tag)} ${esc(s.also)}.`),
-      "Quang Hùng MasterD có tên ở cả Tiger Remix và Hanoi&nbsp;Countdown.",
+      ...(d.notes || []).map(esc),
       `Đọc lại khoảng 15 phút một lần, tới ${fmtDT(d.until)}. TikTok có thể cập nhật số trễ, và số giảm khi video bị&nbsp;xoá.`,
     ])}
     ${src([["TikTok", TT_ROOT]])}
@@ -4939,11 +4971,9 @@ async function afterEvents() {
   }));
   const canvas = $("#cdChart");
   if (!canvas) return;
-  const { shows, artists } = (await api("/api/events")).events.find((e) => e.id === S.event).battle;
-  const color = { heinekencountdown2027: "#34d399", tigerremix2027: "#ffb020", hanoicountdown2027: "#3ec7ff" };
-  lineChart(canvas, shows.map((s, i) => ({ name: s.name, points: s.points, color: color[s.tag] || SONG_COLORS[i % SONG_COLORS.length] })));
-  const own = { sontungmtp: "#e50914", soobinhoangson: "#ffb020", quanghungmasterd: "#3ec7ff" };
-  if ($("#cdArtists")) lineChart($("#cdArtists"), artists.map((s, i) => ({ name: s.name, points: s.points, color: own[s.tag] || SONG_COLORS[i % SONG_COLORS.length] })));
+  const { shows, artists } = (await api("/api/events")).events.map((e) => (e.id === S.event ? e.battle || e.own : null)).find(Boolean);
+  lineChart(canvas, shows.map((s, i) => ({ name: s.name, points: s.points, color: s.color || SONG_COLORS[i % SONG_COLORS.length] })));
+  if ($("#cdArtists")) lineChart($("#cdArtists"), artists.map((s, i) => ({ name: s.name, points: s.points, color: s.color || SONG_COLORS[i % SONG_COLORS.length] })));
 }
 
 /* ======================================================= chrome & render */
@@ -5004,7 +5034,7 @@ function route() {
   const key = location.hash.replace(/^#\/?/, "").split("?")[0];
   const [tab, song] = key.split("/");
   let page = ROUTES[tab] || "dashboard";
-  if (STATIC && (page === "settings" || (NEUTRAL && ["rivals", "weekly", "wrapped", "events"].includes(page)))) {
+  if (STATIC && (page === "settings" || (NEUTRAL && ["rivals", "weekly", "wrapped"].includes(page)))) {
     page = "dashboard";
     history.replaceState(null, "", "#/");
   }
@@ -5285,7 +5315,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeading
   if (LEAVING) return;
   if (STATIC) {
     $$('#tabs a[data-page="settings"]').forEach((a) => a.remove());
-    if (NEUTRAL) $$('#tabs a:is([data-page="rivals"], [data-page="weekly"], [data-page="wrapped"], [data-page="events"])').forEach((a) => a.remove());
+    if (NEUTRAL) $$('#tabs a:is([data-page="rivals"], [data-page="weekly"], [data-page="wrapped"])').forEach((a) => a.remove());
     if (PRIVATE_PAGE || localStorage.getItem("st_vault_key")) {
       // Only on the owner's devices: says which version this is and switches to the other one.
       const chip = Object.assign(document.createElement("a"), PRIVATE_PAGE

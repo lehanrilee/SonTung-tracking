@@ -70,7 +70,8 @@ def settle(cfg: Dict) -> Dict:
             raise ValueError("%s: thiếu seeds" % s["tag"])
     base = {t: [[moment(b["at"]), *map(int, b[t])] for b in cfg.get("baseline") or [] if t in b]
             for t in [s["tag"] for s in shows + artists]}
-    return {"until": moment(cfg["until"]), "night": moment(cfg["night"]), "shows": shows, "artists": artists, "news": cfg.get("news") or [], "baseline": base}
+    return {"until": moment(cfg["until"]), "night": moment(cfg["night"]), "shows": shows, "artists": artists, "news": cfg.get("news") or [],
+            "notes": cfg.get("notes") or [], "baseline": base}
 
 
 def tracked(cfg: Dict) -> List[Dict]:
@@ -177,6 +178,32 @@ def view(db) -> Dict:
                        for e in db.get_setting("events_config", []) or []]}
 
 
+PUBLIC = ("tag", "name", "photo", "face", "color", "place", "time", "who", "also", "show", "at", "videos", "views", "all", "night", "hour", "points", "said")
+
+
+def public_view(db) -> Dict:
+    """For the public page: every event with Sơn Tùng's own show and his own numbers only (``main`` in the config).
+    The others compared with are left out of the data altogether: no names, numbers, ranks nor clips that name them."""
+    out = []
+    for e in db.get_setting("events_config", []) or []:
+        cfg, own = e["battle"], None
+        full = result(db, cfg) if cfg else None
+        if full:
+            his = [s["tag"] for s in tracked(cfg) if s.get("main")]
+            others = [s for s in tracked(cfg) if s["tag"] not in his]
+
+            def names_others(c):
+                low = tiktok.fold("%s %s" % (c.get("handle"), c.get("text")))
+                return any(s["tag"] in low or re.search(s.get("name_match") or s.get("match") or "$^", low) for s in others)
+            mine = lambda rows: [{k: s[k] for k in PUBLIC if s.get(k) is not None} for s in rows if s["tag"] in his]
+            own = {k: full[k] for k in ("from", "night", "until", "artists_from", "searched")}
+            own.update(shows=mine(full["shows"]), artists=mine(full["artists"]))
+            for a in own["artists"]:
+                a["clips"] = clips.view(db, cfg, a["tag"], now(), names_others)
+        out.append(dict({k: v for k, v in e.items() if k != "battle"}, own=own if own and own["shows"] else None))
+    return {"events": out}
+
+
 def result(db, cfg: Dict) -> Optional[Dict]:
     state = db.get_setting(cfg["key"], {}) or {}
     every = {s["tag"]: rows_of(cfg, state, s["tag"]) for s in cfg["shows"]}
@@ -188,7 +215,7 @@ def result(db, cfg: Dict) -> Optional[Dict]:
     def row(s, rows):
         at, videos, views = rows[-1]
         said = (yt.get("found") or {}).get(s["tag"])
-        return dict({k: v for k, v in s.items() if k not in ("search", "match", "not", "name_match", "unless", "needs", "own", "seeds")}, at=at, videos=videos, views=views,
+        return dict({k: v for k, v in s.items() if k not in ("main", "search", "match", "not", "name_match", "unless", "needs", "own", "seeds")}, at=at, videos=videos, views=views,
                     all=since(rows, rows[0][0]), night=since(rows, cfg["night"]), hour=since(rows, at - HOUR),
                     points=[[r[0], r[1] - rows[0][1]] for r in rows], said=None if said is None else len(said),
                     said_unclear=len((yt.get("unclear") or {}).get(s["tag"], {})))
@@ -204,4 +231,4 @@ def result(db, cfg: Dict) -> Optional[Dict]:
     # Decided before any result was known: new videos first, their views only between equals.
     shows.sort(key=lambda s: (-(s["all"] or {}).get("videos", 0), -(s["all"] or {}).get("views", 0)))
     return {"from": start, "night": cfg["night"], "until": cfg["until"], "shows": shows,
-            "artists": artists, "artists_from": first, "searched": yt.get("at")}
+            "artists": artists, "artists_from": first, "searched": yt.get("at"), "notes": cfg.get("notes") or []}
