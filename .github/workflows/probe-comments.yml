@@ -1,0 +1,38 @@
+name: Probe public Facebook post links (temporary)
+on:
+  push:
+    branches: [claude/project-thread-t9duju]
+    paths: [".github/workflows/probe-comments.yml"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          cat > /tmp/p.py <<'P'
+          import re, sys, time, html
+          sys.path.insert(0, ".")
+          from tracker import social as s
+          pat = r'(?:permalink_url|"url|wwwURL)":"(https:[^"]*(?:posts|reel|videos|permalink|photo|story)[^"]*)"'
+          def show(name, t):
+              ls = list(dict.fromkeys(u.replace("\\/", "/") for u in re.findall(pat, t)))
+              hs = list(dict.fromkeys(html.unescape(u) for u in re.findall(r'href="([^"]*(?:pfbid|/posts/|/reel/|/videos/|fbid=|story)[^"]*)"', t)))
+              print("==", name, len(t), "login" if "Log into Facebook" in t else "open", len(ls), len(hs))
+              for u in ls[:8] + hs[:12]: print("   ", u[:190])
+              for w in ("bong bóng phập phồng", "lấy mồ hôi", "Riêng tôi", "BEHIND THE SCENES"):
+                  if w in t or w.encode("unicode_escape").decode() in t: print("    has:", w)
+          for name, u in (("page", "https://www.facebook.com/MTP.Fan"), ("photos", "https://www.facebook.com/MTP.Fan/photos"),
+                          ("reels", "https://www.facebook.com/MTP.Fan/reels/"), ("posts", "https://www.facebook.com/MTP.Fan/posts")):
+              try:
+                  st, t = s.http_get(u, s.NAVIGATE); show("%s %s" % (name, st), t)
+              except Exception as e: print("==", name, e)
+              time.sleep(3)
+          d = s.render(s.FB_PLUGIN % "https%3A%2F%2Fwww.facebook.com%2FMTP.Fan", size="600,3000"); show("plugin", d)
+          print("plugin hrefs", [html.unescape(u)[:150] for u in dict.fromkeys(re.findall(r'href="([^"]+)"', d)) if "rsrc" not in u][:25])
+          print("plugin ids", list(dict.fromkeys(re.findall(r'(?:post_id|story_fbid|top_level_post_id|ft_ent_identifier|mf_story_key)\W{1,8}(\d{10,})', html.unescape(d))))[:15])
+          d = s.render("https://www.facebook.com/MTP.Fan", size="1280,6000"); show("page rendered", d)
+          P
+          timeout 200 python3 /tmp/p.py
