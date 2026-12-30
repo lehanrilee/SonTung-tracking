@@ -2244,7 +2244,7 @@ function soHistory(n, h) {
 }
 // The networks whose comments the app reads, and how much of them.
 const SO_TALK = {
-  facebook: "App đọc các bình luận Facebook hiện cho người xem chưa đăng nhập (khoảng 100), không phải tất cả. Facebook chỉ cho link của bài mới nhất, nên có từ khoá từ bài đăng cuối tháng 12/2026 trở đi.",
+  facebook: "Facebook chỉ hiện 10 bình luận đứng đầu của mỗi bài cho người xem chưa đăng nhập, nên từ khoá chỉ để tham khảo.",
   x: "App đọc các câu trả lời công khai dưới bài (qua FxTwitter), tối đa khoảng 70 câu mỗi bài.",
 };
 function openPost(key, p) {
@@ -2669,7 +2669,7 @@ function placeCloud() {
 }
 addEventListener("resize", placeCloud);
 // Keywords outside TikTok (tracker/talk.py): one line below a post in a table, the whole cloud in its window.
-const talkLine = (t) => (t?.words?.length ? `<span class="talk-line"><span class="faint">Bình luận nhắc nhiều:</span> <b>${t.words.slice(0, 3).map(([x]) => esc(x)).join(" · ")}</b></span>` : "");
+const talkLine = (t) => (t?.words?.length ? `<span class="talk-line"><span class="faint">Bình luận nhắc nhiều${t.read < 50 ? ` (trong ${fmt(t.read)} bình luận)` : ""}:</span> <b>${t.words.slice(0, 3).map(([x]) => esc(x)).join(" · ")}</b></span>` : "");
 function talkBox(t, how) {
   const body = !t ? `<p class="faint">Chưa đọc được bình luận của bài này.</p>`
     : !t.words.length ? `<p class="faint">Chưa có từ nào lặp lại trong ${fmt(t.read)} bình luận đọc được, lúc ${fmtDT(t.at)}.</p>`
