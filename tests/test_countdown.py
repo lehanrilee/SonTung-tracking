@@ -98,7 +98,8 @@ class CountdownTest(unittest.TestCase):
         last, end = self.battle(), cd.moment(CONFIG["until"])
         self.assertEqual(cd.battles(self.db, end + 400 * 86400), [])
         with mock.patch.object(cd, "now", return_value=end + 400 * 86400):  # a year later, for Wrapped
-            self.assertEqual(self.battle(), last)
+            self.assertEqual(dict(self.battle(), verdict=0), dict(last, verdict=0))
+            self.assertEqual(self.battle()["verdict"][0]["text"], "Ngang nhau (mới có 1 mục đủ số)")
 
     def test_names_said_without_the_hashtag(self):
         class YT:
@@ -129,6 +130,30 @@ class CountdownTest(unittest.TestCase):
         d = self.battle()
         self.assertEqual((len(d["shows"][0]["points"]), len(d["artists"][0]["points"])), (3, 2))
 
+    def test_a_hashtag_shared_with_someone_else_is_not_compared(self):
+        artists = [{"tag": "me", "name": "Me"}, {"tag": "both", "name": "Both", "mixed": True}, {"tag": "you", "name": "You"}]
+        config.apply(self.app, wrap(dict(CONFIG, artists=artists, baseline=CONFIG["baseline"] + [
+            {"at": "2026-12-30T23:20:00+07:00", "me": [1000, 5], "you": [10, 1]}, {"at": "2026-12-30T23:50:00+07:00", "both": [5000, 1]}])))
+        self.read(T0 + HOUR, a2027=(103, 1), b2027=(60, 1), me=(1500, 9), you=(12, 9), both=(9000, 9))
+        d = self.battle()
+        self.assertEqual(d["artists_from"], T0 + 1200)  # the late start of the shared one moves nobody else's
+        self.assertEqual([(s["name"], s["all"]["videos"], s["points"][0][0] - T0) for s in d["artists"]],
+                         [("Me", 500, 1200), ("Both", 4000, 3000), ("You", 2, 1200)])  # its 4000 do not put it first
+
+    def test_the_verdict(self):
+        show = lambda name, videos, said: {"name": name, "tag": name.lower(), "all": {"videos": videos}, "said": said}
+        artist = lambda name, videos, said, views, **k: dict(show(name, videos, said), clips={"at": T0, "count": 3, "views": views}, **k)
+        said = lambda *shows, artists=(): [v["text"] for v in cd.verdict({"shows": list(shows), "artists": list(artists)})]
+        self.assertEqual(said(show("A", 21, 1), show("B", 3, 0)), ["A đang nhỉnh hơn (mới có 1 mục đủ số)"])
+        self.assertEqual(said(show("A", 4, 1), show("B", 0, 0)), ["Chưa đủ số để nói ai nhỉnh hơn"])
+        self.assertEqual(said(show("A", 100, 5), show("B", 95, 20)), ["B đang nhỉnh hơn (dẫn 1 trên 2 mục đủ số)"])  # 100 and 95 are level
+        self.assertEqual(said(show("A", 100, 5), show("B", 50, 20)), ["Đang ngang nhau (xét 2 mục đủ số)"])
+        three = [artist("A", 900, 5, 10), artist("S", 90000, 30, 9000, mixed=True), artist("Q", 1, 9, 20)]
+        v = cd.verdict({"shows": [], "artists": three})[0]
+        self.assertEqual(v["text"], "S đang nhỉnh hơn (dẫn 2 trên 2 mục đủ số)")  # A's hashtag lead does not count: S has no figure there
+        self.assertIn("A dẫn với +900 video mới, nhiều hơn 899 so với Q. Không tính", v["lines"][1]["text"])
+        self.assertEqual(cd.lead("x", [("A", 5), ("B", None)], "video")["text"], "chưa có số")
+
     def test_youtube_search_answer(self):
         yt = YouTubeClient(api_key="k")
         answer = {"items": [{"id": {"videoId": "x"}, "snippet": {"publishedAt": "2026-12-30T16:00:00Z", "title": "A &amp; B",
@@ -158,7 +183,7 @@ class CountdownTest(unittest.TestCase):
         self.assertEqual(([s["tag"] for s in own["shows"]], [a["tag"] for a in own["artists"]]), (["heinekencountdown2027"], ["sontungmtp"]))
         mine = own["artists"][0]["clips"]
         self.assertEqual((mine["count"], mine["views"], [c["id"] for c in mine["top"]]), (4, 300, ["4"]))  # counted, not listed
-        for word in ("soobin", "quanghung", "tiger", "hanoicountdown", "battle", "notes"):
+        for word in ("soobin", "quanghung", "tiger", "hanoicountdown", "battle", "notes", "verdict", "nhinhhon"):
             self.assertNotIn(word, tiktok.fold(text))
         for f in ("js/app.js", "index.html"):
             with open(os.path.join(out, f), encoding="utf-8") as x:
@@ -172,9 +197,9 @@ class CountdownTest(unittest.TestCase):
         for name in [e["photo"]] + [s[k] for s in cd.tracked(c) for k in ("photo", "face") if s.get(k)]:
             self.assertTrue(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "assets", name)), name)
         self.assertTrue(all(c["baseline"][s["tag"]] for s in cd.tracked(c)))
-        self.assertEqual(len({c["baseline"][t][-1][0] for t in [a["tag"] for a in c["artists"]]}), 1)
+        self.assertEqual(len({c["baseline"][t][-1][0] for t in [a["tag"] for a in c["artists"] if not a.get("mixed")]}), 1)
         self.assertEqual([(a["tag"], len(a["seeds"])) for a in c["artists"]],
-                         [("sontungmtp", 5), ("soobinhoangson", 5), ("quanghungmasterd", 5)])  # the same start for all
+                         [("sontungmtp", 5), ("soobin", 5), ("quanghungmasterd", 5)])  # the same start for all
         vn = c["artists"][1]
         for text, his in (("SOOBIN Hoàng Sơn cháy quá", "yes"), ("SOOBIN x TIGER REMIX", "yes"), ("SOOBIN với Trúc Nhân nè", "yes"),
                           ("Soobin dễ thương quá", "unclear"), ("Soobin TXT nghe nhạc Vpop", "no"), ("Soobin #moa ở #tigerremix", "no"),
