@@ -48,6 +48,18 @@
       "7652742614004845844": {"views": "2.4M", "likes": "145K", "comments": "1980", "saves": "3154", "shares": "10.1K", "text": "#duet", "read": "2026-12-30 23:04"}
     }
   },
+  "countdown": {
+    "until": "2027-01-02T12:00:00+07:00",
+    "night": "2026-12-31T18:00:00+07:00",
+    "shows": [
+      {"tag": "heinekencountdown2027", "name": "Heineken Countdown 2027", "place": "Trường đua F1 Mỹ Đình, Hà Nội", "time": "18:00 – 0:15", "who": "Sơn Tùng M-TP, Dimitri Vegas, Chi Pu, Dương Domic, Da LAB, GREY D…", "also": "gồm cả show Heineken ở Nha Trang"},
+      {"tag": "tigerremix2027", "name": "Tiger Remix 2027", "place": "Phố đi bộ Nguyễn Huệ, TP.HCM", "time": "chưa công bố giờ", "who": "SOOBIN, Tóc Tiên, Trúc Nhân, Hoàng Thùy Linh, Quang Hùng MasterD…", "also": "gồm cả các đêm Tiger Remix ở tỉnh khác"},
+      {"tag": "hanoicountdown2027", "name": "Hanoi Countdown 2027", "place": "Phố đi bộ Hồ Gươm, Hà Nội", "time": "20:00 – 0:10", "who": "Quang Hùng MasterD, Bảo Anh, Nguyễn Trần Trung Quân, UPRIZE…"}
+    ],
+    "baseline": [
+      {"at": "2026-12-30T23:12:50+07:00", "heinekencountdown2027": [288, 41902941], "tigerremix2027": [280, 525524], "hanoicountdown2027": [191, 1787822]}
+    ]
+  },
   "songs": [],
   "unpin_songs": [],
   "rivals": [],

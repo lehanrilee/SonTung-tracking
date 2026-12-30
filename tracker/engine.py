@@ -230,6 +230,12 @@ class Engine:
             self._check_new_song(force)
             self._check_social(force)
             try:
+                from . import countdown
+                if os.environ.get("GITHUB_ACTIONS"):  # never from the owner's own computer (their home IP)
+                    countdown.refresh(self.db, now())
+            except Exception:
+                traceback.print_exc()
+            try:
                 from . import tiktok
                 if os.environ.get("GITHUB_ACTIONS"):  # never from the owner's own computer (their home IP)
                     tt = s.get("tiktok") or {}

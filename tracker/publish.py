@@ -117,11 +117,12 @@ def private_bundle(app: App, ts: int) -> Dict:
         if a["in_pool"] or a["role"] in ("main", "rival"):
             view = app._artist_view(a, s, main)
             extras[a["id"]] = {k: view[k] for k in PRIVATE_FIELDS + ("role",) if view.get(k) is not None}
-    from . import tiktok, weekly, wrapped
+    from . import countdown, tiktok, weekly, wrapped
     password = (os.environ.get("TAG_PASSWORD") or "").strip()
     return {"state": state, "tag_password": tag_password(password) if password else None,
             "leaderboard": app.leaderboard({}, {}), "alerts": {"alerts": alerts, "unseen": 0},
             "artists": extras, "weekly": weekly.view(app.db), "wrapped": wrapped.view(app.db),
+            "countdown": countdown.view(app.db),
             "stances": {i: s.get("why", "") for i, s in tiktok.stances(app.db, ts).items()}}
 
 

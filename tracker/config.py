@@ -145,6 +145,15 @@ def apply(app, cfg: Dict) -> List[str]:
             log.append("TikTok: hashtag cần nghe %s" % (" ".join("#" + t for t in tt["listen"]) or "tự động"))
             log.append("TikTok: kênh luôn theo dõi %s" % (" ".join("@" + t for t in tt["accounts"]) or "tự động"))
 
+    from . import countdown
+    try:
+        shows = countdown.settle(cfg["countdown"]) if cfg.get("countdown") else None
+        if shows != db.get_setting("countdown_config", None):
+            db.set_setting("countdown_config", shows)
+            log.append("countdown: %s" % (", ".join(s["name"] for s in shows["shows"]) if shows else "tắt"))
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        log.append("lỗi countdown: %r" % e)
+
     # Additions run once per entry (they cost Spotify requests); failures are retried next run.
     applied = dict(db.get_setting("config_applied", {}) or {})
 

@@ -157,6 +157,7 @@ async function staticApi(path, opts) {
     if (p === "/api/alerts") return copy(v.alerts);
     if (p === "/api/weekly") return copy(v.weekly || { reports: [] });
     if (p === "/api/wrapped") return copy(v.wrapped || { reports: [] });
+    if (p === "/api/countdown") return copy(v.countdown || { shows: [] });
   }
   for (const [re, file] of STATIC_FILES) {
     const m = p.match(re);
@@ -282,7 +283,7 @@ const S = {
   bioOpen: false,
 };
 const ROUTES = {
-  "": "dashboard", "lich-moc": "milestones", "ban-tin": "weekly", "wrapped": "wrapped", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "tiktok": "tiktok", "new-songs": "newsong", "tong-ket": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
+  "": "dashboard", "lich-moc": "milestones", "ban-tin": "weekly", "wrapped": "wrapped", "countdown": "countdown", "so-sanh": "compare", "bai-hat": "songs", "youtube": "youtube", "tiktok": "tiktok", "new-songs": "newsong", "tong-ket": "newsong", "social": "social", "doi-thu": "rivals", "top-vpop": "top",
   "ky-luc": "records", "viberate": "viberate", "thong-bao": "alerts", "cai-dat": "settings",
 };
 
@@ -4853,9 +4854,47 @@ async function afterWrapped() {
   wrPictures(wrPicked(reports)).catch((e) => { console.error(e); toast({ title: "Chưa vẽ được hình", body: "Kiểm tra mạng rồi mở lại tab này.", level: "warning" }); });
 }
 
+/* ------------------------------------------------ Countdown shows (private view) */
+// New Year's Eve shows by one TikTok hashtag each (tracker/countdown.py), ranked by new videos since the first reading.
+const cdNum = (g, k) => (g ? `<b class="num">${signed(g[k])}</b>` : `<span class="faint">${NA}</span>`);
+async function pageCountdown() {
+  const d = await api("/api/countdown");
+  const head = (line) => pageHead("Countdown", "2027.", line, "photo-stadium.jpg", "Sơn Tùng M-TP", "r");
+  if (!d.shows.length) return `<section class="page cdn">${head("Show nào được nhắc nhiều hơn trên&nbsp;TikTok.")}<div class="card"><div class="empty">Chưa có số.</div></div></section>`;
+  const sum = d.shows.reduce((n, s) => n + Math.max(0, s.all?.videos || 0), 0), at = Math.min(...d.shows.map((s) => s.at));
+  const night = d.shows.some((s) => s.night), rank = (s) => 1 + d.shows.filter((x) => (x.all?.videos ?? 0) > (s.all?.videos ?? 0)).length;
+  return `<section class="page cdn">
+    ${head(`Show nào có nhiều video TikTok mới hơn,<br>tính từ ${fmtDT(d.from)}.`)}
+    <div class="grid g3">${d.shows.map((s) => `<div class="card cdn-show">
+      <div class="cdn-top"><span class="rank ${sum && rank(s) === 1 ? "top" : ""}">${sum ? rank(s) : "–"}</span><h3 class="card-title">${esc(s.name)}</h3></div>
+      <div class="cdn-big num">${signed(s.all?.videos ?? 0)}</div><small>video mới${sum ? `, chiếm ${Math.round(Math.max(0, s.all?.videos || 0) / sum * 100)}% của cả ${d.shows.length} show` : ""}</small>
+      <p>${esc(s.place)}<br>${esc(s.time)}</p><p class="faint">${esc(s.who)}</p></div>`).join("")}</div>
+    <div class="section"><h2 class="h3">Số chi tiết</h2><div class="table-wrap"><table class="cdn-table"><thead><tr><th>Show</th><th class="r">Video mới</th><th class="r">Lượt xem tăng</th><th class="r">Video mới 1 giờ qua</th>${night ? `<th class="r">Video mới từ ${fmtDT(d.night)}</th>` : ""}<th class="r">Tổng video</th><th class="r">Tổng lượt xem</th></tr></thead>
+      <tbody>${d.shows.map((s) => `<tr><td><b>${esc(s.name)}</b><br><a class="src-link" href="${TT_ROOT}/tag/${encodeURIComponent(s.tag)}" target="_blank" rel="noopener">#${esc(s.tag)} ↗</a></td><td class="r">${cdNum(s.all, "videos")}</td><td class="r">${cdNum(s.all, "views")}</td><td class="r">${cdNum(s.hour, "videos")}</td>${night ? `<td class="r">${cdNum(s.night, "videos")}</td>` : ""}<td class="r num">${fmt(s.videos)}</td><td class="r num">${fmt(s.views)}</td></tr>`).join("")}</tbody></table></div></div>
+    <div class="section"><h2 class="h3">Video mới theo thời gian</h2><div class="card"><div class="chart-box"><canvas id="cdChart"></canvas></div></div></div>
+    ${methodNote("Cách đo:", [
+      "Mỗi show đếm đúng một hashtag: tên chính thức kèm năm. Xếp hạng theo số video mới, bằng nhau thì xét lượt xem&nbsp;tăng.",
+      "Đây là phần thảo luận đọc được trên TikTok, không phải bảng xếp hạng chính thức. Chưa có Facebook, Threads, YouTube và những video không gắn&nbsp;hashtag.",
+      "Tổng lượt xem có thể gồm cả video quảng cáo, nên không dùng để xếp&nbsp;hạng.",
+      ...d.shows.filter((s) => s.also).map((s) => `#${esc(s.tag)} ${esc(s.also)}.`),
+      "Quang Hùng MasterD có tên ở cả Tiger Remix và Hanoi&nbsp;Countdown.",
+      `Đọc lại khoảng 15 phút một lần, tới ${fmtDT(d.until)}. TikTok có thể cập nhật số trễ, và số giảm khi video bị&nbsp;xoá.`,
+    ])}
+    ${src([["TikTok", TT_ROOT]])}
+    <p class="faint wk-made">Số đọc lúc ${fmtDT(at)}</p>
+  </section>`;
+}
+async function afterCountdown() {
+  const canvas = $("#cdChart");
+  if (!canvas) return;
+  const { shows } = await api("/api/countdown");
+  const color = { heinekencountdown2027: "#34d399", tigerremix2027: "#ffb020", hanoicountdown2027: "#3ec7ff" };
+  lineChart(canvas, shows.map((s, i) => ({ name: s.name, points: s.points, color: color[s.tag] || SONG_COLORS[i % SONG_COLORS.length] })));
+}
+
 /* ======================================================= chrome & render */
 const PAGES = {
-  dashboard: [pageDashboard, afterDashboard], milestones: [pageMilestones, afterMilestones], weekly: [pageWeekly, afterWeekly], wrapped: [pageWrapped, afterWrapped], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
+  dashboard: [pageDashboard, afterDashboard], milestones: [pageMilestones, afterMilestones], weekly: [pageWeekly, afterWeekly], wrapped: [pageWrapped, afterWrapped], countdown: [pageCountdown, afterCountdown], compare: [pageCompare, afterCompare], songs: [pageSongs, afterSongs],
   tiktok: [pageTikTok, afterTikTok], youtube: [pageYoutube, afterYoutube], newsong: [pageNewSong, afterNewSong], social: [pageSocial, afterSocial],
   rivals: [pageRivals, afterRivals], top: [pageTop, afterTop], records: [pageRecords, afterRecords],
   viberate: [pageViberate, afterViberate], alerts: [pageAlerts, afterAlerts], settings: [pageSettings, afterSettings],
@@ -4911,7 +4950,7 @@ function route() {
   const key = location.hash.replace(/^#\/?/, "").split("?")[0];
   const [tab, song] = key.split("/");
   let page = ROUTES[tab] || "dashboard";
-  if (STATIC && (page === "settings" || (NEUTRAL && ["rivals", "weekly", "wrapped"].includes(page)))) {
+  if (STATIC && (page === "settings" || (NEUTRAL && ["rivals", "weekly", "wrapped", "countdown"].includes(page)))) {
     page = "dashboard";
     history.replaceState(null, "", "#/");
   }
@@ -5192,7 +5231,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitHeading
   if (LEAVING) return;
   if (STATIC) {
     $$('#tabs a[data-page="settings"]').forEach((a) => a.remove());
-    if (NEUTRAL) $$('#tabs a:is([data-page="rivals"], [data-page="weekly"], [data-page="wrapped"])').forEach((a) => a.remove());
+    if (NEUTRAL) $$('#tabs a:is([data-page="rivals"], [data-page="weekly"], [data-page="wrapped"], [data-page="countdown"])').forEach((a) => a.remove());
     if (PRIVATE_PAGE || localStorage.getItem("st_vault_key")) {
       // Only on the owner's devices: says which version this is and switches to the other one.
       const chip = Object.assign(document.createElement("a"), PRIVATE_PAGE
