@@ -62,6 +62,21 @@ class ClipsTest(unittest.TestCase):
         self.assertEqual(clips.tiktok.fetch_video.call_count, 0)  # nothing is asked twice
         self.assertEqual(self.see("ana", TS + 50 * HOUR)["count"], 0)
 
+    def test_the_covers_of_the_listed_clips_are_kept(self):
+        jpg, b = b"\xff\xd8jpg", vid(TS - HOUR, 3)
+        item = lambda v, text: dict(record(v, "news", text), video={"cover": "https://p16.example/%s" % v})
+        self.db.set_setting("events_config", [{"battle": CFG}])
+        self.db.save_picture("tt:" + self.a, b"\xff\xd8tab")
+        with mock.patch.object(social, "http_bytes", side_effect=lambda url, t: jpg if url.endswith(self.both) else b"expired") as got:
+            self.round(news=[item(self.a, "Ana"), item(self.both, "Ana và Bob"), item(b, "Bob")])
+            self.assertEqual({p["id"]: p["data"] for p in self.db.pictures("cd:")}, {"cd:" + self.a: b"\xff\xd8tab", "cd:" + self.both: jpg})
+            self.assertEqual(got.call_count, 2)  # the TikTok tab's copy is not fetched again
+            self.assertEqual({c["id"]: c.get("cover") for c in self.see("bob")["top"]}, {self.both: "data/cd/%s.jpg" % self.both, b: None})
+            self.round()
+            self.assertEqual(got.call_count, 2)  # a dead link is not tried again before a new reading
+        self.round(TS + 49 * HOUR)
+        self.assertEqual(self.db.pictures("cd:"), [])
+
     def test_the_tabs_own_clips_are_taken_over(self):
         self.round(fan=[record(self.a, "fan", "Ana hát", 700)], tab={"mentions": {
             self.a: {"id": self.a, "at": TS - HOUR, "handle": "fan", "text": "Ana hát", "views": 900, "likes": 1, "checked": TS + 60},

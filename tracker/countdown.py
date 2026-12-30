@@ -187,15 +187,16 @@ def lead(label: str, rows: List, unit: str, enough: bool = True, sign: str = "")
     """Who leads one measure: {"label", "text", "first": name, "" for a tie, None when there is too little to tell}.
     ``rows``: [(name, value or None)]. Level: a gap of 2 at most, or under a tenth of the leader's figure."""
     if len(rows) < 2 or any(v is None for _, v in rows):
-        return {"label": label, "text": "chưa có số", "first": None}
+        return {"label": label, "text": "chưa có số", "first": None, "unit": unit, "sign": sign, "values": []}
     rows = sorted(rows, key=lambda r: -r[1])
+    out = {"label": label, "unit": unit, "sign": sign, "values": [list(r) for r in rows]}  # for the page's bars
     (name, top), (second, next_) = rows[:2]
     if not enough or top < 5:
-        return {"label": label, "text": "chưa đủ số để so", "first": None}
+        return dict(out, text="chưa đủ số để so", first=None)
     level = [r for r in rows if top - r[1] <= 2 or top - r[1] < top / 10]
     if len(level) > 1:
-        return {"label": label, "text": "%s ngang nhau (%s %s)" % (" và ".join(r[0] for r in level), " và ".join(sign + number(r[1]) for r in level), unit), "first": ""}
-    return {"label": label, "text": "%s dẫn với %s%s %s, nhiều hơn %s so với %s" % (name, sign, number(top), unit, number(top - next_), second), "first": name}
+        return dict(out, text="%s ngang nhau (%s %s)" % (" và ".join(r[0] for r in level), " và ".join(sign + number(r[1]) for r in level), unit), first="")
+    return dict(out, text="%s dẫn với %s%s %s, nhiều hơn %s so với %s" % (name, sign, number(top), unit, number(top - next_), second), first=name)
 
 
 def verdict(d: Dict, over: bool = False) -> List[Dict]:
@@ -238,7 +239,7 @@ def verdict(d: Dict, over: bool = False) -> List[Dict]:
         if told:
             text += " (%s)" % ("mới có 1 mục đủ số" if len(told) == 1 else "dẫn %d trên %d mục đủ số" % (wins[0][0], len(told)) if wins[0][0] > wins[1][0]
                                else "xét %d mục đủ số" % len(told))
-        out.append({"kind": kind, "text": text, "lines": [{k: m[k] for k in ("label", "text")} for m in lines]})
+        out.append({"kind": kind, "text": text, "lines": [dict(m, counted=any(m is c for c in told)) for m in lines]})
     return out
 
 

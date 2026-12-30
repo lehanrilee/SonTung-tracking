@@ -242,7 +242,7 @@ def export_site(app: App, out: str, private_key: Optional[str] = None, goatcount
     dump("anniversaries.json", app.anniversaries({}, {}))
     dump("tiktok.json", app.tiktok({}, {}))
     dump("events.json", countdown.public_view(app.db))
-    for p in app.db.pictures("tt:") + (app.db.pictures("wk:") + app.db.pictures("wr:") if private_key else []):  # covers: bulletin, Wrapped
+    for p in app.db.pictures("tt:") + app.db.pictures("cd:") + (app.db.pictures("wk:") + app.db.pictures("wr:") if private_key else []):  # covers: bulletin, Wrapped
         path = os.path.join(out, "data", p["id"][:2], "%s.jpg" % p["id"][3:])
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:

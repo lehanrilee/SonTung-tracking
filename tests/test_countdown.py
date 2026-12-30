@@ -159,6 +159,7 @@ class CountdownTest(unittest.TestCase):
         rows = [[0, 10, 1], [10, 15, 1], [20, 40, 1], [30, 90, 1]]
         self.assertEqual([(cd.since(rows, 10, e) or {}).get("videos") for e in (20, 25, 10, None)], [25, 25, None, 75])
         self.assertEqual(cd.lead("x", [("A", 5), ("B", None)], "video")["text"], "chưa có số")
+        self.assertEqual(cd.lead("x", [("A", 5), ("B", 50)], "video")["values"], [["B", 50], ["A", 5]])  # for the bars
 
     def test_youtube_search_answer(self):
         yt = YouTubeClient(api_key="k")
