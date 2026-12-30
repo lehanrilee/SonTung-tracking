@@ -60,10 +60,14 @@
        "search": "\"hanoi countdown\"|\"hà nội countdown\"|\"countdown hồ gươm\"|\"countdown hoàn kiếm\"", "match": "hanoicountdown|countdown(2027)?(tai|o)?(phodibo)?(hoguom|(ho)?hoankiem)", "not": "heineken(hanoi)?countdown(2027)?(tai)?(hanoi)?|hanoicountdown(2027)?heineken"}
     ],
     "artists": [
-      {"tag": "sontungmtp", "name": "Sơn Tùng M-TP", "show": "Heineken Countdown", "search": "\"sơn tùng\"", "match": "sontung"},
-      {"tag": "soobinhoangson", "name": "SOOBIN", "show": "Tiger Remix", "beside": "soobin", "search": "\"soobin hoàng sơn\"", "match": "soobinhoangson"},
-      {"tag": "quanghungmasterd", "name": "Quang Hùng MasterD", "show": "Hanoi Countdown và Tiger Remix", "search": "\"quang hùng masterd\"", "match": "quanghungmasterd"}
+      {"tag": "sontungmtp", "name": "Sơn Tùng M-TP", "show": "Heineken Countdown", "search": "\"sơn tùng\"", "match": "sontung",
+       "name_match": "sontung", "own": "capyboiii_7", "seeds": ["sontungmtp", "sontung", "sontungmtpsky", "sontungmtp2026", "heinekencountdown2027"]},
+      {"tag": "soobinhoangson", "name": "SOOBIN", "show": "Tiger Remix", "beside": "soobin", "search": "\"soobin hoàng sơn\"", "match": "soobinhoangson",
+       "name_match": "soobin", "unless": "txt|yeonjun|beomgyu|taehyun|huening|moa", "own": "", "seeds": ["soobinhoangson", "soobin", "soobin_hoangson", "soobinhoàngsơn", "tigerremix2027"]},
+      {"tag": "quanghungmasterd", "name": "Quang Hùng MasterD", "show": "Hanoi Countdown và Tiger Remix", "search": "\"quang hùng masterd\"", "match": "quanghungmasterd",
+       "name_match": "quanghungmasterd|hungmasterd|qhmasterd", "own": "qh.masterd", "seeds": ["quanghungmasterd", "masterd", "quanghung", "quanghungmasterdmuzik", "hanoicountdown2027"]}
     ],
+    "news": ["showbeat_official", "theanh28entertainment", "bimatshow.biz", "amthanhshowbiz", "tiin.vn", "kenh14official", "theanh28musicc", "vbizstories", "congg_showbiz", "showbiznuplum", "khetshowbiz", "mznews_official"],
     "baseline": [
       {"at": "2026-12-30T23:12:50+07:00", "heinekencountdown2027": [288, 41902941], "tigerremix2027": [280, 525524], "hanoicountdown2027": [191, 1787822]},
       {"at": "2026-12-30T23:28:33+07:00", "heinekencountdown2027": [293, 41965326], "tigerremix2027": [280, 525939], "hanoicountdown2027": [194, 1794720], "sontungmtp": [1091347, 28691626892]},
