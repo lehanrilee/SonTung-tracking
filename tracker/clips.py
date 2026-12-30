@@ -8,9 +8,12 @@ looked for by one rule for every artist, so nobody starts with a longer list:
   (config "news"). The artists' own channels ("own") are left out;
 - the counts of an artist's DETAILS most viewed clips are read again every hour.
 A clip that names two artists counts for both. ``name`` and ``unless`` (config) are looked for in the caption without
-accents, spaces and signs.
+accents, spaces and signs ("#moa#": as a word of its own). For a name that someone else has too (SOOBIN and Soobin of
+TXT), the rest of the caption decides: ``unless`` or Korean writing points to the other one, ``needs`` (his songs, shows,
+the artists around him) to ours. Vietnamese alone proves nothing, TXT has fans here too. Neither: the clip is left out
+and only counted ("unclear").
 
-Setting "countdown_clips": {"tags", "accounts", "clips", "rests", "at"}. Each update asks at most ASK requests, the most
+Setting "countdown_clips": {"tags", "accounts", "clips", "rests", "at", "rule"}. Each update asks at most ASK requests, the most
 overdue first. A part of TikTok (hashtags "embed", creators' lists "feed", single pages "page") that refuses is left alone
 for half an hour, then twice as long each time; the other parts go on.
 """
@@ -34,9 +37,46 @@ PAGES = 4                    # an account's posts back to its last reading, ~15 
 SHOWN = 5
 
 
-def about(artist: Dict, text: str) -> bool:
+def judge(artist: Dict, text: str) -> str:
+    """"yes", "no" or "unclear": the caption is about this artist."""
     low = tiktok.fold(text)
-    return bool(re.search(artist["name_match"], low)) and not (artist.get("unless") and re.search(artist["unless"], low))
+    low += " " + "".join("#%s#" % tiktok.fold(w) for w in re.findall(r"\w+", text))
+    if not re.search(artist["name_match"], low) or artist.get("unless") and re.search(artist["unless"], low):
+        return "no"
+    if not artist.get("needs"):
+        return "yes"
+    if re.search(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]", text):
+        return "no"
+    return "yes" if re.search(artist["needs"], low) else "unclear"
+
+
+def about(artist: Dict, text: str) -> bool:
+    return judge(artist, text) == "yes"
+
+
+def judge_again(cfg: Dict, state: Dict) -> None:
+    """The rule for a name changed: what was kept under the old one is judged by the new one."""
+    rule = [[a.get(k) for k in ("tag", "name_match", "unless", "needs")] for a in cfg["artists"]]
+    if state.get("rule") == rule:
+        return
+    state["rule"] = rule
+    clips, unclear = state.get("clips") or {}, state.setdefault("unclear", {})
+    for vid, c in list(clips.items()):
+        for a in cfg["artists"]:
+            if judge(a, c.get("text") or "") == "unclear":
+                unclear.setdefault(a["tag"], {})[vid] = c["at"]
+        c["about"] = [a["tag"] for a in cfg["artists"] if about(a, c.get("text") or "")]
+        if not c["about"]:
+            del clips[vid]
+    for a in (state.get("accounts") or {}).values():  # met again under the hashtags or in the clips kept
+        a["about"] = {}
+    for c in clips.values():
+        if c["handle"] in state["accounts"]:
+            for tag in c["about"]:
+                seen = state["accounts"][c["handle"]]["about"]
+                seen[tag] = max(c["at"], seen.get(tag, 0))
+    for t in (state.get("tags") or {}).values():
+        t["tried"] = 0
 
 
 class Stop(Exception):
@@ -52,6 +92,7 @@ class Round:
         self.rests, self.others, self.refused = state.setdefault("rests", {}), others, Counter()
         self.artists, self.news, self.ts = cfg["artists"], cfg.get("news") or [], ts
         self.tags, self.accounts, self.clips = (state.setdefault(k, {}) for k in ("tags", "accounts", "clips"))
+        self.unclear = state.setdefault("unclear", {})
         self.own = {a["own"].lower() for a in self.artists if a.get("own")}
         self.answered = 0
         self.asked, self.end = 0, time.monotonic() + SECONDS
@@ -81,8 +122,12 @@ class Round:
         self.rests.pop(part, None)
         return answer
 
-    def who(self, text: str) -> List[str]:
-        return [a["tag"] for a in self.artists if about(a, text)]
+    def who(self, text: str, vid: str, at: int) -> List[str]:
+        said = {a["tag"]: judge(a, text) for a in self.artists}
+        for tag, is_ in said.items():
+            if is_ == "unclear" and 0 <= self.ts - at <= WINDOW:
+                self.unclear.setdefault(tag, {})[vid] = at
+        return [tag for tag, is_ in said.items() if is_ == "yes"]
 
     def met(self, handle: str, artists: List[str], at: int) -> None:
         if handle and handle.lower() not in self.own and self.ts - at <= RECENT:
@@ -91,8 +136,9 @@ class Round:
                 seen[a] = max(at, seen.get(a, 0))
 
     def keep(self, it: Dict, handle: str) -> None:
-        row, artists = social.tiktok_post(it), self.who(it.get("desc") or "")
-        if row and artists and handle.lower() not in self.own and 0 <= self.ts - row["at"] <= WINDOW:
+        row = social.tiktok_post(it)
+        artists = self.who(it.get("desc") or "", row["id"], row["at"]) if row else []
+        if artists and handle.lower() not in self.own and 0 <= self.ts - row["at"] <= WINDOW:
             self.met(handle, artists, row["at"])
             self.clips[row["id"]] = dict({k: row[k] for k in ("id", "at", "views", "likes", "comments", "shares")},
                                          text=row["text"][:300], handle=handle, about=artists, tried=self.ts)
@@ -122,7 +168,8 @@ class Round:
         self.tags.setdefault(name, {})["tried"] = self.ts
         for v in videos:
             vid, handle, text = str(v.get("id")), v.get("authorUniqueId") or "", v.get("desc") or ""
-            at, artists = social.tt_video_time(vid) or 0, self.who(text)
+            at = social.tt_video_time(vid) or 0
+            artists = self.who(text, vid, at)
             if not artists or not at:
                 continue
             self.met(handle, artists, at)
@@ -174,6 +221,8 @@ class Round:
         finally:
             for vid in [v for v, c in self.clips.items() if self.ts - c["at"] > WINDOW]:
                 del self.clips[vid]
+            for tag, seen in self.unclear.items():
+                self.unclear[tag] = {v: at for v, at in seen.items() if self.ts - at <= WINDOW}
             for h in [h for h, a in self.accounts.items() if h not in self.news
                       and self.ts - max(a.get("about", {}).values(), default=0) > RECENT]:
                 del self.accounts[h]
@@ -185,6 +234,7 @@ def refresh(db, ts: int) -> None:
     if not cfg or not cfg.get("artists") or ts > cfg["until"]:
         return
     state = db.get_setting("countdown_clips", {}) or {}
+    judge_again(cfg, state)
     r = Round(cfg, state, ts, (db.get_setting("tt_listen", {}) or {}).get("rests") or {})
     why = r.run()
     if r.answered:
@@ -199,5 +249,6 @@ def view(db, tag: str, ts: int) -> Dict:
     rows = sorted((c for c in (state.get("clips") or {}).values() if tag in c["about"] and c.get("views") is not None
                    and ts - c["at"] <= WINDOW), key=lambda c: -c["views"])
     return {"at": state.get("at"), "count": len(rows),
+            "unclear": sum(ts - at <= WINDOW for at in (state.get("unclear") or {}).get(tag, {}).values()),
             **{k: sum(c.get(k) or 0 for c in rows) for k in ("views", "likes", "comments", "shares")},
             "top": [{k: c.get(k) for k in ("id", "handle", "at", "text", "views", "likes", "comments", "shares")} for c in rows[:SHOWN]]}
