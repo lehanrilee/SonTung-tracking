@@ -9,9 +9,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tracker import config, countdown as cd, publish, social, tiktok  # noqa: E402
 from tracker.app import App  # noqa: E402
+from tracker.youtube import YouTubeClient  # noqa: E402
 
 CONFIG = {"until": "2027-01-02T12:00:00+07:00", "night": "2026-12-31T18:00:00+07:00",
-          "shows": [{"tag": "#A2027", "name": "A"}, {"tag": "b2027", "name": "B"}],
+          "shows": [{"tag": "#A2027", "name": "A", "search": "a", "match": "heinekencountdown"},
+                    {"tag": "b2027", "name": "B", "search": "b", "match": "hanoicountdown", "not": "heineken(hanoi)?countdown(2027)?(hanoi)?"}],
           "baseline": [{"at": "2026-12-30T23:00:00+07:00", "a2027": [100, 9000], "b2027": [50, 10]}]}
 T0 = cd.moment("2026-12-30T23:00:00+07:00")
 HOUR = 3600
@@ -66,6 +68,36 @@ class CountdownTest(unittest.TestCase):
         self.assertEqual(self.read(T0 + HOUR + 300, a2027=(103, 1), b2027=(60, 1)), 0)
         self.assertEqual(self.read(cd.moment(CONFIG["until"]) + 1, a2027=(103, 1), b2027=(60, 1)), 0)
 
+    def test_names_said_without_the_hashtag(self):
+        class YT:
+            api_key, asked = "k", 0
+
+            def search(self, words, after):
+                YT.asked += 1
+                return [{"id": "1", "at": T0 + 9, "text": "Heineken Countdown Hà Nội 2027"},
+                        {"id": "2", "at": T0 + 9, "text": "Đi Hà Nội Countdown nè"}, {"id": "3", "at": T0 + 9, "text": "Mèo"},
+                        {"id": "4", "at": T0 - 9, "text": "hanoi countdown"}]
+        self.assertIsNone(cd.view(self.db)["shows"][0]["said"])
+        for ts in (T0 + 60, T0 + 900, T0 + 60 + cd.SEARCH_EVERY):  # the second is too soon; the third finds the same videos
+            cd.search(self.db, YT(), ts)
+        self.assertEqual(YT.asked, 4)
+        self.assertEqual({s["name"]: s["said"] for s in cd.view(self.db)["shows"]}, {"A": 1, "B": 1})
+
+    def test_the_artist_is_beside_the_shows(self):
+        config.apply(self.app, {"countdown": dict(CONFIG, artist={"tag": "me", "name": "Me"}, baseline=CONFIG["baseline"] + [
+            {"at": "2026-12-30T23:30:00+07:00", "me": [1000, 5]}])})
+        self.read(T0 + HOUR, a2027=(103, 1), b2027=(60, 1), me=(1500, 9))
+        d = cd.view(self.db)
+        self.assertEqual((len(d["shows"]), d["from"], d["artist"]["all"]["videos"], d["artist"]["since"]), (2, T0, 500, T0 + 1800))
+
+    def test_youtube_search_answer(self):
+        yt = YouTubeClient(api_key="k")
+        answer = {"items": [{"id": {"videoId": "x"}, "snippet": {"publishedAt": "2026-12-30T16:00:00Z", "title": "A &amp; B",
+                                                                  "description": "c"}}, {"id": {}, "snippet": {}}]}
+        with mock.patch.object(yt, "_data_api", return_value=answer) as api:
+            self.assertEqual(yt.search("a", T0), [{"id": "x", "at": T0, "text": "A & B c"}])
+        self.assertEqual(api.call_args.kwargs["publishedAfter"], "2026-12-30T16:00:00Z")
+
     def test_only_on_the_private_page(self):
         out = os.path.join(self.dir.name, "site")
         publish.export_site(self.app, out)
@@ -78,7 +110,12 @@ class CountdownTest(unittest.TestCase):
     def test_the_real_config(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "tracking.json"), encoding="utf-8") as f:
             c = cd.settle(json.load(f)["countdown"])
-        self.assertTrue(all(c["baseline"][s["tag"]] for s in c["shows"]))
+        self.assertTrue(all(c["baseline"][s["tag"]] for s in cd.tracked(c)))
+        said = lambda text: [s["tag"][:3] for s in c["shows"] if cd.names(s, text)]
+        self.assertEqual(said("Heineken Countdown Hà Nội 2027"), ["hei"])
+        self.assertEqual(said("Hà Nội Countdown 2027 ở Hồ Gươm"), ["han"])
+        self.assertEqual(said("đi countdown ở phố đi bộ Nguyễn Huệ"), ["tig"])
+        self.assertEqual(said("Hà Nội countdown tại Mỹ Đình"), ["hei", "han"])
 
 
 if __name__ == "__main__":

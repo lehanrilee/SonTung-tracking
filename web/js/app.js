@@ -4871,10 +4871,21 @@ async function pageCountdown() {
       <p>${esc(s.place)}<br>${esc(s.time)}</p><p class="faint">${esc(s.who)}</p></div>`).join("")}</div>
     <div class="section"><h2 class="h3">Số chi tiết</h2><div class="table-wrap"><table class="cdn-table"><thead><tr><th>Show</th><th class="r">Video mới</th><th class="r">Lượt xem tăng</th><th class="r">Video mới 1 giờ qua</th>${night ? `<th class="r">Video mới từ ${fmtDT(d.night)}</th>` : ""}<th class="r">Tổng video</th><th class="r">Tổng lượt xem</th></tr></thead>
       <tbody>${d.shows.map((s) => `<tr><td><b>${esc(s.name)}</b><br><a class="src-link" href="${TT_ROOT}/tag/${encodeURIComponent(s.tag)}" target="_blank" rel="noopener">#${esc(s.tag)} ↗</a></td><td class="r">${cdNum(s.all, "videos")}</td><td class="r">${cdNum(s.all, "views")}</td><td class="r">${cdNum(s.hour, "videos")}</td>${night ? `<td class="r">${cdNum(s.night, "videos")}</td>` : ""}<td class="r num">${fmt(s.videos)}</td><td class="r num">${fmt(s.views)}</td></tr>`).join("")}</tbody></table></div></div>
+    ${d.artist ? `<div class="section"><h2 class="h3">Thảo luận riêng về Sơn Tùng</h2><div class="grid g3">
+      <div class="card"><small><a class="src-link" href="${TT_ROOT}/tag/${encodeURIComponent(d.artist.tag)}" target="_blank" rel="noopener">#${esc(d.artist.tag)} ↗</a></small><div class="cdn-big num">${d.artist.all ? signed(d.artist.all.videos) : NA}</div><small>video TikTok mới từ ${fmtDT(d.artist.since)}</small><p class="faint">Tổng <span class="num">${fmt(d.artist.videos)}</span> video</p></div>
+      <div class="card"><small>Trong 1 giờ qua</small><div class="cdn-big num">${d.artist.hour ? signed(d.artist.hour.videos) : NA}</div><small>video TikTok mới</small><p class="faint">Tổng khoảng <span class="num">${fmt(Math.round(d.artist.views / 1e8) * 1e8)}</span> lượt&nbsp;xem</p></div>
+      <div class="card"><small>Nhắc tên “Sơn Tùng” trên YouTube</small><div class="cdn-big num">${isNum(d.artist.said) ? fmt(d.artist.said) : NA}</div><small>video mới tìm thấy từ ${fmtDT(d.from)}</small></div></div></div>` : ""}
+    <div class="section"><h2 class="h3">Nhắc tên show, không cần hashtag (YouTube)</h2><div class="table-wrap"><table class="cdn-table"><thead><tr><th>Show</th><th class="r">Video mới tìm thấy</th></tr></thead>
+      <tbody>${d.shows.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td class="r">${isNum(s.said) ? `<b class="num">${fmt(s.said)}</b>` : `<span class="faint">${NA}</span>`}</td></tr>`).join("")}</tbody></table></div>
+      <p class="faint wk-made">${d.searched ? `Tìm lúc ${fmtDT(d.searched)}, tính video đăng từ ${fmtDT(d.from)}` : "Chưa tìm lần&nbsp;nào"}</p></div>
     <div class="section"><h2 class="h3">Video mới theo thời gian</h2><div class="card"><div class="chart-box"><canvas id="cdChart"></canvas></div></div></div>
     ${methodNote("Cách đo:", [
       "Mỗi show đếm đúng một hashtag: tên chính thức kèm năm. Xếp hạng theo số video mới, bằng nhau thì xét lượt xem&nbsp;tăng.",
-      "Đây là phần thảo luận đọc được trên TikTok, không phải bảng xếp hạng chính thức. Chưa có Facebook, Threads, YouTube và những video không gắn&nbsp;hashtag.",
+      "Đây là phần thảo luận đọc được trên TikTok, không phải bảng xếp hạng chính thức. Chưa có Facebook và&nbsp;Threads.",
+      "TikTok không cho tìm theo caption khi chưa đăng nhập, nên video TikTok không gắn hashtag chưa đếm&nbsp;được.",
+      "Phần nhắc tên đếm trên YouTube: video mới có tên show, hoặc “countdown” kèm địa điểm, trong tiêu đề hay mô tả. Mỗi video chỉ tính một lần cho mỗi show. Đây là mẫu YouTube trả về, không phải tất cả, nên không dùng để xếp&nbsp;hạng.",
+      "#sontungmtp nói về Tùng nói chung, nên không cộng vào số của&nbsp;Heineken.",
+      "TikTok trả tổng lượt xem của #sontungmtp lệch nhau khoảng 28 triệu giữa các lần đọc, nên chỉ ghi số tròn và không tính mức&nbsp;tăng.",
       "Tổng lượt xem có thể gồm cả video quảng cáo, nên không dùng để xếp&nbsp;hạng.",
       ...d.shows.filter((s) => s.also).map((s) => `#${esc(s.tag)} ${esc(s.also)}.`),
       "Quang Hùng MasterD có tên ở cả Tiger Remix và Hanoi&nbsp;Countdown.",

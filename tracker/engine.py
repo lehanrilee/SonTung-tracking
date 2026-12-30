@@ -233,6 +233,7 @@ class Engine:
                 from . import countdown
                 if os.environ.get("GITHUB_ACTIONS"):  # never from the owner's own computer (their home IP)
                     countdown.refresh(self.db, now())
+                    countdown.search(self.db, self.yt, now())
             except Exception:
                 traceback.print_exc()
             try:
