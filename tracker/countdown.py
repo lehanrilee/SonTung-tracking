@@ -64,7 +64,7 @@ def settle(cfg: Dict) -> Dict:
     shows = [dict(s, tag=s["tag"].lstrip("#").lower()) for s in cfg["shows"]]
     artists = [dict(s, tag=s["tag"].lstrip("#").lower()) for s in cfg.get("artists") or []]
     for s in shows + artists:
-        for k in ("match", "elsewhere", "here", "not", "name_match", "unless", "needs"):
+        for k in ("match", "brand", "elsewhere", "here", "not", "name_match", "unless", "needs"):
             re.compile(s.get(k, ""))
     base = {t: [[moment(b["at"]), *map(int, b[t])] for b in cfg.get("baseline") or [] if t in b]
             for t in [s["tag"] for s in shows + artists]}
@@ -214,6 +214,9 @@ def verdict(d: Dict, over: bool = False) -> List[Dict]:
             lines.insert(0, lead("Clip viral TikTok", [(s["name"], c.get("views") if c.get("at") else None) for s, c in zip(rows, found)], "lượt xem",
                                  enough=sum(c.get("count") or 0 for c in found) >= 5))
             counted = [m for m in lines if m is not tags or len(alike) == len(rows)]
+            stage = [c.get("stage") or {} for c in found]  # part of the clips above: shown, not counted a second time
+            lines.insert(1, lead("Clip nhắc cả tên lẫn show của mình", [(s["name"], g.get("views")) for s, g in zip(rows, stage)], "lượt xem",
+                                 enough=sum(g.get("count") or 0 for g in stage) >= 5))
             if len(alike) < len(rows):
                 tags["text"] += ". Không tính vào kết luận, vì #%s lẫn người khác" % ", #".join(s["tag"] for s in rows if s.get("mixed"))
             # Found among many more accounts: more clips may only mean that more was read.
@@ -276,7 +279,7 @@ def result(db, cfg: Dict) -> Optional[Dict]:
     def row(s, rows):
         at, videos, views = rows[-1]
         said = (yt.get("found") or {}).get(s["tag"])
-        return dict({k: v for k, v in s.items() if k not in ("main", "fans", "search", "elsewhere", "here", "match", "not", "name_match", "unless", "needs", "own", "seeds")}, at=at, videos=videos, views=views,
+        return dict({k: v for k, v in s.items() if k not in ("main", "fans", "stage", "brand", "search", "elsewhere", "here", "match", "not", "name_match", "unless", "needs", "own", "seeds")}, at=at, videos=videos, views=views,
                     all=since(rows, rows[0][0]), night=since(rows, cfg["night"], cfg.get("night_end")), hour=since(rows, at - HOUR),
                     points=[[r[0], r[1] - rows[0][1]] for r in rows], said=None if said is None else len(said),
                     said_unclear=len((yt.get("unclear") or {}).get(s["tag"], {})))

@@ -151,7 +151,7 @@ class CountdownTest(unittest.TestCase):
         three = [artist("A", 900, 5, 10), artist("S", 90000, 30, 9000, mixed=True), artist("Q", 1, 9, 20)]
         v = cd.verdict({"shows": [], "artists": three})[0]
         self.assertEqual(v["text"], "S đang nhỉnh hơn (dẫn 2 trên 2 mục đủ số)")  # A's hashtag lead does not count: S has no figure there
-        self.assertIn("A dẫn với +900 video mới, nhiều hơn 899 so với Q. Không tính", v["lines"][1]["text"])
+        self.assertIn("A dẫn với +900 video mới, nhiều hơn 899 so với Q. Không tính", v["lines"][2]["text"])
         three[1]["clips"]["channels"], three[2]["clips"]["channels"] = 40, 10
         v = cd.verdict({"shows": [], "artists": three})[0]
         self.assertEqual(v["text"], "S đang nhỉnh hơn (mới có 1 mục đủ số)")  # found among far more accounts: not counted
@@ -220,6 +220,11 @@ class CountdownTest(unittest.TestCase):
         self.assertEqual(said("Heineken Countdown 2027 ở Nha Trang"), [])  # only the night of 31/12 in this city
         self.assertEqual(said("Heineken Countdown Hà Nội và Nha Trang"), ["hei"])
         self.assertEqual((said("Tiger Remix Buôn Ma Thuột 26/12"), said("Tiger Remix 31/12")), ([], ["tig"]))
+        both = lambda text: [a["tag"][:3] for a in c["artists"] if clips.judge(a, text) == "yes" and clips.on_stage(c, a, text)]
+        for text, who in (("Sơn Tùng tổng duyệt Heineken", ["son"]), ("Sơn Tùng hát Buông Đôi Tay Nhau Ra", []), ("Sơn Tùng countdown nha", ["son"]),
+                          ("SOOBIN với Sơn Tùng ở Tiger Remix", ["soo"]), ("Quang Hùng MasterD ở Hà Nội Countdown", ["qua"]),
+                          ("Quang Hùng MasterD xem Heineken Hà Nội Countdown", []), ("Sơn Tùng Heineken Hà Nội Countdown", ["son"])):
+            self.assertEqual(both(text), who, text)
         self.assertTrue(clips.away(c["shows"], "SOOBIN ở Tiger Remix Đắk Lắk"))
         self.assertFalse(clips.away(c["shows"], "Sơn Tùng ở Nha Trang"))
 

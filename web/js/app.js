@@ -4867,6 +4867,8 @@ function cdClips(d) {
   return `<div class="section"><h2 class="h3">Clip TikTok nhiều thảo luận trong 48 giờ qua</h2>
     <div class="table-wrap"><table class="cdn-table"><thead><tr><th>Nghệ sĩ</th><th class="r">Lượt xem</th><th class="r">Thích</th><th class="r">Bình luận</th><th class="r">Chia sẻ</th><th class="r">Số clip tìm thấy</th><th class="r">Số kênh đã đọc</th></tr></thead>
       <tbody>${rows.map((s) => `<tr><td>${evWho(s)}</td>${n(s.clips.views)}${n(s.clips.likes)}${n(s.clips.comments)}${n(s.clips.shares)}<td class="r num">${fmt(s.clips.count)}${s.clips.unclear ? `<br><small class="faint">bỏ ${fmt(s.clips.unclear)} clip không rõ là&nbsp;ai</small>` : ""}</td>${n(s.clips.channels || 0)}</tr>`).join("")}</tbody></table></div>
+    ${rows.some((s) => s.clips.stage) ? `<h3 class="card-title cdn-stage">Trong đó, clip nhắc cả tên nghệ sĩ lẫn show của người&nbsp;đó</h3><div class="table-wrap"><table class="cdn-table"><thead><tr><th>Nghệ sĩ</th><th class="r">Lượt xem</th><th class="r">Thích</th><th class="r">Bình luận</th><th class="r">Chia sẻ</th><th class="r">Số clip</th></tr></thead>
+      <tbody>${rows.map((s) => ({ s, g: s.clips.stage || {} })).map(({ s, g }) => `<tr><td>${evWho(s, `<br><small class="muted">${esc(s.show)}</small>`)}</td>${n(g.views || 0)}${n(g.likes || 0)}${n(g.comments || 0)}${n(g.shares || 0)}${n(g.count || 0)}</tr>`).join("")}</tbody></table></div>` : ""}
     <div class="grid ${rows.length > 1 ? "g3" : ""} cdn-clips">${rows.map((s) => `<div class="card"><h3 class="card-title">${evWho(s)}</h3>${s.clips.top.length ? `<ol>${s.clips.top.map((c) => `<li><a href="${TT_ROOT}/@${encodeURIComponent(c.handle)}/video/${encodeURIComponent(c.id)}" target="_blank" rel="noopener noreferrer"><b class="num">${fmt(c.views)}</b> lượt xem ↗</a>
       <small class="num">${fmt(c.likes)} thích · ${fmt(c.comments)} bình luận · ${fmt(c.shares)} chia sẻ</small><small>@${esc(c.handle)} · ${fmtDT(c.at)}</small><p>${esc(c.text)}</p></li>`).join("")}</ol>` : `<div class="empty">Chưa tìm thấy clip nào.</div>`}</div>`).join("")}</div>
     <p class="faint wk-made">Tìm lúc ${fmtDT(Math.max(...rows.map((s) => s.clips.at)))}. Đây là những clip app tìm được, không phải tất cả clip trên&nbsp;TikTok.</p></div>`;
@@ -4901,6 +4903,7 @@ function ownBody(e) {
   const grown = (s, from) => (s.all ? (s.all.videos < 0 ? `giảm <b class="num">${fmt(-s.all.videos)}</b> video` : `thêm <b class="num">${fmt(s.all.videos)}</b> video`) + ` TikTok gắn #${esc(s.tag)} từ ${fmtDT(from)}` : "chưa có số&nbsp;mới");
   const sum = [...d.shows.map((s) => `<li><b>${esc(s.name)}:</b> ${grown(s, d.from)}</li>`), ...d.artists.map((s) => `<li><b>${esc(s.name)}:</b> ${grown(s, d.artists_from)}</li>`),
     ...d.artists.filter((s) => s.clips?.count).map((s) => `<li><b>Clip viral:</b> tìm được <b class="num">${fmt(s.clips.count)}</b> clip trong 48 giờ, tổng <b class="num">${fmt(s.clips.views)}</b> lượt&nbsp;xem</li>`),
+    ...d.artists.filter((s) => s.clips?.stage?.count).map((s) => `<li><b>Clip nhắc cả ${esc(s.name)} lẫn ${esc(s.show)}:</b> <b class="num">${fmt(s.clips.stage.count)}</b> clip, <b class="num">${fmt(s.clips.stage.views)}</b> lượt&nbsp;xem</li>`),
     ...d.artists.filter((s) => s.said).map((s) => `<li><b>YouTube:</b> <b class="num">${fmt(s.said)}</b> video mới nhắc tên ${esc(s.name)}</li>`)];
   return `${note}<div class="card cdn-sum"><h2 class="h3">Tóm tắt nhanh</h2><ul>${sum.join("")}</ul></div><div class="grid g2">${d.shows.map((s) => `<div class="card cdn-show">${evPhoto(s, "cdn-photo")}
       <h3 class="card-title">${esc(s.name)}</h3><small>${tag(s)}</small>
@@ -4920,7 +4923,7 @@ function ownBody(e) {
       "Đếm số video của hashtag chính thức của show và hashtag tên Sơn&nbsp;Tùng&nbsp;M-TP trên TikTok, tính từ lần đọc đầu&nbsp;tiên.",
       "Số tăng thêm đã trừ video bị xoá, nên có lúc&nbsp;âm. Hashtag tên nghệ sĩ nói về nghệ sĩ nói chung, không chỉ về&nbsp;show.",
       "Phần nhắc tên đếm trên YouTube: video mới có tên show hoặc tên nghệ sĩ trong tiêu đề hay mô tả, không cần hashtag. Đây là mẫu YouTube trả về, không phải tất&nbsp;cả.",
-      "Clip nhiều thảo luận: lấy từ mục “TikTok đang nói gì về Sơn&nbsp;Tùng” ở tab&nbsp;TikTok. Danh sách không hiện một số clip nhắc tới nghệ sĩ&nbsp;khác.",
+      "Clip nhiều thảo luận: lấy từ mục “TikTok đang nói gì về Sơn&nbsp;Tùng” ở tab&nbsp;TikTok, dù nói về chuyện gì. Danh sách không hiện một số clip nhắc tới nghệ sĩ&nbsp;khác.",
       "Tổng lượt xem có thể gồm cả video quảng&nbsp;cáo. Chưa có Facebook và&nbsp;Threads.",
       ...d.shows.filter((s) => s.also).map((s) => `#${esc(s.tag)} ${esc(s.also)}.`),
       `Đọc lại khoảng 15 phút một lần, tới ${fmtDT(d.until)}. TikTok có thể cập nhật số&nbsp;trễ.`,
@@ -4965,6 +4968,7 @@ function eventBody(e) {
       "Không tính lượt xem của hashtag nghệ sĩ, vì TikTok trả số lệch nhau hàng chục triệu giữa các lần&nbsp;đọc.",
       "Tổng lượt xem có thể gồm cả video quảng cáo, nên không dùng để xếp&nbsp;hạng.",
       ...d.shows.filter((s) => s.also).map((s) => `#${esc(s.tag)} ${esc(s.also)}.`),
+      "Clip nhắc cả tên lẫn show: caption có tên nghệ sĩ và tên show của người đó, hoặc “countdown” mà không ghi show khác. Đây là một phần của clip nhiều thảo luận nên không cộng thêm vào kết&nbsp;luận.",
       ...(d.notes || []).map(esc),
       `Đọc lại khoảng 15 phút một lần, tới ${fmtDT(d.until)}. TikTok có thể cập nhật số trễ, và số giảm khi video bị&nbsp;xoá.`,
     ])}
