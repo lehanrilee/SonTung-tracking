@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tracker import config, countdown as cd, publish, social, tiktok  # noqa: E402
+from tracker import clips, config, countdown as cd, publish, social, tiktok  # noqa: E402
 from tracker.app import App  # noqa: E402
 from tracker.youtube import YouTubeClient  # noqa: E402
 
@@ -89,16 +89,15 @@ class CountdownTest(unittest.TestCase):
         self.assertEqual({s["name"]: s["said"] for s in cd.view(self.db)["shows"]}, {"A": 1, "B": 1})
 
     def test_artists_are_compared_from_their_own_start(self):
-        config.apply(self.app, {"countdown": dict(CONFIG, artists=[{"tag": "me", "name": "Me"}, {"tag": "you", "name": "You", "beside": "both"}],
+        config.apply(self.app, {"countdown": dict(CONFIG, artists=[{"tag": "me", "name": "Me"}, {"tag": "you", "name": "You"}],
                                                   baseline=CONFIG["baseline"] + [
             {"at": "2026-12-30T23:20:00+07:00", "me": [900, 5]},
-            {"at": "2026-12-30T23:30:00+07:00", "me": [1000, 5], "you": [10, 1], "both": [70, 1]}])})
-        n = dict(a2027=(103, 1), b2027=(60, 1), me=(1500, 9), both=(99, 1))
-        self.assertEqual(self.read(T0 + HOUR, you=(910, 9), **n), 5)
+            {"at": "2026-12-30T23:30:00+07:00", "me": [1000, 5], "you": [10, 1]}])})
+        n = dict(a2027=(103, 1), b2027=(60, 1), me=(1500, 9))
+        self.assertEqual(self.read(T0 + HOUR, you=(910, 9), **n), 4)
         d = cd.view(self.db)
         self.assertEqual((len(d["shows"]), d["from"], d["artists_from"]), (2, T0, T0 + 1800))
         self.assertEqual([(s["name"], s["all"]["videos"]) for s in d["artists"]], [("You", 900), ("Me", 500)])
-        self.assertEqual(d["artists"][0]["shared"]["videos"], 29)
         self.read(T0 + 2 * HOUR, you=social.SocialError("x"), **n)  # the shows were read: they stay, the artists wait
         d = cd.view(self.db)
         self.assertEqual((len(d["shows"][0]["points"]), len(d["artists"][0]["points"])), (3, 2))
@@ -124,7 +123,15 @@ class CountdownTest(unittest.TestCase):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "tracking.json"), encoding="utf-8") as f:
             c = cd.settle(json.load(f)["countdown"])
         self.assertTrue(all(c["baseline"][s["tag"]] for s in cd.tracked(c)))
-        self.assertEqual(len({c["baseline"][t][-1][0] for t in cd.hashtags(c["artists"])}), 1)
+        self.assertEqual(len({c["baseline"][t][-1][0] for t in [a["tag"] for a in c["artists"]]}), 1)
+        self.assertEqual([(a["tag"], len(a["seeds"])) for a in c["artists"]],
+                         [("sontungmtp", 5), ("soobinhoangson", 5), ("quanghungmasterd", 5)])  # the same start for all
+        vn = c["artists"][1]
+        for text, his in (("SOOBIN Hoàng Sơn cháy quá", "yes"), ("SOOBIN x TIGER REMIX", "yes"), ("SOOBIN với Trúc Nhân nè", "yes"),
+                          ("Soobin dễ thương quá", "unclear"), ("Soobin TXT nghe nhạc Vpop", "no"), ("Soobin #moa ở #tigerremix", "no"),
+                          ("수빈 soobin vpop", "no"), ("SOOBIN mở áo ở #tigerremix2027", "yes"), ("trời mưa", "no")):
+            self.assertEqual(clips.judge(vn, text), his, text)
+            self.assertEqual(cd.says(vn, text), his, text)
         said = lambda text: [s["tag"][:3] for s in c["shows"] if cd.names(s, text)]
         self.assertEqual(said("Heineken Countdown Hà Nội 2027"), ["hei"])
         self.assertEqual(said("Hà Nội Countdown 2027 ở Hồ Gươm"), ["han"])

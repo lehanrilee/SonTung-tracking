@@ -70,6 +70,15 @@ class ClipsTest(unittest.TestCase):
         self.assertEqual(embed.call_count, 1)
         self.assertEqual(clips.view(self.db, "ana", TS)["count"], 1)  # the other parts of TikTok still answered
 
+    def test_a_stricter_rule_cleans_what_was_kept(self):
+        clips.refresh(self.db, TS)
+        self.db.set_setting("countdown_config", dict(CFG, artists=[CFG["artists"][0], dict(CFG["artists"][1], needs="singer")]))
+        clips.refresh(self.db, TS + 60)
+        self.assertEqual(clips.view(self.db, "bob", TS + 60)["count"], 0)
+        self.assertEqual(clips.view(self.db, "ana", TS + 60)["count"], 2)
+        self.assertEqual(clips.view(self.db, "bob", TS + 60)["unclear"], 1)  # left out, and said so
+        self.assertNotIn("bob", str(self.db.get_setting("countdown_clips")["accounts"]))
+
     def test_never_more_than_the_limit(self):
         with mock.patch.object(clips, "ASK", 3), mock.patch.object(clips, "TAGS", 0):
             clips.refresh(self.db, TS)
