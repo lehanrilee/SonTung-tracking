@@ -234,8 +234,8 @@ def store_cover(db, row: Dict, url: Optional[str]) -> None:
 
 
 class Refresh:
-    def __init__(self, db, artist: str, ts: int, listen=(), accounts=()):
-        self.db, self.ts = db, ts
+    def __init__(self, db, artist: str, ts: int, listen=(), accounts=(), watch=None):
+        self.db, self.ts, self.watch = db, ts, watch
         d = db.get_setting("tt_listen", {}) or {}
         self.end = time.monotonic() + (BUDGET if d.get("version") == VERSION else FIRST_BUDGET)
         if d.get("version") != VERSION:  # older samples held numbers copied from screenshots: only real reads stay
@@ -247,7 +247,7 @@ class Refresh:
         for sid, title in SOUNDS.items():
             d["sounds"].setdefault(sid, {"title": title})
         self.d, self.listen = d, [t.lstrip("#").lower() for t in listen]
-        self.follow = [a.lstrip("@") for a in accounts]
+        self.follow = with_watched(accounts, watch)
         for a in self.follow:
             d["accounts"].setdefault(a, {})
         self.songs = {fold(r["name"]): r["name"] for r in db.tracks_of(artist) if r["name"]}
@@ -454,6 +454,8 @@ class Refresh:
 
     def found(self, videos: List[Dict]) -> None:
         """Posts listed under a hashtag: keep the recent ones about him, their counts come from their own page."""
+        if self.watch:
+            self.watch.listed(videos)
         for v in videos:
             vid, handle, text = str(v.get("id")), v.get("authorUniqueId"), v.get("desc") or ""
             at = social.tt_video_time(vid)
@@ -506,6 +508,8 @@ class Refresh:
                 a["tried"] = self.ts
                 for it in items:
                     self.mention(it)
+                if self.watch:
+                    self.watch.posts(name, items)
                 cursor = min([int(it["createTime"]) for it in items if it.get("createTime")] or [0])
                 if not more or cursor <= since:
                     break
@@ -513,7 +517,7 @@ class Refresh:
 
         def every(name):
             """Hours between two readings: the more recently they posted about him, the sooner."""
-            age = self.ts - acc[name].get("at", 0)
+            age = self.ts - max(acc[name].get("at", 0), self.watch.active.get(name, 0) if self.watch else 0)
             hours = 3 if age < WINDOW else 12 if age < 14 * DAY else 24 if age < CANDIDATE else 72
             return (min(hours, 6) if name in self.follow else hours) * HOUR
         due = [a for a in acc if self.ts - acc[a].get("tried", 0) >= every(a) - 600]
@@ -558,20 +562,25 @@ class Refresh:
             print("tiktok: %d lượt đọc · " % self.asked + " · ".join("%s %s" % x for x in self.log.items()), flush=True)
 
 
+def with_watched(accounts, watch) -> List[str]:
+    """The accounts of the config, and those read for the artists an event compares (clips.Watch)."""
+    return list(dict.fromkeys([a.lstrip("@") for a in accounts] + (watch.accounts if watch else [])))
+
+
 def unread(d: Dict, accounts) -> bool:
     """A channel was just added to the config: read right away (unless TikTok is refusing)."""
     return not d.get("rests") and any(not (d.get("accounts") or {}).get(a, {}).get("tried") for a in accounts)
 
 
-def refresh(db, artist: str, ts: int, listen=(), accounts=(), force: bool = False) -> None:
+def refresh(db, artist: str, ts: int, listen=(), accounts=(), force: bool = False, watch=None) -> None:
     old = db.get_setting("tt_listen", {}) or {}
     profile = (db.get_setting("social_state", {}) or {}).get("tiktok") or {}
     if ts < (profile.get("rest") or {}).get("until", 0):
         return  # TikTok told the Social tab "too many requests": nothing is asked until that rest is over
     new_video = (profile.get("posts") or 0) > (old.get("posts") or 0) > 0
-    if not (force or new_video or unread(old, accounts)) and old.get("version") == VERSION and ts < old.get("next", 0):
+    if not (force or new_video or unread(old, with_watched(accounts, watch))) and old.get("version") == VERSION and ts < old.get("next", 0):
         return
-    Refresh(db, artist, ts, listen, accounts).run()
+    Refresh(db, artist, ts, listen, accounts, watch).run()
 
 
 def stances(db, ts: int) -> Dict[str, Dict]:

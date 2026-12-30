@@ -23,8 +23,8 @@ def record(v, handle, text, views=100, at=None):
 
 
 CFG = {"clips_key": "countdown_clips", "until": TS + 90 * HOUR, "news": ["news"], "shows": [], "artists": [
-    {"tag": "ana", "name_match": "ana", "own": "ana.real", "seeds": ["ana"]},
-    {"tag": "bob", "name_match": "bob", "unless": "txt", "own": "", "seeds": ["bob"]}]}
+    {"tag": "ana", "name_match": "ana", "own": "ana.real", "main": True},
+    {"tag": "bob", "name_match": "bob", "unless": "txt", "own": "", "fans": ["bobfan"]}]}
 
 
 class ClipsTest(unittest.TestCase):
@@ -32,55 +32,66 @@ class ClipsTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.db = DB(os.path.join(self.dir.name, "t.db"))
-        self.a, self.both, self.old = vid(TS - HOUR), vid(TS - 2 * HOUR, 1), vid(TS - 60 * HOUR)
-        self.tags = {"ana": [{"id": self.a, "authorUniqueId": "fan", "desc": "Ana hát"},
-                             {"id": vid(TS - HOUR, 5), "authorUniqueId": "Ana.Real", "desc": "Ana đây"},
-                             {"id": self.old, "authorUniqueId": "slow", "desc": "ana"}],
-                     "bob": [{"id": vid(TS - HOUR, 7), "authorUniqueId": "kpop", "desc": "bob TXT"}]}
-        self.tags.update({"@news": [{"id": self.both, "authorUniqueId": "news", "desc": "Ana và Bob"},
-                                    {"id": vid(TS - HOUR, 9), "authorUniqueId": "news", "desc": "mưa"}],
-                          "@fan": [{"id": self.a, "authorUniqueId": "fan", "desc": "Ana hát"}]})
-        self.pages = {self.both: ("Ana và Bob", 5000), self.a: ("Ana hát", 700)}
+        self.a, self.both = vid(TS - HOUR), vid(TS - 2 * HOUR, 1)
         for p in (mock.patch.object(clips.time, "sleep"), mock.patch("builtins.print"),
-                  mock.patch.object(tiktok, "fetch_embed", side_effect=lambda p: {"videos": self.tags.get(p.split("/")[-1], [])}),
-                  mock.patch.object(tiktok, "fetch_video", side_effect=lambda h, v: record(v, h, *self.pages[v]))):
+                  mock.patch.object(tiktok, "fetch_video", side_effect=lambda h, v: record(v, h, "", 9000))):
             p.start()
             self.addCleanup(p.stop)
 
+    def round(self, ts=TS, cfg=CFG, tab=None, **posts):
+        w = clips.Watch(self.db, [cfg], ts)
+        for handle, items in posts.items():
+            w.posts(handle.replace("_real", ".real"), items)
+        if tab is not None:
+            self.db.set_setting("tt_listen", tab)
+        w.finish()
+        return w
+
+    def see(self, tag, ts=TS, cfg=CFG):
+        return clips.view(self.db, cfg, tag, ts)
+
     def test_clips_of_each_artist(self):
-        clips.refresh(self.db, CFG, TS)
-        a, b = clips.view(self.db, CFG, "ana", TS), clips.view(self.db, CFG, "bob", TS)
-        self.assertEqual([(c["handle"], c["views"]) for c in a["top"]], [("news", 5000), ("fan", 700)])
-        self.assertEqual((a["count"], a["views"], a["comments"]), (2, 5700, 6))
-        self.assertEqual([c["id"] for c in b["top"]], [self.both])  # the same clip counts for both; TXT's is not his
+        w = self.round(news=[record(self.both, "news", "Ana và Bob", 5000), record(vid(TS - HOUR, 9), "news", "mưa"), record(vid(TS - 60 * HOUR), "news", "ana")],
+                       fan=[record(self.a, "fan", "Ana hát", 700)], ana_real=[record(vid(TS - HOUR, 5), "ana.real", "Ana đây")],
+                       kpop=[record(vid(TS - HOUR, 7), "kpop", "bob TXT")])
+        self.assertEqual(w.accounts, ["news", "bobfan"])
+        a, b = self.see("ana"), self.see("bob")
+        self.assertEqual([(c["handle"], c["views"]) for c in a["top"]], [("news", 5000), ("fan", 700)])  # fan pages count, his own channel does not
+        self.assertEqual((a["count"], a["views"], a["comments"], a["channels"], a["at"]), (2, 5700, 6, 2, TS))
+        self.assertEqual(([c["id"] for c in b["top"]], b["channels"]), ([self.both], 1))  # the same clip counts for both; TXT's is not his
+        self.assertEqual(clips.tiktok.fetch_video.call_count, 0)  # nothing is asked twice
+        self.assertEqual(self.see("ana", TS + 50 * HOUR)["count"], 0)
 
-    def test_counts_are_read_again_and_old_clips_leave(self):
-        clips.refresh(self.db, CFG, TS)
-        self.pages = {v: (text, 9000) for v, (text, _) in self.pages.items()}
-        clips.refresh(self.db, CFG, TS + HOUR)
-        self.assertEqual({c["views"] for c in clips.view(self.db, CFG, "ana", TS + HOUR)["top"]}, {9000})
-        clips.refresh(self.db, CFG, TS + 50 * HOUR)
-        self.assertEqual(clips.view(self.db, CFG, "ana", TS + 50 * HOUR)["count"], 0)
+    def test_the_tabs_own_clips_are_taken_over(self):
+        self.round(fan=[record(self.a, "fan", "Ana hát", 700)], tab={"mentions": {
+            self.a: {"id": self.a, "at": TS - HOUR, "handle": "fan", "text": "Ana hát", "views": 900, "likes": 1, "checked": TS + 60},
+            self.both: {"id": self.both, "at": TS - 2 * HOUR, "handle": "other", "text": "sếp ấy và Bob", "views": 50, "likes": 1, "checked": TS}},
+            "accounts": {"other": {"read": TS - 9}}})
+        self.assertEqual((self.see("ana")["views"], self.see("ana")["channels"], self.see("bob")["views"]), (950, 2, 50))
 
-    def test_a_refusal_stops_and_rests(self):
-        with mock.patch.object(tiktok, "fetch_embed", side_effect=social.Blocked("429")) as embed:
-            clips.refresh(self.db, CFG, TS)
-            clips.refresh(self.db, CFG, TS + 900)
-        self.assertEqual(embed.call_count, 1)
-        self.assertIsNone(clips.view(self.db, CFG, "ana", TS)["at"])
+    def test_clips_met_under_a_hashtag_get_their_counts_and_their_author_is_read(self):
+        w = clips.Watch(self.db, [CFG], TS)
+        w.listed([{"id": self.both, "authorUniqueId": "new", "desc": "Bob hát", "playCount": 40}])
+        w.finish()
+        self.assertEqual((self.see("bob")["views"], self.see("bob")["likes"], self.see("bob")["channels"]), (9000, 10, 0))
+        self.assertIn("new", clips.Watch(self.db, [CFG], TS + HOUR).accounts)
+
+    def test_a_refusal_stops_the_second_look(self):
+        rows = [record(vid(TS - HOUR, n), "news", "bob") for n in range(5)]
+        self.round(news=rows)
+        with mock.patch.object(tiktok, "fetch_video", side_effect=social.Blocked("429")) as page:
+            self.round(TS + 4 * HOUR)
+            self.assertEqual(page.call_count, 1)
+        self.round(TS + 4 * HOUR + 900)
+        self.assertEqual(tiktok.fetch_video.call_count, clips.DETAILS)
+        self.assertEqual(self.see("bob", TS + 5 * HOUR)["at"], TS)  # when the accounts were last read
 
     def test_a_stricter_rule_cleans_what_was_kept(self):
-        clips.refresh(self.db, CFG, TS)
-        clips.refresh(self.db, dict(CFG, artists=[CFG["artists"][0], dict(CFG["artists"][1], needs="singer")]), TS + 60)
-        self.assertEqual(clips.view(self.db, CFG, "bob", TS + 60)["count"], 0)
-        self.assertEqual(clips.view(self.db, CFG, "ana", TS + 60)["count"], 2)
-        self.assertEqual(clips.view(self.db, CFG, "bob", TS + 60)["unclear"], 1)  # left out, and said so
-        self.assertNotIn("bob", str(self.db.get_setting("countdown_clips")["accounts"]))
-
-    def test_never_more_than_the_limit(self):
-        with mock.patch.object(clips, "ASK", 3), mock.patch.object(clips, "TAGS", 0):
-            clips.refresh(self.db, CFG, TS)
-        self.assertEqual(tiktok.fetch_embed.call_count + tiktok.fetch_video.call_count, 3)
+        self.round(news=[record(self.both, "news", "Ana và Bob", 5000)])
+        stricter = dict(CFG, artists=[CFG["artists"][0], dict(CFG["artists"][1], needs="singer")])
+        self.round(TS + 60, stricter)
+        self.assertEqual([self.see(t, TS + 60, stricter)["count"] for t in ("ana", "bob")], [1, 0])
+        self.assertEqual(self.see("bob", TS + 60, stricter)["unclear"], 1)  # left out, and said so
 
 
 if __name__ == "__main__":
