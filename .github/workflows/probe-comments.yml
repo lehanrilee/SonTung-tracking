@@ -1,4 +1,4 @@
-name: Probe public Facebook post links (temporary)
+name: Probe public Facebook comments (temporary)
 on:
   push:
     branches: [claude/project-thread-t9duju]
@@ -10,39 +10,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
       - run: |
-          cat > /tmp/p.py <<'P'
-          import html, json, re, sys, time
-          sys.path.insert(0, ".")
-          from tracker import social as s, words, talk
-          B = "https://www.facebook.com/MTP.Fan/posts/pfbid"
-          st, t = s.http_get("https://www.facebook.com/MTP.Fan", s.NAVIGATE); print("CONTROL", st, len(t), re.findall(r"<title>[^<]*", t)[:1], "reaction_count" in t); time.sleep(3)
-          for day, want, k in (("28/12", "Nhiễu", "0rr9DDFEn1i75YHFBvBX5nfEyj9KdVnX7dmSGu1xoCRvNTucpdauE2eL7WodjyKLbl"), ("21/12", "bong bóng", "034VH4ogUFvcb3cPZix7yhVMMRJZVhARmeMWwteyrFGdXJRP4quA1cPDygNPXLzjNel"),
-                               ("20/12", "mồ hôi", "02NXwzWWPYgugVeQSbHNdHP4QfVB1mhcV2v9Jt3zZDxs1SNLMtEim1z32iSyaG3GYGl"),
-                               ("18/12", "Riêng tôi", "0X4CVkh6b8Y4t29XokJxUpM8sjVVSxr9akmPHz99v9G5z4dbzkmWKRyMbwhK7KUUl"),
-                               ("16/12", "BEHIND THE SCENES", "02J75z9qFdASa6RWxnxFBwrWeS6QqPRvUX6AAUm8foJxPJVbrqjHjRvQZ7LP9PD2QCl")):
-              st, t = s.http_get(B + k, s.NAVIGATE)
-              import base64, collections
-              cnt, path = collections.Counter(), collections.defaultdict(collections.Counter)
-              def dec(x):
-                  try: return base64.b64decode(x + "==").decode("utf-8", "replace")
-                  except Exception: return x
-              def walk(o, p=()):
-                  if isinstance(o, dict):
-                      if o.get("__typename") == "Comment" and isinstance(o.get("body"), dict) and o.get("id"):
-                          k = dec(o["id"]); pre = k.split("_")[0]; cnt[pre] += 1
-                          path[pre][".".join(str(x) for x in p if not isinstance(x, int))[-110:]] += 1
-                      for a, v in o.items(): walk(v, p + (a,))
-                  elif isinstance(o, list):
-                      for a, v in enumerate(o): walk(v, p + (a,))
-              for b in re.findall(r'<script type="application/json"[^>]*>(.*?)</script>', t, re.S):
-                  if '"Comment"' in b:
-                      try: walk(json.loads(b))
-                      except ValueError: pass
-              print("POST", day, len(t), "post_ids", list(dict.fromkeys(re.findall(r'"post_id":"(\d+)"', t)))[:8], "storyIDs", list(dict.fromkeys(re.findall(r'"(?:storyFBID|story_fbid|top_level_post_id)":\[?"([^"]+)"', t)))[:4], cnt.most_common(14))
-              for pre in list(cnt)[:3]: print("POST   ", pre, path[pre].most_common(3))
-              print("POST   total", re.findall(r'"total_count":(\d+)', t)[:8])
-              time.sleep(4)
+          mkdir /tmp/x && cd /tmp/x && npm init -y >/dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i playwright-core@1 >/dev/null 2>&1
+          cat > p.js <<'P'
+          const { chromium } = require("playwright-core");
+          (async () => {
+            const b = await chromium.launch({ channel: "chrome" });
+            const p = await b.newPage({ viewport: { width: 1280, height: 1400 }, locale: "en-US" });
+            p.on("request", (r) => { if (r.url().includes("/api/graphql") && /omment/.test(r.postData() || "")) { const q = new URLSearchParams(r.postData()); console.log("POST gql", q.get("fb_api_req_friendly_name"), q.get("doc_id"), (q.get("variables") || "").slice(0, 700)); } });
+            p.on("response", async (r) => { if (r.url().includes("/api/graphql") && /omment/.test(r.request().postData() || "")) { const t = await r.text().catch(() => ""); console.log("POST   answer", r.status(), t.length, (t.match(/"body":\{"text"/g) || []).length, t.slice(0, 160)); } });
+            await p.goto("https://www.facebook.com/MTP.Fan/posts/pfbid034VH4ogUFvcb3cPZix7yhVMMRJZVhARmeMWwteyrFGdXJRP4quA1cPDygNPXLzjNel", { waitUntil: "domcontentloaded" });
+            await p.waitForTimeout(6000);
+            const count = () => p.locator('[aria-label^="Comment by"]').count();
+            console.log("POST title", await p.title(), "comments", await count());
+            console.log("POST buttons", JSON.stringify((await p.locator('[role=button]').allInnerTexts()).map((x) => x.trim()).filter((x) => /comment|relevant|more|log in/i.test(x)).slice(0, 25)), "dialogs", await p.locator("[role=dialog]").count());
+            const close = p.locator('[role=dialog] [aria-label="Close"]').first();
+            if (await close.count()) { await close.click().catch((e) => console.log("POST close", e.message.slice(0, 80))); await p.waitForTimeout(1500); }
+            for (let i = 0; i < 4; i++) {
+              const more = p.getByText(/^View more comments$/).first();
+              if (!(await more.count())) { console.log("POST no more button"); break; }
+              await more.click({ timeout: 4000 }).catch((e) => console.log("POST click", e.message.slice(0, 120)));
+              await p.waitForTimeout(3500); console.log("POST after click", i, await count(), "url", p.url().slice(0, 90));
+            }
+            await b.close();
+          })().catch((e) => console.log("POST Error", e.message.slice(0, 300)));
           P
-          timeout 200 python3 /tmp/p.py
+          timeout 90 node p.js
