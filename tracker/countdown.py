@@ -64,13 +64,11 @@ def settle(cfg: Dict) -> Dict:
     shows = [dict(s, tag=s["tag"].lstrip("#").lower()) for s in cfg["shows"]]
     artists = [dict(s, tag=s["tag"].lstrip("#").lower()) for s in cfg.get("artists") or []]
     for s in shows + artists:
-        for k in ("match", "not", "name_match", "unless", "needs"):
+        for k in ("match", "elsewhere", "here", "not", "name_match", "unless", "needs"):
             re.compile(s.get(k, ""))
-        if s.get("name_match") and not s.get("seeds"):
-            raise ValueError("%s: thiếu seeds" % s["tag"])
     base = {t: [[moment(b["at"]), *map(int, b[t])] for b in cfg.get("baseline") or [] if t in b]
             for t in [s["tag"] for s in shows + artists]}
-    return {"until": moment(cfg["until"]), "night": moment(cfg["night"]), "shows": shows, "artists": artists, "news": cfg.get("news") or [],
+    return {"until": moment(cfg["until"]), "night": moment(cfg["night"]), "night_end": moment(cfg["night_end"]) if cfg.get("night_end") else None, "shows": shows, "artists": artists, "news": cfg.get("news") or [],
             "notes": cfg.get("notes") or [], "baseline": base}
 
 
@@ -79,7 +77,9 @@ def tracked(cfg: Dict) -> List[Dict]:
 
 
 def names(show: Dict, text: str) -> bool:
-    """The text says the show's name."""
+    """The text says the show's name, and not its night in another city."""
+    if clips.away([show], text):
+        return False
     low = tiktok.fold(text)
     if show.get("not"):
         low = re.sub(show["not"], "|", low)
@@ -150,7 +150,7 @@ def search(db, yt, cfg: Dict, ts: int) -> None:
     got["tried"] = ts
     start = max((rows_of(cfg, state, s["tag"]) or [[ts]])[0][0] for s in cfg["shows"])
     try:
-        asked = {s["tag"]: [dict(v, said=says(s, v["text"])) for v in yt.search(s["search"], start) if v["at"] >= start]
+        asked = {s["tag"]: [dict(v, said="no" if clips.away(cfg["shows"], v["text"]) else says(s, v["text"])) for v in yt.search(s["search"], start) if v["at"] >= start]
                  for s in tracked(cfg) if s.get("search")}
     except YouTubeError as e:
         print("countdown: YouTube chưa tìm được (%s)" % e, flush=True)
@@ -164,8 +164,9 @@ def search(db, yt, cfg: Dict, ts: int) -> None:
     db.set_setting(cfg["key"], state)
 
 
-def since(rows: List[List[int]], start: int) -> Optional[Dict]:
-    """Growth from the last reading at or before ``start`` to the newest one."""
+def since(rows: List[List[int]], start: int, end: Optional[int] = None) -> Optional[Dict]:
+    """Growth from the last reading at or before ``start`` to the newest one (or the last one at or before ``end``)."""
+    rows = [r for r in rows if not end or r[0] <= end]
     first = next((r for r in reversed(rows) if r[0] <= start), None)
     if not first or rows[-1][0] <= start:
         return None
@@ -215,6 +216,14 @@ def verdict(d: Dict, over: bool = False) -> List[Dict]:
             counted = [m for m in lines if m is not tags or len(alike) == len(rows)]
             if len(alike) < len(rows):
                 tags["text"] += ". Không tính vào kết luận, vì #%s lẫn người khác" % ", #".join(s["tag"] for s in rows if s.get("mixed"))
+            # Found among many more accounts: more clips may only mean that more was read.
+            read = {s["name"]: c.get("channels") or 0 for s, c in zip(rows, found)}
+            others = max([n for name, n in read.items() if name != lines[0]["first"]], default=0)
+            if lines[0]["first"] and read[lines[0]["first"]] > 1.5 * others:
+                counted = [m for m in counted if m is not lines[0]]
+                lines[0]["text"] += ". Không tính vào kết luận, vì đang đọc được %d kênh về %s, nhiều hơn hẳn hai người kia" % (read[lines[0]["first"]], lines[0]["first"])
+        elif any(s.get("night") for s in rows):
+            lines.append(lead("Riêng trong giờ diễn", [(s["name"], (s.get("night") or {}).get("videos")) for s in rows], "video mới", sign="+"))
         told = [m for m in counted if m["first"] is not None]
         wins = sorted(((sum(m["first"] == s["name"] for m in told), s["name"]) for s in rows), key=lambda w: -w[0])
         if not told:
@@ -248,7 +257,7 @@ def public_view(db) -> Dict:
                 low = tiktok.fold("%s %s" % (c.get("handle"), c.get("text")))
                 return any(s["tag"] in low or re.search(s.get("name_match") or s.get("match") or "$^", low) for s in others)
             mine = lambda rows: [{k: s[k] for k in PUBLIC if s.get(k) is not None} for s in rows if s["tag"] in his]
-            own = {k: full[k] for k in ("from", "night", "until", "artists_from", "searched")}
+            own = {k: full[k] for k in ("from", "night", "night_end", "until", "artists_from", "searched")}
             own.update(shows=mine(full["shows"]), artists=mine(full["artists"]))
             for a in own["artists"]:
                 a["clips"] = clips.view(db, cfg, a["tag"], now(), names_others)
@@ -267,8 +276,8 @@ def result(db, cfg: Dict) -> Optional[Dict]:
     def row(s, rows):
         at, videos, views = rows[-1]
         said = (yt.get("found") or {}).get(s["tag"])
-        return dict({k: v for k, v in s.items() if k not in ("main", "search", "match", "not", "name_match", "unless", "needs", "own", "seeds")}, at=at, videos=videos, views=views,
-                    all=since(rows, rows[0][0]), night=since(rows, cfg["night"]), hour=since(rows, at - HOUR),
+        return dict({k: v for k, v in s.items() if k not in ("main", "fans", "search", "elsewhere", "here", "match", "not", "name_match", "unless", "needs", "own", "seeds")}, at=at, videos=videos, views=views,
+                    all=since(rows, rows[0][0]), night=since(rows, cfg["night"], cfg.get("night_end")), hour=since(rows, at - HOUR),
                     points=[[r[0], r[1] - rows[0][1]] for r in rows], said=None if said is None else len(said),
                     said_unclear=len((yt.get("unclear") or {}).get(s["tag"], {})))
     shows = [row(s, [r for r in every[s["tag"]] if r[0] >= start]) for s in cfg["shows"]]
@@ -286,5 +295,5 @@ def result(db, cfg: Dict) -> Optional[Dict]:
     # Decided before any result was known: new videos first, their views only between equals.
     shows.sort(key=lambda s: (-(s["all"] or {}).get("videos", 0), -(s["all"] or {}).get("views", 0)))
     return {"verdict": verdict({"shows": shows, "artists": artists}, now() > cfg["until"]),
-            "from": start, "night": cfg["night"], "until": cfg["until"], "shows": shows,
+            "from": start, "night": cfg["night"], "night_end": cfg.get("night_end"), "until": cfg["until"], "shows": shows,
             "artists": artists, "artists_from": first, "searched": yt.get("at"), "notes": cfg.get("notes") or []}

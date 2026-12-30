@@ -152,6 +152,12 @@ class CountdownTest(unittest.TestCase):
         v = cd.verdict({"shows": [], "artists": three})[0]
         self.assertEqual(v["text"], "S đang nhỉnh hơn (dẫn 2 trên 2 mục đủ số)")  # A's hashtag lead does not count: S has no figure there
         self.assertIn("A dẫn với +900 video mới, nhiều hơn 899 so với Q. Không tính", v["lines"][1]["text"])
+        three[1]["clips"]["channels"], three[2]["clips"]["channels"] = 40, 10
+        v = cd.verdict({"shows": [], "artists": three})[0]
+        self.assertEqual(v["text"], "S đang nhỉnh hơn (mới có 1 mục đủ số)")  # found among far more accounts: not counted
+        self.assertIn("đang đọc được 40 kênh về S", v["lines"][0]["text"])
+        rows = [[0, 10, 1], [10, 15, 1], [20, 40, 1], [30, 90, 1]]
+        self.assertEqual([(cd.since(rows, 10, e) or {}).get("videos") for e in (20, 25, 10, None)], [25, 25, None, 75])
         self.assertEqual(cd.lead("x", [("A", 5), ("B", None)], "video")["text"], "chưa có số")
 
     def test_youtube_search_answer(self):
@@ -188,7 +194,7 @@ class CountdownTest(unittest.TestCase):
         for f in ("js/app.js", "index.html"):
             with open(os.path.join(out, f), encoding="utf-8") as x:
                 self.assertFalse([w for w in ("soobin", "quanghung", "tigerremix", "hanoicountdown") if w in tiktok.fold(x.read())], f)
-        self.assertEqual((len(private["shows"]), len(private["artists"]), len(private["notes"])), (3, 3, 3))
+        self.assertEqual((len(private["shows"]), len(private["artists"]), len(private["notes"])), (3, 3, 4))
 
     def test_the_real_config(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "tracking.json"), encoding="utf-8") as f:
@@ -198,8 +204,8 @@ class CountdownTest(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "assets", name)), name)
         self.assertTrue(all(c["baseline"][s["tag"]] for s in cd.tracked(c)))
         self.assertEqual(len({c["baseline"][t][-1][0] for t in [a["tag"] for a in c["artists"] if not a.get("mixed")]}), 1)
-        self.assertEqual([(a["tag"], len(a["seeds"])) for a in c["artists"]],
-                         [("sontungmtp", 5), ("soobin", 5), ("quanghungmasterd", 5)])  # the same start for all
+        self.assertEqual([(a["tag"], len(a.get("fans") or [])) for a in c["artists"]],
+                         [("sontungmtp", 0), ("soobin", 7), ("quanghungmasterd", 7)])  # his are the TikTok tab's own list
         vn = c["artists"][1]
         for text, his in (("SOOBIN Hoàng Sơn cháy quá", "yes"), ("SOOBIN x TIGER REMIX", "yes"), ("SOOBIN với Trúc Nhân nè", "yes"),
                           ("Soobin dễ thương quá", "unclear"), ("Soobin TXT nghe nhạc Vpop", "no"), ("Soobin #moa ở #tigerremix", "no"),
@@ -211,6 +217,11 @@ class CountdownTest(unittest.TestCase):
         self.assertEqual(said("Hà Nội Countdown 2027 ở Hồ Gươm"), ["han"])
         self.assertEqual(said("đi countdown ở phố đi bộ Nguyễn Huệ"), ["tig"])
         self.assertEqual(said("Hà Nội countdown tại Mỹ Đình"), ["hei", "han"])
+        self.assertEqual(said("Heineken Countdown 2027 ở Nha Trang"), [])  # only the night of 31/12 in this city
+        self.assertEqual(said("Heineken Countdown Hà Nội và Nha Trang"), ["hei"])
+        self.assertEqual((said("Tiger Remix Buôn Ma Thuột 26/12"), said("Tiger Remix 31/12")), ([], ["tig"]))
+        self.assertTrue(clips.away(c["shows"], "SOOBIN ở Tiger Remix Đắk Lắk"))
+        self.assertFalse(clips.away(c["shows"], "Sơn Tùng ở Nha Trang"))
 
 
 if __name__ == "__main__":

@@ -53,29 +53,31 @@
       "id": "countdown-2027", "name": "Countdown 2027", "date": "2026-12-31", "place": "Heineken Countdown, trường đua F1, phường Từ Liêm, Hà Nội", "photo": "cd27-thumb.webp",
       "battle": {
         "until": "2027-01-02T12:00:00+07:00",
-        "night": "2026-12-31T18:00:00+07:00",
+        "night": "2026-12-31T20:00:00+07:00", "night_end": "2027-01-01T00:00:00+07:00",
         "shows": [
-          {"tag": "heinekencountdown2027", "name": "Heineken Countdown 2027", "main": true, "color": "#34d399", "photo": "cd27-heineken.webp", "place": "Trường đua F1, phường Từ Liêm, Hà Nội", "time": "18:00 – 0:15", "who": "Sơn Tùng M-TP, Dimitri Vegas, Chi Pu, Dương Domic, Da LAB, GREY D…", "also": "gồm cả show Heineken ở Nha Trang",
-           "search": "\"heineken countdown\"|\"countdown mỹ đình\"", "match": "heinekencountdown|countdown(2027)?(tai|o)?mydinh"},
-          {"tag": "tigerremix2027", "name": "Tiger Remix 2027", "color": "#ffb020", "photo": "cd27-tiger.webp", "place": "Phố đi bộ Nguyễn Huệ, phường Sài Gòn, TP.HCM", "time": "chưa công bố giờ", "who": "SOOBIN, Tóc Tiên, Trúc Nhân, Hoàng Thùy Linh, Quang Hùng MasterD…", "also": "gồm cả các đêm Tiger Remix ở tỉnh khác",
-           "search": "\"tiger remix\"|\"countdown nguyễn huệ\"", "match": "tigerremix|countdown(2027)?(tai|o)?(phodibo)?nguyenhue"},
-          {"tag": "hanoicountdown2027", "name": "Hanoi Countdown 2027", "color": "#3ec7ff", "photo": "cd27-hanoi.webp", "place": "Quảng trường phía Đông, phố đi bộ Hồ Hoàn Kiếm, Hà Nội", "time": "20:00 – 0:10", "who": "Quang Hùng MasterD, Bảo Anh, Nguyễn Trần Trung Quân, UPRIZE…",
+          {"tag": "heinekencountdown2027", "name": "Heineken Countdown 2027", "main": true, "color": "#34d399", "photo": "cd27-heineken.webp", "place": "Trường đua F1, phường Từ Liêm, Hà Nội", "time": "20:00 – 0:00", "who": "Sơn Tùng M-TP, Dimitri Vegas, Chi Pu, Dương Domic, Da LAB, GREY D, Vương Bình, Pháp Kiều, MC Quốc Bảo", "also": "gồm cả show Heineken ở Nha Trang",
+           "search": "\"heineken countdown\"|\"countdown mỹ đình\"", "elsewhere": "nhatrang|khanhhoa|quangtruong24", "here": "hanoi|mydinh|tuliem|duaf1", "match": "heinekencountdown|countdown(2027)?(tai|o)?mydinh"},
+          {"tag": "tigerremix2027", "name": "Tiger Remix 2027", "color": "#ffb020", "photo": "cd27-tiger.webp", "place": "Phố đi bộ Nguyễn Huệ, phường Sài Gòn, TP.HCM", "time": "20:00 – 0:00", "who": "SOOBIN, Tóc Tiên, Trúc Nhân, Hoàng Thùy Linh… (theo báo, Tiger chưa công bố danh sách riêng cho đêm 31/12)", "also": "gồm cả các đêm Tiger Remix ở tỉnh khác",
+           "search": "\"tiger remix\"|\"countdown nguyễn huệ\"", "elsewhere": "dongthap|mytho|daothanh|daklak|daclac|buonmathuot|nghean|truongvinh|1912|2612|0901", "here": "nguyenhue|tphcm|tphochiminh|saigon|3112", "match": "tigerremix|countdown(2027)?(tai|o)?(phodibo)?nguyenhue"},
+          {"tag": "hanoicountdown2027", "name": "Hanoi Countdown 2027", "color": "#3ec7ff", "photo": "cd27-hanoi.webp", "place": "Quảng trường phía Đông, phố đi bộ Hồ Hoàn Kiếm, Hà Nội", "time": "20:00 – 0:00", "who": "Bảo Anh, Quang Hùng MasterD, Nguyễn Trần Trung Quân, Lâm Bảo Ngọc, Đông Hùng, Hustlang Robber, 14 Casper, Nguyễn Thu Hằng, UPRIZE, YEOLAN, DJ Kruise, DJ Hino",
            "search": "\"hanoi countdown\"|\"hà nội countdown\"|\"countdown hồ gươm\"|\"countdown hoàn kiếm\"", "match": "hanoicountdown|countdown(2027)?(tai|o)?(phodibo)?(hoguom|(ho)?hoankiem)", "not": "heineken(hanoi)?countdown(2027)?(tai)?(hanoi)?|hanoicountdown(2027)?heineken"}
         ],
         "artists": [
           {"tag": "sontungmtp", "name": "Sơn Tùng M-TP", "main": true, "color": "#e50914", "photo": "cd27-sontung.webp", "face": "cd27-sontung-mat.webp", "show": "Heineken Countdown", "search": "\"sơn tùng\"",
-           "name_match": "sontung", "own": "capyboiii_7", "seeds": ["sontungmtp", "sontung", "sontungmtpsky", "sontungmtp2026", "heinekencountdown2027"]},
+           "name_match": "sontung", "own": "capyboiii_7"},
           {"tag": "soobin", "name": "SOOBIN", "mixed": true, "color": "#ffb020", "hint": "Gồm cả video về Soobin của TXT, nên không dùng để so với hai người kia", "photo": "cd27-soobin.webp", "face": "cd27-soobin-mat.webp", "show": "Tiger Remix", "search": "soobin -txt -yeonjun -beomgyu -taehyun",
            "name_match": "soobin", "unless": "txt|#moa#|yeonjun|beomgyu|taehyun|hueningkai|huening|choisoobin|tomorrowxtogether|tubatu|moafandom",
            "needs": "hoangson|tigerremix|nguyenhue|spacespeakers|anhtraivuotngan|atvncg|allrounder|vpop|nhacviet|#kingdom#|#sibun#|xindunglangim|phiasaumotcogai|muchavonhan|binz|rhymastic|touliver|slimv|hoangthuylinh|toctien|trucnhan|quanghungmasterd|sontung|buicongnam|osad|2pillz",
-           "own": "", "seeds": ["soobinhoangson", "spacespeakers", "soobin_hoangson", "soobinhoàngsơn", "tigerremix2027"]},
-          {"tag": "quanghungmasterd", "name": "Quang Hùng MasterD", "color": "#3ec7ff", "photo": "cd27-quanghung.webp", "face": "cd27-quanghung-mat.webp", "show": "Hanoi Countdown và Tiger Remix", "search": "\"quang hùng masterd\"",
-           "name_match": "quanghungmasterd|hungmasterd|qhmasterd", "own": "qh.masterd", "seeds": ["quanghungmasterd", "masterd", "quanghung", "quanghungmasterdmuzik", "hanoicountdown2027"]}
+           "fans": ["cotsongfangirl17", "sbss_soobin", "chiecbomkhicuasibun.92", "riv_ju", "hanhcheese.april", "minhphuong040613", "hehe87834"]},
+          {"tag": "quanghungmasterd", "name": "Quang Hùng MasterD", "color": "#3ec7ff", "photo": "cd27-quanghung.webp", "face": "cd27-quanghung-mat.webp", "show": "Hanoi Countdown", "search": "\"quang hùng masterd\"",
+           "name_match": "quanghungmasterd|hungmasterd|qhmasterd", "own": "qh.masterd",
+           "fans": ["cua_71410", "muzikpandaneee_.12", "thin.th.1603", "kiduquhu", "naeun_army_muzik", "masterd2509", "huynemay09_"]}
         ],
         "notes": [
           "SOOBIN trùng tên với Soobin của nhóm TXT (Hàn Quốc), nên clip TikTok và video YouTube ghi “SOOBIN” được xét theo caption. Có Tiger Remix, bài hát hay nghệ sĩ Việt đi cùng thì tính. Có TXT, MOA, Yeonjun hay chữ Hàn thì không. Không rõ là ai thì bỏ ra và ghi số đã bỏ.",
           "SOOBIN đang dùng #SOOBIN, trùng với hashtag của Soobin TXT. TikTok chỉ cho đọc tổng số video, không tách được theo người. Vì vậy số này chỉ để tham khảo, có giờ bắt đầu riêng và không vẽ chung biểu đồ.",
-          "Quang Hùng MasterD có tên ở cả Tiger Remix và Hanoi Countdown."],
+          "Quang Hùng MasterD có tên trong danh sách chung của cả chuỗi Tiger Remix, nhưng đêm 31/12 thì có trên poster Hanoi Countdown nên tính ở show này.",
+          "Chỉ tính đêm 31/12: clip và video YouTube ghi Heineken Nha Trang hay Tiger Remix ở tỉnh khác thì bỏ ra. Số của hashtag thì TikTok không cho tách theo thành phố."],
         "news": ["showbeat_official", "theanh28entertainment", "bimatshow.biz", "amthanhshowbiz", "tiin.vn", "kenh14official", "theanh28musicc", "vbizstories", "congg_showbiz", "showbiznuplum", "khetshowbiz", "mznews_official"],
         "baseline": [
           {"at": "2026-12-30T23:12:50+07:00", "heinekencountdown2027": [288, 41902941], "tigerremix2027": [280, 525524], "hanoicountdown2027": [191, 1787822]},
