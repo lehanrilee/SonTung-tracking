@@ -4,14 +4,16 @@ Every show is measured the same way: one hashtag (its official name with the yea
 (tiktok.fetch_embed), which prints how many public videos carry it and their views. What counts is the growth since the
 first reading, which is the same moment for every show: totals also hold weeks of earlier posts and ads.
 
-"artist" is Sơn Tùng M-TP's own hashtag, beside the shows and never added to one: it is about much more than a show.
+"artists" are compared with each other the same way, from a first reading of their own: a hashtag of the artist's full
+name is about much more than a show, so it is never added to one. "beside" is a hashtag that others share: shown, never
+counted.
 
 Many people write a show's name without its hashtag. TikTok's search answers signed-out visitors with a captcha, so that
 is counted on YouTube, whose official API can search: new videos whose title or description says the name ("match", on
 the text without accents, spaces and signs). Each video counts once per show; "not" is cut out of the text first. It is
 a sample (YouTube does not promise to list everything), shown apart and never part of the ranking.
 
-Config "countdown": {"until", "night", "shows": [{"name", "tag", "search", "match", …}], "artist": {the same},
+Config "countdown": {"until", "night", "shows": [{"name", "tag", "search", "match", …}], "artists": [the same],
 "baseline": [{"at", "<tag>": [videos, views]}]}.
 Setting "countdown": {"readings": {tag: [[when, videos, views], …]}, "rest": {"until", "n"},
 "youtube": {"at", "tried", "found": {tag: {video: when it came out}}}}. Runs only on GitHub Actions.
@@ -28,7 +30,7 @@ from . import social, tiktok
 from .youtube import YouTubeError
 
 HOUR = 3600
-SEARCH_EVERY = 3900  # YouTube allows 100 searches a day: 4 of them every 65 minutes is 88
+SEARCHES = 90  # a day at most, spread evenly: YouTube allows 100
 EVERY = 600  # never twice within 10 minutes (the update runs about every 15)
 
 
@@ -39,16 +41,20 @@ def moment(text: str) -> int:
 def settle(cfg: Dict) -> Dict:
     """The config with its times in seconds; raises ValueError/KeyError when something is missing."""
     shows = [dict(s, tag=s["tag"].lstrip("#").lower()) for s in cfg["shows"]]
-    artist = dict(cfg["artist"], tag=cfg["artist"]["tag"].lstrip("#").lower()) if cfg.get("artist") else None
-    for s in shows + [artist or {}]:
+    artists = [dict(s, tag=s["tag"].lstrip("#").lower()) for s in cfg.get("artists") or []]
+    for s in shows + artists:
         re.compile(s.get("match", "")), re.compile(s.get("not", ""))
-    base = {s["tag"]: [[moment(b["at"]), *map(int, b[s["tag"]])] for b in cfg.get("baseline") or [] if s["tag"] in b]
-            for s in shows + ([artist] if artist else [])}
-    return {"until": moment(cfg["until"]), "night": moment(cfg["night"]), "shows": shows, "artist": artist, "baseline": base}
+    base = {t: [[moment(b["at"]), *map(int, b[t])] for b in cfg.get("baseline") or [] if t in b]
+            for t in hashtags(shows) + hashtags(artists)}
+    return {"until": moment(cfg["until"]), "night": moment(cfg["night"]), "shows": shows, "artists": artists, "baseline": base}
+
+
+def hashtags(rows: List[Dict]) -> List[str]:
+    return [r["tag"] for r in rows] + [r["beside"] for r in rows if r.get("beside")]
 
 
 def tracked(cfg: Dict) -> List[Dict]:
-    return cfg["shows"] + ([cfg["artist"]] if cfg.get("artist") else [])
+    return cfg["shows"] + (cfg.get("artists") or [])
 
 
 def names(show: Dict, text: str) -> bool:
@@ -65,8 +71,8 @@ def rows_of(cfg: Dict, state: Dict, tag: str) -> List[List[int]]:
 
 
 def refresh(db, ts: int) -> None:
-    """One reading of every show's hashtag, or none: a round that TikTok cuts short is dropped, so the shows always
-    have readings of the same moments."""
+    """One reading of every show's hashtag, or none, then the same for the artists: a group that TikTok cuts short is
+    dropped, so those compared always have readings of the same moments."""
     cfg = db.get_setting("countdown_config", None)
     if not cfg or ts > cfg["until"]:
         return
@@ -74,26 +80,30 @@ def refresh(db, ts: int) -> None:
     embed = ((db.get_setting("tt_listen", {}) or {}).get("rests") or {}).get("embed") or {}
     if ts - state.get("last", 0) < EVERY or ts < max((state.get("rest") or {}).get("until", 0), embed.get("until", 0)):
         return
-    found = {}
+    found: Dict[str, List[int]] = {}
     try:
-        for n, show in enumerate(tracked(cfg)):
-            if n:
-                time.sleep(tiktok.PAUSE)
-            info = tiktok.fetch_embed("/embed/tag/" + quote(show["tag"]))["info"]
-            videos, views = social._int(info.get("videoCount")), social._int(info.get("viewCount"))
-            if videos is None or views is None:
-                raise tiktok.Refused("#%s không có số" % show["tag"])
-            found[show["tag"]] = [ts, videos, views]
+        for group in (cfg["shows"], cfg.get("artists") or []):
+            rows = {}
+            for tag in hashtags(group):
+                if found or rows:
+                    time.sleep(tiktok.PAUSE)
+                info = tiktok.fetch_embed("/embed/tag/" + quote(tag))["info"]
+                videos, views = social._int(info.get("videoCount")), social._int(info.get("viewCount"))
+                if videos is None or views is None:
+                    raise tiktok.Refused("#%s không có số" % tag)
+                rows[tag] = [ts, videos, views]
+            found.update(rows)
     except social.SocialError as e:
         n = (state.get("rest") or {}).get("n", 0)
         state["rest"] = {"n": n + 1, "until": ts + min(HOUR // 2 * 2 ** n, 4 * HOUR)}
         print("countdown: chưa đọc được (%s)" % e, flush=True)
     else:
+        state.pop("rest", None)
+    if found:
         readings = state.setdefault("readings", {})
         for tag, row in found.items():
             readings.setdefault(tag, []).append(row)
         state.update(last=ts)
-        state.pop("rest", None)
         print("countdown: " + " · ".join("#%s %d video" % (t, r[1]) for t, r in found.items()), flush=True)
     db.set_setting("countdown", state)
 
@@ -105,7 +115,8 @@ def search(db, yt, ts: int) -> None:
         return
     state = db.get_setting("countdown", {}) or {}
     got = state.setdefault("youtube", {})
-    if ts - got.get("tried", 0) < SEARCH_EVERY:
+    every = 86400 * sum(1 for s in tracked(cfg) if s.get("search") and s.get("match")) // SEARCHES
+    if ts - got.get("tried", 0) < every:
         return
     got["tried"] = ts
     start = max((rows_of(cfg, state, s["tag"]) or [[ts]])[0][0] for s in cfg["shows"])
@@ -149,8 +160,17 @@ def view(db) -> Dict:
                     all=since(rows, rows[0][0]), night=since(rows, cfg["night"]), hour=since(rows, at - HOUR),
                     points=[[r[0], r[1] - rows[0][1]] for r in rows], said=None if said is None else len(said))
     shows = [row(s, [r for r in every[s["tag"]] if r[0] >= start]) for s in cfg["shows"]]
-    mine = rows_of(cfg, state, cfg["artist"]["tag"]) if cfg.get("artist") else []
+    artists, own = [], cfg.get("artists") or []
+    series = {t: rows_of(cfg, state, t) for t in hashtags(own)}
+    first = max(rows[0][0] for rows in series.values()) if series and all(series.values()) else None
+    if first:
+        series = {t: [r for r in rows if r[0] >= first] for t, rows in series.items()}
+        for s in own:
+            artists.append(row(s, series[s["tag"]]))
+            if s.get("beside"):
+                artists[-1]["shared"] = since(series[s["beside"]], first)
+        artists.sort(key=lambda s: -(s["all"] or {}).get("videos", 0))
     # Decided before any result was known: new videos first, their views only between equals.
     shows.sort(key=lambda s: (-(s["all"] or {}).get("videos", 0), -(s["all"] or {}).get("views", 0)))
     return {"from": start, "night": cfg["night"], "until": cfg["until"], "shows": shows,
-            "artist": dict(row(cfg["artist"], mine), since=mine[0][0]) if mine else None, "searched": yt.get("at")}
+            "artists": artists, "artists_from": first, "searched": yt.get("at")}
