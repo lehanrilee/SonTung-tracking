@@ -5,8 +5,8 @@
     python3 scripts/tiktok-vn.py               # one reading now (never two within 10 hours)
 
 The update machine on GitHub is abroad: TikTok gives it no numbers for these videos. This asks TikTok for the
-channel's video list (two requests at most, no login), in turn: its newest page, then the pages around the older
-videos it hides abroad (OLDER). It saves the counts as the repository variable TT_VN with `gh`; the next update run adds them
+channel's video list (one request, no login), in turn: its newest page, then the page with the older video it
+hides abroad (OLDER). It saves the counts as the repository variable TT_VN with `gh`; the next update run adds them
 (tracker/tiktok.py). Refused by TikTok, it leaves it alone for a day, then two, four… Needs the GitHub CLI signed
 in to the repository.
 """
@@ -31,10 +31,10 @@ HOME = os.path.expanduser("~/Library/Application Support/sontung-tiktok-vn")  # 
 PLIST = os.path.expanduser("~/Library/LaunchAgents/%s.plist" % LABEL)
 STATE = os.path.join(HOME, "state.json")
 GAP, DAY = 10 * 3600, 86400
-# A page holds the 15 posts up to its cursor. Abroad, hidden posts leave a page short: that is how the one posted
-# between 14/06/2026 and 05/07/2026 was noticed. Second: 7611427723935812885 (27/02/2026; a post comes a little
-# after the time in its id).
-OLDER = (1783257900, social.tt_video_time("7611427723935812885") + 2 * 3600)
+# A page holds the 15 posts up to its cursor. 7611427723935812885 (27/02/2026) was posted a little after the time in its id.
+# TikTok counts one more post on the channel, between 14/06/2026 and 05/07/2026: the page is one short in Vietnam too
+# (read on 30/12/2026), so it is not a Vietnam-only video, and nobody signed out can see it.
+OLDER = (social.tt_video_time("7611427723935812885") + 2 * 3600,)
 
 
 def state() -> dict:

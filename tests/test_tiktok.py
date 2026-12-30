@@ -178,23 +178,24 @@ class TikTokTest(unittest.TestCase):
             vn.once()
             self.assertEqual(page.call_count, 1)  # not twice within 10 hours
             vn.save(dict(vn.state(), last=vn.state()["last"] - vn.GAP))
-            page.side_effect = [(rows[:1], True), (rows[-1:], True)]
+            page.side_effect = [(rows[-1:], True)]
             self.assertTrue(vn.once())  # next time: the older pages it hides abroad
             self.assertEqual([c.args[1] for c in page.call_args_list[1:]], [c * 1000 for c in vn.OLDER])
-            self.assertGreater(vn.OLDER[1], social.tt_video_time(tt.VIETNAM_ONLY[-1]) + 30)  # posted after the upload began
-            self.assertEqual(sent(), {tt.VIETNAM_ONLY[0], tt.VIETNAM_ONLY[-1]})
+            self.assertGreater(vn.OLDER[0], social.tt_video_time(tt.VIETNAM_ONLY[-1]) + 30)  # posted after the upload began
+            self.assertEqual(sent(), {tt.VIETNAM_ONLY[-1]})
             vn.save(dict(vn.state(), last=vn.state()["last"] - vn.GAP))
             page.side_effect = [(rows[:-1], True)]
             vn.once()  # then the newest page again
-            self.assertEqual(page.call_count, 4)
+            self.assertEqual(page.call_count, 3)
             vn.save({"sec_uid": "OWN"})
             page.side_effect = social.Blocked("429")
             self.assertFalse(vn.once())
             self.assertFalse(vn.once())
-            self.assertEqual(page.call_count, 5)  # refused: left alone
+            self.assertEqual(page.call_count, 4)  # refused: left alone
             self.assertEqual(vn.state()["sec_uid"], "OWN")
             vn.save({"sec_uid": "OWN", "last": 1})
             page.side_effect = [(rows[:-1], True), social.Blocked("429")]
+            vn.OLDER = (2, 1)
             vn.once()  # refused half-way: what was read is sent, then it rests
             self.assertEqual(len(sent()), len(rows) - 1)
             self.assertGreater(vn.state()["until"], vn.state()["last"])
