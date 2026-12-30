@@ -21,7 +21,7 @@ HOUR, DAY = 3600, 86400
 PAUSE = 2.0          # between two posts of one network
 YT_RUN, YT_PAGES = 8, 5     # YouTube: videos per refresh, pages of 100 comments each (1 quota unit a page, 10.000 a day)
 X_RUN, X_PAGES = 3, 3       # X: posts per refresh, pages of replies each (about 20 to 35 a page)
-FB_RUN = 1                  # Facebook: posts per refresh (one page of about 100 comments, 4 MB)
+FB_RUN = 1                  # Facebook: posts per refresh (one page of 4 MB, 10 comments)
 Comments = Tuple[List[Tuple[str, str]], int]  # [(who, text)], how many the post has (None: unknown)
 
 
@@ -87,6 +87,10 @@ def run(db, yt, ts: int) -> None:
     handle = ((db.get_setting("social_state", {}) or {}).get("x") or {}).get("handle") or ""
     log.append(refresh(db, "x", [(k, p.get("at")) for k, p in x.items()],
                        lambda k: social.fetch_x_replies(k, handle, X_PAGES), ts, X_RUN))
+    every = db.get_setting("talk", {}) or {}
+    if not every.get("fb_own"):  # until 30/12/2026 the words of a Facebook post were mixed with other posts' comments
+        every.pop("facebook", None)
+        db.set_setting("talk", dict(every, fb_own=True))
     fb = {k: p for k, p in (db.get_setting("posts_facebook", {}) or {}).items() if p.get("url")}  # posts.py: "url"
     log.append(refresh(db, "facebook", [(k, p.get("at")) for k, p in fb.items()],
                        lambda k: (social.fetch_fb_comments(fb[k]["url"]), fb[k].get("comments")), ts, FB_RUN))
