@@ -1208,6 +1208,7 @@ async function pageYoutube() {
         `Bình luận trên 1 triệu: trang video chỉ hiện dạng “1,2 Tr”, nên lấy số đầy đủ từ nguồn số liệu chính thức của YouTube${approx ? " (tạm hiện số trên trang video, có dấu ≥)" : ""}.`,
         "Tổng lượt xem = cộng mọi video dài trên kênh, <b>không tính Shorts</b>. Bộ đếm của kênh còn gồm Shorts và video đã ẩn/xoá nên lớn hơn.",
         "Subscribers: YouTube chỉ công bố 3 chữ số đầu (VD 11,9 triệu), kể cả ở nguồn số liệu chính thức. Bộ đếm trực tiếp là <b>ước tính</b> của Livecounts.io, chỉ để tham khảo; thông báo mốc subscribers vẫn theo số YouTube công bố.",
+        "\"Bình luận nhắc nhiều\": 3 từ khoá đứng đầu của MV, bấm vào MV để xem đủ. Tính trên tối đa 500 bình luận mỗi MV; MV mới đọc lại mỗi ngày trong tuần đầu, sau đó thưa dần.",
         "Chỉ tính MV: MV chính thức, Visualizer, Remix và các phiên bản (softer, piano, karaoke…). Không tính teaser, trailer, hậu trường, stage, livestream, quảng cáo, Shorts.",
       ])}
       <div class="card" id="ytCmpCard" style="margin-top:18px" ${S.yt.sel.size ? "" : "hidden"}>
@@ -1224,7 +1225,7 @@ function ytRow(v, i) {
   return `<tr class="clickable" data-yt="${v.id}">
     <td><input type="checkbox" class="yt-sel" data-id="${v.id}" ${S.yt.sel.has(v.id) ? "checked" : ""}></td>
     <td><span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span></td>
-    <td><div class="song-cell yt-cell">${v.thumb ? `<img class="yt-thumb" src="${esc(v.thumb)}" alt="" loading="lazy">` : ""}<div><b>${esc(v.song)} <span class="tag kind">${YT_KIND[v.kind] || "MV"}</span></b><small>${esc(v.title)}</small></div></div></td>
+    <td><div class="song-cell yt-cell">${v.thumb ? `<img class="yt-thumb" src="${esc(v.thumb)}" alt="" loading="lazy">` : ""}<div><b>${esc(v.song)} <span class="tag kind">${YT_KIND[v.kind] || "MV"}</span></b><small>${esc(v.title)}</small>${talkLine(v.talk)}</div></div></td>
     <td class="num">${v.upcoming ? `<span class="tag kind">Sắp ra mắt</span>` : isoDate(v.published)}</td>
     <td class="r num"><b>${fmt(v.views)}</b></td>
     <td class="r num">${ytGain(v)}</td>
@@ -1299,6 +1300,7 @@ async function openVideo(id) {
       <div class="card kpi"><small>View / ngày</small><div class="v num">${isNum(v.rate) ? fmt(v.rate) : "—"}</div><div class="d faint">${isNum(v.rate) && v.gain_span < 86000 ? `ước theo ${spanText(v.gain_span)} theo dõi` : "trong 24 giờ qua"}</div></div>
       <div class="card kpi"><small>Theo dõi từ</small><div class="v" style="font-size:20px">${fmtDT(v.first_seen_at)}</div><div class="d faint">Cập nhật ${fmtDT(v.last_checked_at, true)}</div></div>
     </div>
+    ${v.upcoming ? "" : talkBox(v.talk, "App đọc tối đa 500 bình luận mà YouTube xếp lên đầu ở mỗi MV, không phải tất cả, và không tính phần trả lời bên dưới từng bình luận.")}
     <h3 class="h3" style="margin:18px 0 8px">Lượt xem tăng mỗi ngày</h3>
     <div class="chart-box sm" id="ytDayBox"><canvas id="ytDay"></canvas></div>
     <div class="chart-empty-static" id="ytDayEmpty" hidden>📈 Đang đếm — sau vài lần cập nhật (mỗi ~15 phút) sẽ có số lượt xem tăng theo ngày.</div>
@@ -1308,6 +1310,7 @@ async function openVideo(id) {
       ${hist.map((p, i) => `<tr><td>${fmtFull(p[0])}</td><td class="r num"><b>${fmt(p[1])}</b></td><td class="r num">${i < hist.length - 1 ? `<span class="up">${signed(p[1] - hist[i + 1][1])}</span>` : pts.length > hist.length ? "" : `<span class="faint">lần đầu</span>`}</td><td class="r num">${fmt(at(likePts, p[0]))}</td><td class="r num">${fmt(at(comPts, p[0]))}</td></tr>`).join("")}
     </tbody></table></div>
     <div class="row" style="margin-top:14px">${csvButton("y:" + v.id, "views", "Tải CSV lượt xem")}<a class="btn ghost sm" href="${ytWatch(v.id)}" target="_blank" rel="noopener">Mở trên YouTube</a></div>`);
+  placeCloud();
   const days = (d.daily || []).slice(-30);
   if (days.length) {
     barChart($("#ytDay"), days.map(([ts, g, partial]) => ({ name: fmtDate(ts).slice(0, 5), value: g, main: !partial,
@@ -2226,7 +2229,7 @@ function soHistory(n, h) {
   const cols = SO_COLS[n.key], all = h.posts || [], shown = all.slice(0, S.soMore || SO_KEEP_PAGE);
   const rows = shown.map((p) => `<tr class="clickable" data-post="${esc(p.id)}">
       <td class="num">${n.key === "facebook" ? "≈ " : ""}${fmtDate(p.at)}</td>
-      <td class="so-post">${soPostTags(n, p)}<div class="cap">${esc(soPostTitle(p)) || `<span class="faint">(không có chú thích)</span>`}</div></td>
+      <td class="so-post">${soPostTags(n, p)}<div class="cap">${esc(soPostTitle(p)) || `<span class="faint">(không có chú thích)</span>`}</div>${talkLine(p.talk)}</td>
       ${cols.map(([f]) => `<td class="r num">${soNum(p[f], p.rounded)}</td>`).join("")}
       <td class="r num"><b>${isNum(p.interactions) ? `${cols.some(([f]) => isApprox(p[f], p.rounded)) ? "≈ " : ""}${fmt(p.interactions)}` : NA}</b></td>
       <td class="r num">${isNum(p.er) ? pct(p.er, 2) : NA}</td>
@@ -2239,6 +2242,11 @@ function soHistory(n, h) {
     ${nsNotes([`Bài không còn trong danh sách gần nhất mà ${SO[n.key].name} hiện ra thì giữ số của lần đọc cuối, không tăng thêm.`, "Bấm vào một bài để xem số từng ngày. ER tính theo số follower lúc đọc lần cuối."])}
   </div>`;
 }
+// The networks whose comments the app reads, and how much of them.
+const SO_TALK = {
+  facebook: "App đọc các bình luận Facebook hiện cho người xem chưa đăng nhập (khoảng 100), không phải tất cả. Facebook chỉ cho link của bài mới nhất, nên có từ khoá từ bài đăng cuối tháng 12/2026 trở đi.",
+  x: "App đọc các câu trả lời công khai dưới bài (qua FxTwitter), tối đa khoảng 70 câu mỗi bài.",
+};
 function openPost(key, p) {
   const cols = SO_COLS[key], order = S.soPosts.fields, at = (row, f) => row[order.indexOf(f) + 1];
   const days = p.days.slice().reverse();
@@ -2248,9 +2256,11 @@ function openPost(key, p) {
   }).join("")}</tr>`).join("");
   openModal(`<div class="eyebrow" style="margin:0">${SO[key].name} · đăng ${key === "facebook" ? "≈ " : ""}${fmtDate(p.at)}</div>
     <h3 class="h3" style="margin:8px 0 14px;overflow-wrap:anywhere">${esc(soPostTitle(p)) || "(không có chú thích)"}</h3>
+    ${SO_TALK[key] ? talkBox(p.talk, SO_TALK[key]) : ""}
     <div class="table-wrap"><table><thead><tr><th>Ngày</th>${cols.map(([, label]) => `<th class="r">${label}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
     <p class="faint" style="font-size:12.5px">Số cuối cùng đọc được trong mỗi ngày (giờ Việt Nam). Dòng nhỏ là chênh lệch so với lần ghi trước. App bắt đầu lưu từ ${isoDate(p.days[0][0])}.${p.rounded ? " ≈: số nền tảng đã làm tròn, nên chênh lệch chỉ là gần đúng." : ""}</p>
     ${p.url ? `<a class="btn ghost sm" href="${esc(p.url)}" target="_blank" rel="noopener">Xem bài ↗</a>` : ""}`);
+  placeCloud();
 }
 function soApple(a) {
   const rows = a.songs || [];
@@ -2658,6 +2668,17 @@ function placeCloud() {
   box.style.height = `${Math.ceil(half * 2 + 36)}px`;
 }
 addEventListener("resize", placeCloud);
+// Keywords outside TikTok (tracker/talk.py): one line below a post in a table, the whole cloud in its window.
+const talkLine = (t) => (t?.words?.length ? `<span class="talk-line"><span class="faint">Bình luận nhắc nhiều:</span> <b>${t.words.slice(0, 3).map(([x]) => esc(x)).join(" · ")}</b></span>` : "");
+function talkBox(t, how) {
+  const body = !t ? `<p class="faint">Chưa đọc được bình luận của bài này.</p>`
+    : !t.words.length ? `<p class="faint">Chưa có từ nào lặp lại trong ${fmt(t.read)} bình luận đọc được, lúc ${fmtDT(t.at)}.</p>`
+    : `${wordCloud(t.words)}
+    <p class="faint tt-when">Dựa trên <b class="num">${fmt(t.read)}</b> bình luận đọc được${isNum(t.total) && t.total >= t.read ? ` trong tổng số <b class="num">${fmt(t.total)}</b>` : ""}, lúc ${fmtDT(t.at)}.</p>
+    ${methodNote("", ["Từ càng to là càng nhiều người viết; một người viết nhiều lần chỉ tính một.", how,
+    "Từ đệm (là, của, thì…), emoji, tên tài khoản và từ tục được bỏ ra. Máy tự gộp cụm từ nên đôi lúc có từ bị tách chưa trọn nghĩa."])}`;
+  return `<h3 class="h3 talk-h">Từ khoá bình luận</h3>${body}`;
+}
 function ttCloud(v) {
   const t = v.talk;
   openModal(`<div class="eyebrow" style="margin:0;padding-right:44px">Từ khoá bình luận · ${fmtDate(v.at)}</div>

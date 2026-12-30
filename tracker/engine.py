@@ -238,6 +238,12 @@ class Engine:
             except Exception:
                 traceback.print_exc()  # Keep the last sample if TikTok changes its markup.
             try:
+                from . import talk
+                if os.environ.get("GITHUB_ACTIONS"):  # never from the owner's own computer (their home IP)
+                    talk.run(self.db, self.yt, now())
+            except Exception:
+                traceback.print_exc()
+            try:
                 anniversary.remind(self.db, self.notifier, main_id, now())
             except Exception:
                 traceback.print_exc()
