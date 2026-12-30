@@ -19,7 +19,8 @@ SAME = {"zai": "trai", "chai": "trai", "kỉ": "kỷ", "iu": "yêu", "yeu": "yê
         "khong": "không", "đẹt": "đẹp", "dep": "đẹp", "xếp": "sếp", "sep": "sếp", "cmt": "bình luận", "clip": "video", "vid": "video",
         "tóptóp": "tóp tóp", "ck": "chồng", "vk": "vợ", "e": "em", "a": "anh", "ad": "admin", "mng": "mọi người",
         "nhìu": "nhiều", "qá": "quá", "wa": "quá", "wá": "quá", "tung": "tùng", "sontung": "sơn tùng", "sơntùng": "sơn tùng",
-        "sontungmtp": "sơn tùng", "sơntùngmtp": "sơn tùng", "mtp": "m-tp", "nx": "nữa", "nv": "nhân vật"}
+        "sontungmtp": "sơn tùng", "sơntùngmtp": "sơn tùng", "mtp": "m-tp", "nx": "nữa", "nv": "nhân vật",
+        "comment": "bình luận", "comemyway": "come my way", "tym": "tim", "chil": "chill"}
 # Words that say nothing alone (pronouns, particles, conjunctions, numbers…), in Vietnamese and English.
 SMALL = frozenset("""
 à ạ á ạk ak ah ừ ừm ờ ơ ơi ôi oi ối ui úi uầy ủa hả hử hở nha nhá nhé nhe nè nhỉ nhể nà đê đi thôi vậy zậy v z zị dị thế
@@ -40,7 +41,7 @@ have has had will can could would should im dont all more much get got go like
 HALF = frozenset("""
 ga ca ac st quyết cuốn trung chịu tên
 thể tiếng tế tình hào dễ khó công tạo fl chàng vn thời hồi âm giới đầu dạo thành biến ùa sự phần vụ việc điều chỗ nơi trời tận hẳn hoá hóa cách tính lượt bắt chạy
-tiếp giữa đời số loại nhà gần xa lớn nhỏ to nhau vẻ chắc kẻo miễn dù đỡ hôn hong hem bít bik bit rùi òi mỗi nổi phương hồn đáng chăm biết tuổi mới trai
+tiếp giữa đời số loại nhà gần xa lớn nhỏ to nhau vẻ chắc kẻo miễn dù đỡ hôn hong hem bít bik bit rùi òi mỗi nổi phương hồn đáng chăm biết tuổi mới trai thân bình bật phát gửi bản
 """.split())
 # Never shown: insults and vulgar words (this is a public page).
 RUDE = re.compile(r"^(đụ|địt|đm|đmm|dm|dmm|đcm|dcm|vcl|vkl|vl|vãi|lồn|loz|cặc|cak|cức|cứt|đĩ|điếm|buồi|đéo|đếch|clm|cmm|"
@@ -55,6 +56,7 @@ def _parts(text: str) -> Iterable[List[str]]:
     low = re.sub(r"([^\W\d_])\1{2,}", r"\1", low)           # "quáaaa" → "quáa"
     low = re.sub(r"([^\W\d_])\1(?!\w)", r"\1", low)          # "hayy" → "hay"
     low = re.sub(r"\bm-?tp\b", "mtp", low)
+    low = re.sub(r"\bson t[uù]ng\b", "sơn tùng", low)
     low = re.sub(r"\btik tok\b", "tiktok", low)
     for part in _SPLIT.split(low):
         words = [w for x in re.findall(r"[^\W_]+", part) for w in SAME.get(x, x).split()]
