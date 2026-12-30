@@ -1253,6 +1253,12 @@ button.tt-say:hover { border-color: var(--red); }
   .wk-pages { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* Countdown shows (private view) */
+.cdn-top { display: flex; align-items: center; gap: 10px; }
+.cdn-top .card-title { margin: 0; }
+.cdn-big { margin-top: 12px; font-size: 44px; font-weight: 800; line-height: 1.1; }
+.cdn-show p { margin: 12px 0 0; }
+.cdn-table th, .cdn-table .num { white-space: nowrap; }
 /* Wrapped (private view) */
 .wr-tools { justify-content: center; margin-bottom: 20px; }
 .wr-wait { margin-bottom: 18px; border-color: #f5a524; text-align: center; text-wrap: balance; }

@@ -1,0 +1,85 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from tracker import config, countdown as cd, publish, social, tiktok  # noqa: E402
+from tracker.app import App  # noqa: E402
+
+CONFIG = {"until": "2027-01-02T12:00:00+07:00", "night": "2026-12-31T18:00:00+07:00",
+          "shows": [{"tag": "#A2027", "name": "A"}, {"tag": "b2027", "name": "B"}],
+          "baseline": [{"at": "2026-12-30T23:00:00+07:00", "a2027": [100, 9000], "b2027": [50, 10]}]}
+T0 = cd.moment("2026-12-30T23:00:00+07:00")
+HOUR = 3600
+
+
+class CountdownTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.app = App(self.dir.name)
+        self.db = self.app.db
+        config.apply(self.app, {"countdown": CONFIG})
+        for p in (mock.patch.object(cd.time, "sleep"), mock.patch("builtins.print")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tearDown(self):
+        self.app.db.conn.close()
+        self.dir.cleanup()
+
+    def read(self, ts, **counts):
+        def embed(path):
+            n = counts[path.rsplit("/", 1)[1]]
+            if isinstance(n, Exception):
+                raise n
+            return {"info": {"videoCount": n[0], "viewCount": n[1]}, "videos": [], "found": True}
+        with mock.patch.object(tiktok, "fetch_embed", side_effect=embed) as asked:
+            cd.refresh(self.db, ts)
+        return asked.call_count
+
+    def test_growth_decides_not_totals(self):
+        self.assertEqual(self.read(T0 + HOUR, a2027=(103, 99999), b2027=(60, 20)), 2)
+        d = cd.view(self.db)
+        self.assertEqual([(s["name"], s["all"]["videos"], s["videos"]) for s in d["shows"]], [("B", 10, 60), ("A", 3, 103)])
+        self.assertEqual(d["shows"][0]["points"], [[T0, 0], [T0 + HOUR, 10]])
+        self.assertIsNone(d["shows"][0]["night"])
+
+    def test_night_and_last_hour(self):
+        night = cd.moment(CONFIG["night"])
+        for ts, n in ((night - 300, 70), (night + HOUR, 90), (night + 2 * HOUR, 95)):
+            self.read(ts, a2027=(100, 1), b2027=(n, 1))
+        b = cd.view(self.db)["shows"][0]
+        self.assertEqual((b["all"]["videos"], b["night"]["videos"], b["hour"]["videos"]), (45, 25, 5))
+
+    def test_a_round_cut_short_is_dropped_and_rests(self):
+        self.assertEqual(self.read(T0 + HOUR, a2027=(103, 1), b2027=social.SocialError("x")), 2)
+        self.assertEqual(len(cd.view(self.db)["shows"][0]["points"]), 1)
+        self.assertEqual(self.read(T0 + HOUR + 900, a2027=(103, 1), b2027=(1, 1)), 0)
+        self.assertEqual(self.read(T0 + HOUR + 1800, a2027=(103, 1), b2027=(51, 1)), 2)
+
+    def test_not_too_often_nor_after_the_end(self):
+        self.read(T0 + HOUR, a2027=(103, 1), b2027=(60, 1))
+        self.assertEqual(self.read(T0 + HOUR + 300, a2027=(103, 1), b2027=(60, 1)), 0)
+        self.assertEqual(self.read(cd.moment(CONFIG["until"]) + 1, a2027=(103, 1), b2027=(60, 1)), 0)
+
+    def test_only_on_the_private_page(self):
+        out = os.path.join(self.dir.name, "site")
+        publish.export_site(self.app, out)
+        for root, _, files in os.walk(os.path.join(out, "data")):
+            for f in files:
+                with open(os.path.join(root, f), encoding="utf-8") as x:
+                    self.assertNotIn("a2027", x.read())
+        self.assertEqual(len(publish.private_bundle(self.app, T0)["countdown"]["shows"]), 2)
+
+    def test_the_real_config(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "tracking.json"), encoding="utf-8") as f:
+            c = cd.settle(json.load(f)["countdown"])
+        self.assertTrue(all(c["baseline"][s["tag"]] for s in c["shows"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

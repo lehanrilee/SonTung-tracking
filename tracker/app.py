@@ -802,6 +802,10 @@ class App:
         from . import wrapped
         return wrapped.view(self.db)
 
+    def countdown(self, params: Dict, body: Dict) -> Dict:
+        from . import countdown
+        return countdown.view(self.db)
+
     def alerts_seen(self, params: Dict, body: Dict) -> Dict:
         self.db.x("UPDATE alerts SET seen=1 WHERE seen=0")
         return {"ok": True}
