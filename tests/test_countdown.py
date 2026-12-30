@@ -78,17 +78,25 @@ class CountdownTest(unittest.TestCase):
                         {"id": "2", "at": T0 + 9, "text": "Đi Hà Nội Countdown nè"}, {"id": "3", "at": T0 + 9, "text": "Mèo"},
                         {"id": "4", "at": T0 - 9, "text": "hanoi countdown"}]
         self.assertIsNone(cd.view(self.db)["shows"][0]["said"])
-        for ts in (T0 + 60, T0 + 900, T0 + 60 + cd.SEARCH_EVERY):  # the second is too soon; the third finds the same videos
+        for ts in (T0 + 60, T0 + 900, T0 + 60 + 1920):  # the second is too soon; the third finds the same videos
             cd.search(self.db, YT(), ts)
         self.assertEqual(YT.asked, 4)
         self.assertEqual({s["name"]: s["said"] for s in cd.view(self.db)["shows"]}, {"A": 1, "B": 1})
 
-    def test_the_artist_is_beside_the_shows(self):
-        config.apply(self.app, {"countdown": dict(CONFIG, artist={"tag": "me", "name": "Me"}, baseline=CONFIG["baseline"] + [
-            {"at": "2026-12-30T23:30:00+07:00", "me": [1000, 5]}])})
-        self.read(T0 + HOUR, a2027=(103, 1), b2027=(60, 1), me=(1500, 9))
+    def test_artists_are_compared_from_their_own_start(self):
+        config.apply(self.app, {"countdown": dict(CONFIG, artists=[{"tag": "me", "name": "Me"}, {"tag": "you", "name": "You", "beside": "both"}],
+                                                  baseline=CONFIG["baseline"] + [
+            {"at": "2026-12-30T23:20:00+07:00", "me": [900, 5]},
+            {"at": "2026-12-30T23:30:00+07:00", "me": [1000, 5], "you": [10, 1], "both": [70, 1]}])})
+        n = dict(a2027=(103, 1), b2027=(60, 1), me=(1500, 9), both=(99, 1))
+        self.assertEqual(self.read(T0 + HOUR, you=(910, 9), **n), 5)
         d = cd.view(self.db)
-        self.assertEqual((len(d["shows"]), d["from"], d["artist"]["all"]["videos"], d["artist"]["since"]), (2, T0, 500, T0 + 1800))
+        self.assertEqual((len(d["shows"]), d["from"], d["artists_from"]), (2, T0, T0 + 1800))
+        self.assertEqual([(s["name"], s["all"]["videos"]) for s in d["artists"]], [("You", 900), ("Me", 500)])
+        self.assertEqual(d["artists"][0]["shared"]["videos"], 29)
+        self.read(T0 + 2 * HOUR, you=social.SocialError("x"), **n)  # the shows were read: they stay, the artists wait
+        d = cd.view(self.db)
+        self.assertEqual((len(d["shows"][0]["points"]), len(d["artists"][0]["points"])), (3, 2))
 
     def test_youtube_search_answer(self):
         yt = YouTubeClient(api_key="k")
@@ -111,6 +119,7 @@ class CountdownTest(unittest.TestCase):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "tracking.json"), encoding="utf-8") as f:
             c = cd.settle(json.load(f)["countdown"])
         self.assertTrue(all(c["baseline"][s["tag"]] for s in cd.tracked(c)))
+        self.assertEqual(len({c["baseline"][t][-1][0] for t in cd.hashtags(c["artists"])}), 1)
         said = lambda text: [s["tag"][:3] for s in c["shows"] if cd.names(s, text)]
         self.assertEqual(said("Heineken Countdown Hà Nội 2027"), ["hei"])
         self.assertEqual(said("Hà Nội Countdown 2027 ở Hồ Gươm"), ["han"])

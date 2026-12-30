@@ -59,10 +59,15 @@
       {"tag": "hanoicountdown2027", "name": "Hanoi Countdown 2027", "place": "Phố đi bộ Hồ Gươm, Hà Nội", "time": "20:00 – 0:10", "who": "Quang Hùng MasterD, Bảo Anh, Nguyễn Trần Trung Quân, UPRIZE…",
        "search": "\"hanoi countdown\"|\"hà nội countdown\"|\"countdown hồ gươm\"|\"countdown hoàn kiếm\"", "match": "hanoicountdown|countdown(2027)?(tai|o)?(phodibo)?(hoguom|(ho)?hoankiem)", "not": "heineken(hanoi)?countdown(2027)?(tai)?(hanoi)?|hanoicountdown(2027)?heineken"}
     ],
-    "artist": {"tag": "sontungmtp", "name": "Sơn Tùng M-TP", "search": "\"sơn tùng\"", "match": "sontung"},
+    "artists": [
+      {"tag": "sontungmtp", "name": "Sơn Tùng M-TP", "show": "Heineken Countdown", "search": "\"sơn tùng\"", "match": "sontung"},
+      {"tag": "soobinhoangson", "name": "SOOBIN", "show": "Tiger Remix", "beside": "soobin", "search": "\"soobin hoàng sơn\"", "match": "soobinhoangson"},
+      {"tag": "quanghungmasterd", "name": "Quang Hùng MasterD", "show": "Hanoi Countdown và Tiger Remix", "search": "\"quang hùng masterd\"", "match": "quanghungmasterd"}
+    ],
     "baseline": [
       {"at": "2026-12-30T23:12:50+07:00", "heinekencountdown2027": [288, 41902941], "tigerremix2027": [280, 525524], "hanoicountdown2027": [191, 1787822]},
-      {"at": "2026-12-30T23:28:33+07:00", "heinekencountdown2027": [293, 41965326], "tigerremix2027": [280, 525939], "hanoicountdown2027": [194, 1794720], "sontungmtp": [1091347, 28691626892]}
+      {"at": "2026-12-30T23:28:33+07:00", "heinekencountdown2027": [293, 41965326], "tigerremix2027": [280, 525939], "hanoicountdown2027": [194, 1794720], "sontungmtp": [1091347, 28691626892]},
+      {"at": "2026-12-30T23:33:30+07:00", "sontungmtp": [1091353, 28691888963], "soobinhoangson": [90586, 2257820413], "soobin": [1909992, 28852812641], "quanghungmasterd": [1777064, 19518397983]}
     ]
   },
   "songs": [],

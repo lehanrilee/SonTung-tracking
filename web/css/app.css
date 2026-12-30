@@ -1257,6 +1257,7 @@ button.tt-say:hover { border-color: var(--red); }
 .cdn-top { display: flex; align-items: center; gap: 10px; }
 .cdn-top .card-title { margin: 0; }
 .cdn-big { margin-top: 12px; font-size: 44px; font-weight: 800; line-height: 1.1; }
+.cdn-chart { margin-top: 18px; }
 .cdn-show p { margin: 12px 0 0; }
 .cdn-table th, .cdn-table .num { white-space: nowrap; }
 /* Wrapped (private view) */

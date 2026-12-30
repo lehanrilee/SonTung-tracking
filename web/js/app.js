@@ -4871,10 +4871,12 @@ async function pageCountdown() {
       <p>${esc(s.place)}<br>${esc(s.time)}</p><p class="faint">${esc(s.who)}</p></div>`).join("")}</div>
     <div class="section"><h2 class="h3">Số chi tiết</h2><div class="table-wrap"><table class="cdn-table"><thead><tr><th>Show</th><th class="r">Video mới</th><th class="r">Lượt xem tăng</th><th class="r">Video mới 1 giờ qua</th>${night ? `<th class="r">Video mới từ ${fmtDT(d.night)}</th>` : ""}<th class="r">Tổng video</th><th class="r">Tổng lượt xem</th></tr></thead>
       <tbody>${d.shows.map((s) => `<tr><td><b>${esc(s.name)}</b><br><a class="src-link" href="${TT_ROOT}/tag/${encodeURIComponent(s.tag)}" target="_blank" rel="noopener">#${esc(s.tag)} ↗</a></td><td class="r">${cdNum(s.all, "videos")}</td><td class="r">${cdNum(s.all, "views")}</td><td class="r">${cdNum(s.hour, "videos")}</td>${night ? `<td class="r">${cdNum(s.night, "videos")}</td>` : ""}<td class="r num">${fmt(s.videos)}</td><td class="r num">${fmt(s.views)}</td></tr>`).join("")}</tbody></table></div></div>
-    ${d.artist ? `<div class="section"><h2 class="h3">Thảo luận riêng về Sơn Tùng</h2><div class="grid g3">
-      <div class="card"><small><a class="src-link" href="${TT_ROOT}/tag/${encodeURIComponent(d.artist.tag)}" target="_blank" rel="noopener">#${esc(d.artist.tag)} ↗</a></small><div class="cdn-big num">${d.artist.all ? signed(d.artist.all.videos) : NA}</div><small>video TikTok mới từ ${fmtDT(d.artist.since)}</small><p class="faint">Tổng <span class="num">${fmt(d.artist.videos)}</span> video</p></div>
-      <div class="card"><small>Trong 1 giờ qua</small><div class="cdn-big num">${d.artist.hour ? signed(d.artist.hour.videos) : NA}</div><small>video TikTok mới</small><p class="faint">Tổng khoảng <span class="num">${fmt(Math.round(d.artist.views / 1e8) * 1e8)}</span> lượt&nbsp;xem</p></div>
-      <div class="card"><small>Nhắc tên “Sơn Tùng” trên YouTube</small><div class="cdn-big num">${isNum(d.artist.said) ? fmt(d.artist.said) : NA}</div><small>video mới tìm thấy từ ${fmtDT(d.from)}</small></div></div></div>` : ""}
+    ${d.artists.length ? `<div class="section"><h2 class="h3">Thảo luận về từng nghệ sĩ</h2><div class="grid g3">${d.artists.map((s) => `<div class="card cdn-show">
+      <h3 class="card-title">${esc(s.name)}</h3><small>${esc(s.show)} · <a class="src-link" href="${TT_ROOT}/tag/${encodeURIComponent(s.tag)}" target="_blank" rel="noopener">#${esc(s.tag)} ↗</a></small>
+      <div class="cdn-big num">${s.all ? signed(s.all.videos) : NA}</div><small>video TikTok mới từ ${fmtDT(d.artists_from)}</small>
+      <p>1 giờ qua: ${cdNum(s.hour, "videos")}${s.night ? `<br>Từ ${fmtDT(d.night)}: ${cdNum(s.night, "videos")}` : ""}<br>Nhắc tên trên YouTube: ${isNum(s.said) ? `<b class="num">${fmt(s.said)}</b> video mới` : `<span class="faint">${NA}</span>`}</p>
+      <p class="faint">Tổng <span class="num">${fmt(s.videos)}</span> video TikTok${s.beside ? `<br>#${esc(s.beside)}: ${s.shared ? signed(s.shared.videos) : NA} video mới, lẫn nghệ sĩ khác nên không&nbsp;tính` : ""}</p></div>`).join("")}</div>
+      <div class="card cdn-chart"><h3 class="card-title">Video TikTok mới của từng nghệ sĩ</h3><div class="chart-box sm"><canvas id="cdArtists"></canvas></div></div></div>` : ""}
     <div class="section"><h2 class="h3">Nhắc tên show, không cần hashtag (YouTube)</h2><div class="table-wrap"><table class="cdn-table"><thead><tr><th>Show</th><th class="r">Video mới tìm thấy</th></tr></thead>
       <tbody>${d.shows.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td class="r">${isNum(s.said) ? `<b class="num">${fmt(s.said)}</b>` : `<span class="faint">${NA}</span>`}</td></tr>`).join("")}</tbody></table></div>
       <p class="faint wk-made">${d.searched ? `Tìm lúc ${fmtDT(d.searched)}, tính video đăng từ ${fmtDT(d.from)}` : "Chưa tìm lần&nbsp;nào"}</p></div>
@@ -4884,8 +4886,9 @@ async function pageCountdown() {
       "Đây là phần thảo luận đọc được trên TikTok, không phải bảng xếp hạng chính thức. Chưa có Facebook và&nbsp;Threads.",
       "TikTok không cho tìm theo caption khi chưa đăng nhập, nên video TikTok không gắn hashtag chưa đếm&nbsp;được.",
       "Phần nhắc tên đếm trên YouTube: video mới có tên show, hoặc “countdown” kèm địa điểm, trong tiêu đề hay mô tả. Mỗi video chỉ tính một lần cho mỗi show. Đây là mẫu YouTube trả về, không phải tất cả, nên không dùng để xếp&nbsp;hạng.",
-      "#sontungmtp nói về Tùng nói chung, nên không cộng vào số của&nbsp;Heineken.",
-      "TikTok trả tổng lượt xem của #sontungmtp lệch nhau khoảng 28 triệu giữa các lần đọc, nên chỉ ghi số tròn và không tính mức&nbsp;tăng.",
+      "Mỗi nghệ sĩ đếm một hashtag tên đầy đủ, cùng một giờ bắt đầu. Hashtag này nói về nghệ sĩ nói chung, nên không cộng vào số của&nbsp;show.",
+      "SOOBIN có thể bị đếm thiếu: nhiều video chỉ gắn #soobin, nhưng hashtag đó lẫn với Soobin của nhóm TXT (Hàn&nbsp;Quốc). Phần YouTube cũng chỉ tính video ghi đủ “Soobin Hoàng&nbsp;Sơn”.",
+      "Không tính lượt xem của hashtag nghệ sĩ, vì TikTok trả số lệch nhau hàng chục triệu giữa các lần&nbsp;đọc.",
       "Tổng lượt xem có thể gồm cả video quảng cáo, nên không dùng để xếp&nbsp;hạng.",
       ...d.shows.filter((s) => s.also).map((s) => `#${esc(s.tag)} ${esc(s.also)}.`),
       "Quang Hùng MasterD có tên ở cả Tiger Remix và Hanoi&nbsp;Countdown.",
@@ -4898,9 +4901,11 @@ async function pageCountdown() {
 async function afterCountdown() {
   const canvas = $("#cdChart");
   if (!canvas) return;
-  const { shows } = await api("/api/countdown");
+  const { shows, artists } = await api("/api/countdown");
   const color = { heinekencountdown2027: "#34d399", tigerremix2027: "#ffb020", hanoicountdown2027: "#3ec7ff" };
   lineChart(canvas, shows.map((s, i) => ({ name: s.name, points: s.points, color: color[s.tag] || SONG_COLORS[i % SONG_COLORS.length] })));
+  const own = { sontungmtp: "#e50914", soobinhoangson: "#ffb020", quanghungmasterd: "#3ec7ff" };
+  if ($("#cdArtists")) lineChart($("#cdArtists"), artists.map((s, i) => ({ name: s.name, points: s.points, color: own[s.tag] || SONG_COLORS[i % SONG_COLORS.length] })));
 }
 
 /* ======================================================= chrome & render */
