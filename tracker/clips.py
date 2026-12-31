@@ -1,7 +1,7 @@
 """TikTok clips about the artists compared at an event (countdown.py, tab "Sự kiện"): the ones posted in the last 48 hours.
 
 Nothing is asked twice here: the TikTok tab (tiktok.py) reads the newest posts of a list of accounts and what is listed
-under hashtags, slowly and one at a time. ``Watch`` is shown all of it, whoever posted it, and keeps the clips whose
+under hashtags, slowly and one at a time; the hashtags' own pages (countdown.py, every 15 minutes) list clips as well. ``Watch`` is shown all of it, whoever posted it, and keeps the clips whose
 caption names one of the artists; only the artists' own channels ("own") are left out. When TikTok refuses, that tab
 rests and so does this.
 
@@ -31,6 +31,7 @@ from . import social, tiktok
 HOUR = 3600
 WINDOW = 48 * HOUR
 DETAILS, STALE = 3, 3 * HOUR  # clips no longer on a page's first screen: this many read again per update
+HOT, HOT_STALE = 5, HOUR - 120  # the most viewed of each artist come first, and sooner
 SHOWN = 10  # the page opens with 5
 COVERS = 12  # pictures fetched per update at most (from TikTok's picture server, not its website)
 FANS = 14
@@ -96,7 +97,9 @@ def keep(cfg: Dict, state: Dict, row: Dict, main: bool = False) -> List[str]:
     about = [tag for tag, is_ in said.items() if is_ == "yes"]
     if about:
         clips = state.setdefault("clips", {})
-        clips[row["id"]] = dict({k: v for k, v in clips.get(row["id"], {}).items() if k == "pic"}, **dict(row, about=about))
+        old = clips.get(row["id"], {})
+        views = max((v for v in (old.get("views"), row.get("views")) if v is not None), default=None)  # a hashtag's page may know a newer count
+        clips[row["id"]] = dict({k: v for k, v in old.items() if k in ("pic", "tried")}, **dict(row, about=about, views=views))
     return about
 
 
@@ -180,9 +183,13 @@ class Watch:
                 del clips[v]
             state["unclear"] = {t: {v: at for v, at in seen.items() if self.ts - at <= WINDOW} for t, seen in (state.get("unclear") or {}).items()}
             state["channels"] = {h: c for h, c in state["channels"].items() if self.ts - max([c.get("read", 0), *c.get("about", {}).values()]) <= RECENT}
-            for c in sorted(clips.values(), key=lambda c: (max(c.get("tried", 0), c.get("read", 0)), -(c.get("views") or 0))):
-                if not left or self.ts - max(c.get("read", 0), c.get("tried", 0)) < STALE:
+            hot = {c["id"] for a in b["artists"] for c in recent(b, state, a["tag"], self.ts)[:HOT]}
+            asked = {v: max(c.get("read", 0), c.get("tried", 0)) for v, c in clips.items()}
+            for c in sorted(clips.values(), key=lambda c: (c["id"] not in hot, asked[c["id"]], -(c.get("views") or 0))):
+                if not left:
                     break
+                if self.ts - asked[c["id"]] < (HOT_STALE if c["id"] in hot else STALE):
+                    continue
                 left, c["tried"] = left - 1, self.ts
                 time.sleep(tiktok.PAUSE)
                 try:
