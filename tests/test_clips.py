@@ -91,6 +91,21 @@ class ClipsTest(unittest.TestCase):
         self.assertEqual((self.see("bob")["views"], self.see("bob")["likes"], self.see("bob")["channels"]), (9000, 10, 0))
         self.assertIn("new", clips.Watch(self.db, [CFG], TS + HOUR).accounts)
 
+    def test_a_newer_count_from_a_hashtag_page_stays_and_the_most_viewed_are_read_again_first(self):
+        rows = [record(vid(TS - HOUR, n), "news", "bob", 1000 - n) for n in range(8)]
+        self.round(news=rows)
+        with mock.patch.object(tiktok, "fetch_video", return_value=None) as page:
+            w = clips.Watch(self.db, [CFG], TS + 900)
+            w.listed([{"id": rows[7]["id"], "authorUniqueId": "news", "desc": "bob", "playCount": 5000}])
+            w.finish()
+            self.assertEqual(page.call_count, 0)
+            self.round(TS + 1800, news=rows[7:])  # an older answer
+            self.assertEqual(self.see("bob", TS + 1800)["top"][0]["views"], 5000)
+            for n in range(3):
+                self.round(TS + HOUR + 900 * n)
+            read = [c.args[1] for c in page.call_args_list]
+            self.assertEqual(set(read), {rows[n]["id"] for n in (7, 0, 1, 2, 3)})
+
     def test_a_refusal_stops_the_second_look(self):
         rows = [record(vid(TS - HOUR, n), "news", "bob") for n in range(5)]
         self.round(news=rows)

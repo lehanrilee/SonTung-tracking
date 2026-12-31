@@ -229,11 +229,12 @@ class Engine:
             self._check_vn_chart(main_id, force)
             self._check_new_song(force)
             self._check_social(force)
+            listed = []
             try:
                 from . import countdown
                 if os.environ.get("GITHUB_ACTIONS"):  # never from the owner's own computer (their home IP)
                     for battle in countdown.battles(self.db, now()):
-                        countdown.refresh(self.db, battle, now())
+                        listed += countdown.refresh(self.db, battle, now())
                         countdown.search(self.db, self.yt, battle, now())
             except Exception:
                 traceback.print_exc()
@@ -242,6 +243,7 @@ class Engine:
                 if os.environ.get("GITHUB_ACTIONS"):  # never from the owner's own computer (their home IP)
                     tt = s.get("tiktok") or {}
                     watch = clips.Watch(self.db, countdown.battles(self.db, now()), now())
+                    watch.listed(listed)
                     try:
                         tiktok.refresh(self.db, main_id, now(), tt.get("listen") or [], tt.get("accounts") or [], force, watch)
                     finally:

@@ -68,6 +68,13 @@ class CountdownTest(unittest.TestCase):
         self.assertEqual(d["shows"][0]["points"], [[T0, 0], [T0 + HOUR, 10]])
         self.assertIsNone(d["shows"][0]["night"])
 
+    def test_the_clips_on_the_hashtags_pages_are_handed_on(self):
+        page = {"info": {"videoCount": 103, "viewCount": 9}, "videos": [{"id": "1"}], "found": True}
+        with mock.patch.object(tiktok, "fetch_embed", return_value=page):
+            b = cd.battles(self.db, T0 + HOUR)[0]
+            self.assertEqual(cd.refresh(self.db, b, T0 + HOUR), [{"id": "1"}] * 2)
+            self.assertEqual(cd.refresh(self.db, b, T0 + HOUR + 60), [])  # too soon: nothing asked
+
     def test_night_and_last_hour(self):
         night = cd.moment(CONFIG["night"])
         for ts, n in ((night - 300, 70), (night + HOUR, 90), (night + 2 * HOUR, 95)):

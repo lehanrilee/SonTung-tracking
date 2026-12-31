@@ -96,14 +96,15 @@ def rows_of(cfg: Dict, state: Dict, tag: str) -> List[List[int]]:
     return [rows[t] for t in sorted(rows)]
 
 
-def refresh(db, cfg: Dict, ts: int) -> None:
+def refresh(db, cfg: Dict, ts: int) -> List[Dict]:
     """One reading of every show's hashtag, or none, then the same for the artists: a group that TikTok cuts short is
-    dropped, so those compared always have readings of the same moments."""
+    dropped, so those compared always have readings of the same moments. Returns the clips TikTok lists on those pages."""
     state = db.get_setting(cfg["key"], {}) or {}
     embed = ((db.get_setting("tt_listen", {}) or {}).get("rests") or {}).get("embed") or {}
     if ts - state.get("last", 0) < EVERY or ts < max((state.get("rest") or {}).get("until", 0), embed.get("until", 0)):
-        return
+        return []
     found: Dict[str, List[int]] = {}
+    listed: List[Dict] = []
     try:
         for group in (cfg["shows"], cfg.get("artists") or []):
             rows = {}
@@ -113,13 +114,15 @@ def refresh(db, cfg: Dict, ts: int) -> None:
                 for again in (False, True):  # now and then an answer comes without its numbers
                     if again:
                         time.sleep(tiktok.PAUSE)
-                    info = tiktok.fetch_embed("/embed/tag/" + quote(tag))["info"]
+                    page = tiktok.fetch_embed("/embed/tag/" + quote(tag))
+                    info = page["info"]
                     videos, views = social._int(info.get("videoCount")), social._int(info.get("viewCount"))
                     if videos is not None and views is not None:
                         break
                 if videos is None or views is None:
                     raise tiktok.Refused("#%s không có số" % tag)
                 rows[tag] = [ts, videos, views]
+                listed += page.get("videos") or []
             found.update(rows)
     except social.SocialError as e:
         n = (state.get("rest") or {}).get("n", 0)
@@ -136,6 +139,7 @@ def refresh(db, cfg: Dict, ts: int) -> None:
         state.update(last=ts)
         print("countdown: " + " · ".join("#%s %d video" % (t, r[1]) for t, r in found.items()), flush=True)
     db.set_setting(cfg["key"], state)
+    return listed
 
 
 def search(db, yt, cfg: Dict, ts: int) -> None:
