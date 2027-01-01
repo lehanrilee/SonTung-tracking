@@ -4918,7 +4918,7 @@ async function pageEvents() {
       const count = (start) => `<small class="num">${events.filter((x) => x.date.startsWith(start)).length} sự kiện</small>`;
       return `${before.startsWith(year) ? "" : `<h2 class="h2 ev-year"><span class="num">${year}</span> ${count(year)}</h2>`}${before.startsWith(`${year}-${month}`) ? "" : `<h3 class="ev-month">Tháng <span class="num">${Number(month)}</span> ${count(`${year}-${month}`)}</h3>`}<div class="nr-item${on ? " open" : ""}" data-event="${esc(e.id)}"><div class="nr-bar"><h3><button type="button" class="nr-open" aria-expanded="${on}" aria-controls="${esc(id)}">
         ${e.photo ? `<img src="assets/${esc(e.photo)}" alt="" loading="lazy">` : ""}
-        <span class="nr-what"><span class="nr-name">${esc(e.name)}</span><span class="nr-date"><span class="nb">${isoFull(e.date)}</span>${e.place ? ` · ${esc(e.place)}` : ""}</span></span>
+        <span class="nr-what"><span class="nr-name">${esc(e.name)}</span><span class="nr-date"><span class="nb">${isoFull(e.date)}</span>${e.place ? ` · ${esc(e.place)}` : ""}</span>${e.recap ? `<span class="nr-recap">${esc(e.recap)}</span>` : ""}</span>
         <svg class="nr-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></h3></div>
         <div class="nr-body" id="${esc(id)}"${on ? "" : " hidden"}>${on ? eventBody(e) : ""}</div></div>`;
     }).join("") : `<div class="card"><div class="empty">Chưa có sự kiện nào.</div></div>`}

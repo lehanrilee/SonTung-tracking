@@ -1210,6 +1210,7 @@ button.tt-say:hover { border-color: var(--red); }
 .nr-what { flex: 1; min-width: 0; display: grid; gap: 8px; }
 .nr-name { font-family: var(--f-head); font-weight: 400; font-size: 30px; line-height: 1.25; text-transform: uppercase; text-wrap: balance; overflow-wrap: anywhere; }
 .nr-date { color: var(--muted); font-size: 15px; }
+.nr-recap { font-size: 16px; line-height: 1.5; text-wrap: pretty; }
 .nr-arrow { flex: none; width: 28px; height: 28px; fill: none; stroke: var(--red-2); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .25s; }
 .nr-item.open .nr-arrow { transform: rotate(180deg); }
 .nr-body { padding: 20px 22px 24px; border-top: 1px solid var(--line-2); }
@@ -1234,6 +1235,7 @@ button.tt-say:hover { border-color: var(--red); }
   .nr-name { font-size: 18px; }
   .nr-what { gap: 4px; }
   .nr-date { font-size: 13px; }
+  .nr-recap { font-size: 14px; }
   .nr-arrow { width: 22px; height: 22px; }
   .nr-body { padding: 16px 10px 18px; }
   .nr-top { justify-content: center; text-align: center; }
