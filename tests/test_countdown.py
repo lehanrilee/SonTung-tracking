@@ -51,6 +51,11 @@ class CountdownTest(unittest.TestCase):
         config.apply(self.app, {"events": [{"id": "x"}]})  # a mistake in the config: the last good one stays
         self.assertEqual(len(cd.view(self.db)["events"]), 3)
 
+    def test_the_recap_is_for_the_private_page_only(self):
+        config.apply(self.app, {"events": [dict(wrap(CONFIG)["events"][0], recap="Thắng lớn")]})
+        self.assertEqual(cd.view(self.db)["events"][0]["recap"], "Thắng lớn")
+        self.assertNotIn("recap", cd.public_view(self.db)["events"][0])
+
     def read(self, ts, **counts):
         def embed(path):
             n = counts[path.rsplit("/", 1)[1]]
