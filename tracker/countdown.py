@@ -1,6 +1,6 @@
 """Sơn Tùng M-TP's events (tab "Sự kiện", the owner's private page only), config "events": [{"id", "name", "date",
 "place", "note", "photo", "recap", "battle"}]. An event can just be listed. "recap": one line on what happened, on the
-card of the private page only. With a "battle", its show is measured beside the other
+card of both pages, so it names no rival. With a "battle", its show is measured beside the other
 shows of the same night (and the artists beside each other): how much TikTok talks about each one.
 
 Every show is measured the same way: one hashtag (its official name with the year), read from TikTok's official embed
@@ -270,7 +270,7 @@ def public_view(db) -> Dict:
             own.update(shows=mine(full["shows"]), artists=mine(full["artists"]))
             for a in own["artists"]:
                 a["clips"] = clips.view(db, cfg, a["tag"], now(), names_others)
-        out.append(dict({k: v for k, v in e.items() if k not in ("battle", "recap")}, own=own if own and own["shows"] else None))
+        out.append(dict({k: v for k, v in e.items() if k != "battle"}, own=own if own and own["shows"] else None))
     return {"events": out}
 
 
