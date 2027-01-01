@@ -521,7 +521,7 @@ class Refresh:
             hours = 3 if age < WINDOW else 12 if age < 14 * DAY else 24 if age < CANDIDATE else 72
             return (min(hours, 6) if name in self.follow else hours) * HOUR
         due = [a for a in acc if self.ts - acc[a].get("tried", 0) >= every(a) - 600]
-        due.sort(key=lambda a: acc[a].get("tried", 0))
+        due.sort(key=lambda a: (self.ts - acc[a].get("tried", 0)) / every(a), reverse=True)  # the most overdue: who posts about him now goes before who rarely does
         self.each("accounts", due[:ACCOUNTS_RUN], account)
         if any(not a.get("tried") for a in acc.values()):
             self.d.pop("listened", None)  # accounts still waiting for their first reading: go on in 30 minutes

@@ -178,6 +178,13 @@ class TikTokTest(unittest.TestCase):
         self.assertIn("big", r.d["accounts"])  # had a viral post about him once
         self.assertNotIn("small", r.d["accounts"])
 
+    def test_who_posts_about_him_now_is_read_before_who_rarely_does(self):
+        acc = {"rare": {"sec": "R", "at": self.ts - 30 * tt.DAY, "tried": self.ts - 25 * tt.HOUR}, "busy": {"sec": "B", "at": self.ts - tt.HOUR, "tried": self.ts - 6 * tt.HOUR}}
+        self.db.set_setting("tt_listen", {"version": tt.VERSION, "accounts": acc})
+        with mock.patch.object(tt, "ACCOUNTS_RUN", 2):  # the first is "fan", never read yet
+            self.run_once(self.ts)
+        self.assertEqual([a for a in self.asked if a in ("feed:R", "feed:B")], ["feed:B"])
+
     def test_old_sample_with_copied_numbers_is_dropped(self):
         self.db.set_setting("tt_listen", {"version": 2, "tags": {"mtp": {"videoCount": 5}},
                                           "videos": [{"id": "9", "handle": "a", "likes": None, "at": self.ts}]})
